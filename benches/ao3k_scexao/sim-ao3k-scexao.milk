@@ -161,6 +161,12 @@ CHROM_LAMBDAS="0.75,1.22,1.65"
 ATMTURB_FRESNEL="0"
 VIS_TTM_MODE="closed"
 VIS_TTM_GAIN="0.03"
+AO188_HWP="0"
+AO188_BS1="scexao"
+LTAO_PICKOFF="0"
+NIRWFS_PICKOFF="vis_hk"
+SCEXAO_DM_WIN="1"
+OPTIC_STATIC_WFE="0"
 
 usage() {
     cat <<EOF
@@ -311,11 +317,19 @@ Options:
   --imr-mode <m>      Image rotator mode: pupil_track (default) or field_track
   --parallactic-rate-dps <f> Parallactic angle drift rate [deg/s] (default: ${PARALLACTIC_RATE_DPS})
   --adc-mode <m>      AO188 ADC mode: lut (default), retracted, manual, shm, lut_plus_shm
-  --adc-preset <p>    AO188 ADC optical model: ao188 (default), ao188_nominal, snell_doublet
+  --adc-preset <p>    AO188 ADC optical model: ao188 (default), ao188_nominal, ao188_zemax, snell_doublet
   --adc-opt-band <b>  AO188 ADC LUT optimization band: whole (default), H, J, z, K', K, vis
   --adc-angles <a,b>  Manual prism angles theta1,theta2 [deg] (use with --adc-mode manual)
   --adc-lut-err <s,p> LUT calibration error: scale_err,pa_err_deg (e.g. 0.15,5.0)
   --adc-mech <m>      ADC stage mechanics: ideal (default) or realistic (Egner Table 29)
+  --ao188-hwp         Insert AO188 half-wave plate (1.653mm Quartz + 1.291mm MgF2 @ f/13.6; def: OUT)
+  --no-ao188-hwp      Retract AO188 half-wave plate (default)
+  --ao188-bs1 <id>    AO188 BS1 optic: scexao (default, 3mm SiO2), ircs (20.43mm CaF2), ltao (20mm SiO2), off
+  --ltao-pickoff      Insert LTAO 589nm pickoff + BaF2 crossed compensator (default: OUT)
+  --no-ltao-pickoff   Retract LTAO pickoff & compensator (default)
+  --nirwfs-pickoff <m> NIRWFS v2 pickoff wheel: vis_hk (default), yjh50, yjh90, k_band, open
+  --no-scexao-dm-win  Bypass SCExAO 2kDM 12mm double-pass SiO2 protective window (default: IN)
+  --optic-static-wfe  Include static (ref-lambda) + chromatic WFE on transmissive optics (subtract_ref=0)
   --chrom-turb        Enable 3-wl chromatic atmospheric turbulence shear (default: ON)
   --no-chrom-turb     Disable chromatic atmospheric turbulence shear (achromatic screen)
   --vis-ttm-mode <m>  SCExAO Vis PyWFS TTM mode: closed (default), ff+closed, feedforward, off
@@ -487,6 +501,14 @@ while (( $# > 0 )); do
         --vis-ttm-mode)       VIS_TTM_MODE="$2"; shift 2 ;;
         --no-vis-ttm)         VIS_TTM_MODE="off"; shift ;;
         --vis-ttm-gain)       VIS_TTM_GAIN="$2"; shift 2 ;;
+        --ao188-hwp)          AO188_HWP="1"; shift ;;
+        --no-ao188-hwp)       AO188_HWP="0"; shift ;;
+        --ao188-bs1)          AO188_BS1="$2"; shift 2 ;;
+        --ltao-pickoff)       LTAO_PICKOFF="1"; shift ;;
+        --no-ltao-pickoff)    LTAO_PICKOFF="0"; shift ;;
+        --nirwfs-pickoff)     NIRWFS_PICKOFF="$2"; shift 2 ;;
+        --no-scexao-dm-win)   SCEXAO_DM_WIN="0"; shift ;;
+        --optic-static-wfe)   OPTIC_STATIC_WFE="1"; shift ;;
         -h|--help)            usage; exit 0 ;;
         *) echo "[ao3k-scexao] Unknown option: $1" >&2; usage >&2; exit 2 ;;
     esac
@@ -635,6 +657,27 @@ if (( ATMTURB_FRESNEL > 0 )); then
     # disable chrom_turb so CUDA/CPU Fresnel/Rytov generates physical outarrayamp scintillation.
     CHROM_TURB="0"
 fi
+BS1_PRESET="ao188_bs_scexao"
+BS1_ENABLED="1"
+case "${AO188_BS1}" in
+    scexao|ao188_bs_scexao|bs_scexao) BS1_PRESET="ao188_bs_scexao"; BS1_ENABLED="1" ;;
+    ircs|ao188_bs_ircs|bs_ircs)       BS1_PRESET="ao188_bs_ircs";   BS1_ENABLED="1" ;;
+    ltao|ao188_bs_ltao|bs_ltao)       BS1_PRESET="ao188_bs_ltao";   BS1_ENABLED="1" ;;
+    off|none|0)                       BS1_PRESET="ao188_bs_scexao"; BS1_ENABLED="0" ;;
+    *)
+        echo "[ao3k-scexao] Invalid --ao188-bs1 '${AO188_BS1}' (expected scexao, ircs, ltao, or off)" >&2
+        exit 2
+        ;;
+esac
+case "${NIRWFS_PICKOFF}" in
+    vis_hk|yjh50|yjh90|k_band|open) ;;
+    *)
+        echo "[ao3k-scexao] Invalid --nirwfs-pickoff '${NIRWFS_PICKOFF}' (expected vis_hk, yjh50, yjh90, k_band, or open)" >&2
+        exit 2
+        ;;
+esac
+OPTIC_SUBREF="1"
+(( OPTIC_STATIC_WFE )) && OPTIC_SUBREF="0"
 awk -v nv="${EFF_PSF_NAVG}" -v skew="${CLOCK_SKEW_US}" \
     -v m1="${WFS1_MOD_RAD}" -v m2="${WFS2_MOD_RAD}" -v smag="${STAR_MAG}" \
     -v dm1ps="${DM1_PRESHAPER}" -v r1="${WFS1_RATE}" \
@@ -643,7 +686,10 @@ awk -v nv="${EFF_PSF_NAVG}" -v skew="${CLOCK_SKEW_US}" \
     -v cturb="${CHROM_TURB}" -v clams="${CHROM_LAMBDAS}" -v afres="${ATMTURB_FRESNEL}" \
     -v amode="${ADC_MODE}" -v apreset="${ADC_PRESET}" -v aband="${ADC_OPT_BAND}" \
     -v amech="${ADC_IDEAL_MECH}" -v ang1="${ADC_ANG1}" -v ang2="${ADC_ANG2}" \
-    -v lsc="${ADC_LUT_SC_ERR}" -v lpa="${ADC_LUT_PA_ERR}" '
+    -v lsc="${ADC_LUT_SC_ERR}" -v lpa="${ADC_LUT_PA_ERR}" \
+    -v hwp_en="${AO188_HWP}" -v bs1_pr="${BS1_PRESET}" -v bs1_en="${BS1_ENABLED}" \
+    -v ltao_en="${LTAO_PICKOFF}" -v nirwfs_pk="${NIRWFS_PICKOFF}" \
+    -v dmwin_en="${SCEXAO_DM_WIN}" -v opt_subref="${OPTIC_SUBREF}" '
     /^\[/ { sec = $0 }
     sec == "[bench]" && afres + 0 > 0 && /^in_wf[ \t]*=/ {
         print; print "in_amp               = \"outarrayamp\""; next
@@ -669,6 +715,11 @@ awk -v nv="${EFF_PSF_NAVG}" -v skew="${CLOCK_SKEW_US}" \
     sec == "[bench]" && /^chrom_lambdas[ \t]*=/ {
         printf "chrom_lambdas        = \"%s\"\n", clams; next
     }
+    sec == "[optic.ao188_hwp]" && /^enabled[ \t]*=/ {
+        printf "enabled       = %s\n", hwp_en
+        if (opt_subref == "0") printf "subtract_ref  = 0\n"
+        next
+    }
     sec == "[adc.ao188]" && /^preset[ \t]*=/ {
         printf "preset        = \"%s\"\n", apreset; next
     }
@@ -685,6 +736,62 @@ awk -v nv="${EFF_PSF_NAVG}" -v skew="${CLOCK_SKEW_US}" \
         if (lsc != "")  printf "lut_scale_err = %s\n", lsc
         if (lpa != "")  printf "lut_pa_err_deg = %s\n", lpa
         next
+    }
+    sec == "[optic.ao188_bs1]" && /^preset[ \t]*=/ {
+        printf "preset        = \"%s\"\n", bs1_pr; next
+    }
+    sec == "[optic.ao188_bs1]" && /^enabled[ \t]*=/ {
+        printf "enabled       = %s\n", bs1_en
+        if (opt_subref == "0") printf "subtract_ref  = 0\n"
+        next
+    }
+    sec == "[optic.ltao_pickoff]" && /^enabled[ \t]*=/ {
+        printf "enabled       = %s\n", ltao_en
+        if (opt_subref == "0") printf "subtract_ref  = 0\n"
+        next
+    }
+    sec == "[splitter.dichroic_stg1]" && nirwfs_pk != "vis_hk" && /^(mode|lambda_cut|band_width|eff_refl|eff_trans|trans_preset)[ \t]*=/ {
+        if (/^trans_preset[ \t]*=/) {
+            if (nirwfs_pk == "yjh50") {
+                print "mode         = \"dichroic_bp\""
+                print "lambda_cut   = 1.35"
+                print "band_width   = 0.70"
+                print "eff_refl     = 0.50"
+                print "eff_trans    = 0.50"
+                print "trans_preset = \"nirwfs_v2\""
+            } else if (nirwfs_pk == "yjh90") {
+                print "mode         = \"dichroic_bp\""
+                print "lambda_cut   = 1.35"
+                print "band_width   = 0.70"
+                print "eff_refl     = 0.90"
+                print "eff_trans    = 0.10"
+                print "trans_preset = \"nirwfs_v2\""
+            } else if (nirwfs_pk == "k_band") {
+                print "mode         = \"dichroic_lp\""
+                print "lambda_cut   = 1.85"
+                print "eff_refl     = 0.95"
+                print "eff_trans    = 0.95"
+                print "trans_preset = \"nirwfs_v2\""
+            } else if (nirwfs_pk == "open") {
+                print "mode         = \"gray\""
+                print "r_gray       = 0.0"
+                print "t_gray       = 1.0"
+                print "trans_preset = \"none\""
+            }
+            if (opt_subref == "0" && nirwfs_pk != "open") print "trans_subtract_ref = 0"
+        }
+        next
+    }
+    sec == "[splitter.dichroic_stg1]" && nirwfs_pk == "vis_hk" && opt_subref == "0" && /^trans_preset[ \t]*=/ {
+        print; print "trans_subtract_ref = 0"; next
+    }
+    sec == "[optic.scexao_dm_win]" && /^enabled[ \t]*=/ {
+        printf "enabled       = %s\n", dmwin_en
+        if (opt_subref == "0") printf "subtract_ref  = 0\n"
+        next
+    }
+    sec == "[splitter.dichroic_stg2]" && opt_subref == "0" && /^trans_preset[ \t]*=/ {
+        print; print "trans_subtract_ref = 0"; next
     }
     sec == "[dm.ao3k]" && dm1ps != "" && /^in_cmd[ \t]*=/ {
         print "in_cmd       = \"dm01shaped\""; next
@@ -3442,7 +3549,13 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "chrom_lambdas=${CHROM_LAMBDAS}" \
     "atmturb_fresnel=${ATMTURB_FRESNEL}" \
     "vis_ttm_mode=${VIS_TTM_MODE}" \
-    "vis_ttm_gain=${VIS_TTM_GAIN}" <<'PY'
+    "vis_ttm_gain=${VIS_TTM_GAIN}" \
+    "ao188_hwp=${AO188_HWP}" \
+    "ao188_bs1=${AO188_BS1}" \
+    "ltao_pickoff=${LTAO_PICKOFF}" \
+    "nirwfs_pickoff=${NIRWFS_PICKOFF}" \
+    "scexao_dm_win=${SCEXAO_DM_WIN}" \
+    "optic_static_wfe=${OPTIC_STATIC_WFE}" <<'PY'
 from datetime import datetime, timezone
 import json, pathlib, sys
 

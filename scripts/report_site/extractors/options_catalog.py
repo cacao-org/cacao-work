@@ -1575,7 +1575,10 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "group": "Atmosphere & Timing",
         "tier": "advanced",
         "label": "AO188 ADC Optical Preset",
-        "description": "AO188 ADC optical model preset: ao188 (default), ao188_nominal, or snell_doublet",
+        "description": (
+            "AO188 ADC optical model preset: ao188 (default), ao188_nominal, "
+            "ao188_zemax (S-LAH60/S-BAH27), or snell_doublet"
+        ),
     },
     {
         "flag": "--adc-opt-band",
@@ -1689,6 +1692,113 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "tier": "advanced",
         "label": "Vis PyWFS TTM Gain",
         "description": "Closed-loop LLOWFS offload gain for SCExAO Vis PyWFS differential tip-tilt mount",
+    },
+    {
+        "flag": "--ao188-hwp",
+        "key": "ao188_hwp",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Optical Bench",
+        "tier": "core",
+        "label": "Insert AO188 HWP",
+        "description": (
+            "Insert AO188 achromatic half-wave plate (1.653mm Quartz + 1.291mm MgF2 @ f/13.6; "
+            "retracted by default)"
+        ),
+    },
+    {
+        "flag": "--no-ao188-hwp",
+        "key": "no_ao188_hwp",
+        "arg": "",
+        "type": "bool",
+        "default": "ON",
+        "group": "Optical Bench",
+        "tier": "advanced",
+        "label": "Retract AO188 HWP",
+        "description": "Keep AO188 half-wave plate retracted / bypassed (default)",
+    },
+    {
+        "flag": "--ao188-bs1",
+        "key": "ao188_bs1",
+        "arg": "<scexao|ircs|ltao|off>",
+        "type": "choice",
+        "choices": ["scexao", "ircs", "ltao", "off"],
+        "default": "scexao",
+        "group": "Optical Bench",
+        "tier": "core",
+        "label": "AO188 BS1 Beamsplitter",
+        "description": (
+            "Select AO188 BS1 transmissive substrate: scexao (3mm SiO2 @ 45deg, default), "
+            "ircs (20.43mm CaF2 w=0.197deg), ltao (20mm SiO2 @ 45deg), or off"
+        ),
+    },
+    {
+        "flag": "--ltao-pickoff",
+        "key": "ltao_pickoff",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Optical Bench",
+        "tier": "core",
+        "label": "Insert LTAO Pickoff & Comp",
+        "description": (
+            "Insert LTAO 589nm Na-laser pickoff (10.16mm SiO2) + crossed BaF2 (11mm) "
+            "astigmatism compensator (retracted by default)"
+        ),
+    },
+    {
+        "flag": "--no-ltao-pickoff",
+        "key": "no_ltao_pickoff",
+        "arg": "",
+        "type": "bool",
+        "default": "ON",
+        "group": "Optical Bench",
+        "tier": "advanced",
+        "label": "Retract LTAO Pickoff",
+        "description": "Keep LTAO 589nm pickoff and BaF2 compensator retracted (default)",
+    },
+    {
+        "flag": "--nirwfs-pickoff",
+        "key": "nirwfs_pickoff",
+        "arg": "<vis_hk|yjh50|yjh90|k_band|open>",
+        "type": "choice",
+        "choices": ["vis_hk", "yjh50", "yjh90", "k_band", "open"],
+        "default": "vis_hk",
+        "group": "Optical Bench",
+        "tier": "core",
+        "label": "NIRWFS v2 Pickoff Wheel",
+        "description": (
+            "Select NIRWFS v2 pickoff dichroic/beamsplitter wheel position (5mm SiO2 @ 12deg "
+            "f/-13.92): vis_hk (default), yjh50, yjh90, k_band, or open"
+        ),
+    },
+    {
+        "flag": "--no-scexao-dm-win",
+        "key": "no_scexao_dm_win",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Optical Bench",
+        "tier": "advanced",
+        "label": "Bypass SCExAO 2kDM Window",
+        "description": (
+            "Bypass SCExAO 2kDM protective window (12mm SiO2 double-pass in 18mm collimated beam)"
+        ),
+    },
+    {
+        "flag": "--optic-static-wfe",
+        "key": "optic_static_wfe",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Optical Bench",
+        "tier": "advanced",
+        "label": "Include Static Optic WFE",
+        "description": (
+            "Include static (reference-wavelength) + chromatic focus/astigmatism on transmissive "
+            "optics (sets subtract_ref=0)"
+        ),
     },
     {
         "flag": "--no-wind-var",

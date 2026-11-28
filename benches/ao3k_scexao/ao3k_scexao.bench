@@ -7,10 +7,15 @@
 #                   offset=0.08289 D, width=0.02314 D), end-to-end telescope throughput = 20%
 # Atmosphere      : Maunakea (4205 m, 615 hPa, 2 C, 20% RH) at default zenith_deg = 30.0 deg,
 #                   refractive dispersion + 3-wl [0.75, 1.22, 1.65] um chromatic turbulence shear
-# Fore-Optics ADC : Subaru AO188 counter-rotating prism ADC (Egner 2009 Table 11, whole-band LUT)
-# Stage 1 (AO3k)  : 64x64 DM (D=60 act, dm01disp) + J-band (1.22 um, 20% BW, 5ch) 160x160 PyWFS 1kHz
-# Stage 2 (SCExAO): 50x50 DM (D=46 act, dm02disp) + Vis PyWFS TTM (dm_vis_pyrwfs_tt) +
-#                   Vis (0.75 um, 20% BW, 5ch) 120x120 PyWFS @ 2 kHz
+# Fore-Optics     : AO188 HWP (option, OUT by default; 1.653mm Quartz + 1.291mm MgF2 @ f/13.6) ->
+#                   AO188 ADC (Egner 2009 Table 11 default; also supports ao188_zemax S-LAH60/S-BAH27)
+# Stage 1 (AO3k)  : 64x64 DM (D=60 act, dm01disp) -> AO188 BS1 SCExAO (3mm SiO2 @ 45deg f/13.92;
+#                   swappable to BS_IRCS / BS_LTAO) -> LTAO 589nm pickoff + BaF2 compensator
+#                   (option, OUT by default) -> NIRWFS v2 pickoff (5mm SiO2 @ 12deg f/-13.92) +
+#                   J-band (1.22 um, 20% BW, 5ch) 160x160 PyWFS 1kHz
+# Stage 2 (SCExAO): 2kDM protective window (12mm SiO2 double-pass, 18mm coll) -> 50x50 DM (D=46 act,
+#                   dm02disp) -> Main VIS/IR dichroic (0.94 um, 7mm SiO2 @ 45deg, 18mm coll) ->
+#                   Vis PyWFS TTM (dm_vis_pyrwfs_tt) + Vis (0.75 um, 20% BW, 5ch) 120x120 PyWFS @ 2 kHz
 # Stage 3 (LLOWFS): H-band (1.65 um, 18% BW, 5ch) 3.0 l/D Lyot coronagraph with reflective Lyot stop
 #                   feeding a defocused (200 nm Z4) 64x64 focal-plane LLOWFS @ 500 Hz (ZPO -> Stg2)
 # Science PSFs    : Simultaneous Visible (0.75 um, 15% BW, 7-9ch), Near-IR H (1.65 um, 18% BW, 5ch)
@@ -85,9 +90,15 @@ ron_e         = 0.5
 sat_adu       = 1.0e9
 out_dtype     = "float32"
 
-# --- Fore-Optics: Subaru AO188 Atmospheric Dispersion Compensator (Egner 2009 Table 11) ---
-[adc.ao188]
+# --- Fore-Optics: AO188 HWP (optional, OUT by default) + AO188 ADC (Egner 2009 Table 11) ---
+[optic.ao188_hwp]
 in            = "b_pup"
+out           = "b_hwp"
+preset        = "ao188_hwp"
+enabled       = 0
+
+[adc.ao188]
+in            = "b_hwp"
 out           = "b_adc"
 preset        = "ao188"
 mode          = "lut"
@@ -157,16 +168,32 @@ ron_e         = 0.5
 sat_adu       = 1.0e9
 out_dtype     = "float32"
 
+# AO188 BS1 (default: BS_SCExAO 3mm SiO2 @ 45deg f/13.92; swappable to ao188_bs_ircs / ao188_bs_ltao)
+[optic.ao188_bs1]
+in            = "b_post_stg1"
+out           = "b_bs1"
+preset        = "ao188_bs_scexao"
+enabled       = 1
+
+# LTAO 589 nm Na-laser pickoff (10.16mm SiO2 @ 45deg) + crossed BaF2 (11mm) compensator (OUT by default)
+[optic.ltao_pickoff]
+in            = "b_bs1"
+out           = "b_ltao"
+preset        = "ltao_pickoff_comp"
+enabled       = 0
+
+# NIRWFS v2 pickoff (reflects J-band to NIR PyWFS; transmits Vis+H+K through 5mm SiO2 @ 12deg f/-13.92)
 [splitter.dichroic_stg1]
-in         = "b_post_stg1"
-out_refl   = "b_nir_wfs"
-out_trans  = "b_stg2_in"
-mode       = "dichroic_bp"
-lambda_cut = 1.22
-band_width = 0.30
-roll_um    = 0.03
-eff_refl   = 0.95
-eff_trans  = 0.95
+in           = "b_ltao"
+out_refl     = "b_nir_wfs"
+out_trans    = "b_stg2_in"
+mode         = "dichroic_bp"
+lambda_cut   = 1.22
+band_width   = 0.30
+roll_um      = 0.03
+eff_refl     = 0.95
+eff_trans    = 0.95
+trans_preset = "nirwfs_v2"
 
 [pyrwfs.wfs_nir]
 in            = "b_nir_wfs"
@@ -184,9 +211,16 @@ mod_npts      = 16
 ron_e         = 0.8
 out_dtype     = "float32"
 
-# --- Stage 2 (SCExAO): 50x50 DM (D=46 act) + 120x120 Vis PyWFS (2 kHz) + Final PSFs ---
+# --- Stage 2 (SCExAO): 2kDM Window + 50x50 DM (D=46 act) + Main VIS/IR Dichroic + Vis PyWFS ---
+# SCExAO 2kDM protective window (12mm SiO2 double-pass in 18mm collimated beam)
+[optic.scexao_dm_win]
+in            = "b_stg2_in"
+out           = "b_dm2_win"
+preset        = "scexao_dm_window"
+enabled       = 1
+
 [dm.scexao]
-in           = "b_stg2_in"
+in           = "b_dm2_win"
 out          = "b_post_stg2"
 in_cmd       = "dm02disp"
 out_opd      = "csim_dm02_opd"
@@ -201,15 +235,17 @@ dyn_mode     = 1
 tau_us       = 60.0
 delay_us     = 500.0
 
+# SCExAO main VIS/IR dichroic (0.94 um cutoff; reflects VIS < 0.94 um, transmits NIR through 7mm SiO2 @ 45deg)
 [splitter.dichroic_stg2]
-in         = "b_post_stg2"
-out_refl   = "b_vis_arm"
-out_trans  = "b_nir_sci"
-mode       = "dichroic_lp"
-lambda_cut = 1.00
-roll_um    = 0.03
-eff_refl   = 0.95
-eff_trans  = 0.95
+in           = "b_post_stg2"
+out_refl     = "b_vis_arm"
+out_trans    = "b_nir_sci"
+mode         = "dichroic_lp"
+lambda_cut   = 0.94
+roll_um      = 0.03
+eff_refl     = 0.95
+eff_trans    = 0.95
+trans_preset = "scexao_vis_ir_dichro"
 
 [splitter.vis_pickoff]
 in        = "b_vis_arm"
