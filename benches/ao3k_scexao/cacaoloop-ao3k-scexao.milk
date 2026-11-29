@@ -359,6 +359,18 @@ do_takeref() {
     local ave_fps="takeref-${N}"
     local save_fps="savefits-${N}"
     local tmp_shm="${PFX}wfsref_tmp"
+    local ref_cal_fast=0
+
+    # Internal-source reference (zero chromatic dispersion from [adc]/[optic]/[splitter] so
+    # wfsref matches the centered calib_fast RM apex and Vis PyWFS TTM centers on qx=qy=0).
+    if (( FAST_CALIB )) && @exists "f.${HTSIM_UNIT}"; then
+        milk-fps-set -q \
+            "${HTSIM_UNIT}.calib_trig=none" \
+            "${HTSIM_UNIT}.calib_wfs=none" \
+            "${HTSIM_UNIT}.calib_fast=ON"
+        ref_cal_fast=1
+        milk-stream-wait -q -t 15 "${PFX}imWFS1+4"
+    fi
 
     milk-stream-wait -q -t 15 "${PFX}imWFS1"
     milk-fps-rm -f -q --ignore-missing "${ave_fps}" "${save_fps}" >/dev/null 2>&1 || true
@@ -376,6 +388,11 @@ do_takeref() {
     milk-fps-runstart -q "${ave_fps}"
     milk-fps-wait -q -t 45 "${ave_fps}"
     milk-fps-rm -f -q --ignore-missing "${ave_fps}" >/dev/null 2>&1 || true
+
+    if (( ref_cal_fast )); then
+        @set "f.${HTSIM_UNIT}.calib_fast=OFF"
+        milk-stream-wait -q -t 15 "${PFX}imWFS1+4"
+    fi
 
     milk-fpsexec-iofits-saveFITS --no-procinfo -n "${save_fps}" exec \
         "${tmp_shm}" "!../conf/wfsref.fits" >/dev/null

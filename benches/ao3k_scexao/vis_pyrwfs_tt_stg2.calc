@@ -1,0 +1,103 @@
+# SPDX-FileCopyrightText: 2026 Olivier Guyon et al
+# SPDX-License-Identifier: LGPL-3.0-or-later
+#
+# SCExAO Visible Pyramid WFS Tip-Tilt Mount Slow Stage-2 TT Offload
+# (milk-fpsexec-milk-calc, triggered on Stage-2 DM command aol2_dmC @ 2000 Hz)
+#
+# Physics & Control Law:
+#   In a 2-stage AO loop (Stage 1 AO3k J-band 1.22 um + Stage 2 SCExAO Vis 0.75 um, Stage 3
+#   open), residual differential chromatic tip-tilt between 0.75 um and 1.22 um (e.g. +13.9 mas
+#   = 0.71 l/D under AO188 whole-band ADC LUT at z = 30 deg) plus any slow inter-stage TT drift
+#   forces Stage 2 to hold static tip-tilt on dm02disp:
+#       OPD_wfs2 = OPD_stg2_in + disp_vis - 2 * ((tt_dm2 + tt_ttm) . u)
+#   Projecting aol2_dmC (50x50) through the coma-orthogonalized annular pupil tilt projector
+#   aol2_visttM (2 x 2500) extracts instantaneous Stage-2 DM tip-tilt [um edge mechanical].
+#   Averaging over period_fr frames (default 2000 frames = 1.000 s physical time at 2000 Hz,
+#   blanking the first settle_fr frames after each step) and applying one discrete integral
+#   update per physical second:
+#       u_ttm[k+1] = clamp(u_ttm[k] + clamp(gain * mean_tt_dm2[k], -slew_max, +slew_max),
+#                          -max_stroke, +max_stroke)
+#   offloads Stage-2 DC tip-tilt onto dm_vis_pyrwfs_tt so the Visible Pyramid WFS stays
+#   centered while Stage-2 DM tip-tilt relaxes to zero and H-band science stays centered.
+#
+# Streams read:
+#   aol2_dmC         (50 x 50 f32)  : Stage-2 DM command (trigger @ 2000 Hz)
+#   aol2_visttM      (2 x 2500 f32) : Coma-orthogonalized annular TT projector [um edge / um]
+#   aol2_vistt_bx    (2 x 1 f32)    : X unit basis vector [1, 0]
+#   aol2_vistt_by    (2 x 1 f32)    : Y unit basis vector [0, 1]
+#
+# Streams written:
+#   aol2_vistt_err   (2 f32)        : Instantaneous Stage-2 DM TT [um edge mechanical]
+#   dm_vis_pyrwfs_tt (2 x 1 f32)    : Visible PyWFS TTM command [um edge mechanical] (1 Hz)
+#   aol2_vistt_step  (7 f32)        : 1-Hz update record [step, mx_mas, my_mas, cx_mas, cy_mas,
+#                                     dx_mas, dy_mas]
+
+aol2_vistt_err = aol2_visttM @ vec(aol2_dmC)
+local ex = aol2_vistt_err[0]
+local ey = aol2_vistt_err[1]
+err_x_mas = ex * mas_per_um
+err_y_mas = ey * mas_per_um
+
+if enable != 0 {
+    win_cnt = win_cnt + 1
+    if win_cnt > settle_fr {
+        acc_x = acc_x + ex
+        acc_y = acc_y + ey
+        acc_n = acc_n + 1
+    }
+    if win_cnt >= period_fr {
+        local mx = 0.0
+        local my = 0.0
+        if acc_n > 0 {
+            mx = acc_x / acc_n
+            my = acc_y / acc_n
+        }
+        mean_x_mas = mx * mas_per_um
+        mean_y_mas = my * mas_per_um
+
+        local dx = gain * mx
+        local dy = gain * my
+        if dx > slew_max {
+            dx = slew_max
+        }
+        if dx < -slew_max {
+            dx = -slew_max
+        }
+        if dy > slew_max {
+            dy = slew_max
+        }
+        if dy < -slew_max {
+            dy = -slew_max
+        }
+        local nx = cmd_x + dx
+        local ny = cmd_y + dy
+        if nx > max_stroke {
+            nx = max_stroke
+        }
+        if nx < -max_stroke {
+            nx = -max_stroke
+        }
+        if ny > max_stroke {
+            ny = max_stroke
+        }
+        if ny < -max_stroke {
+            ny = -max_stroke
+        }
+        cmd_x = nx
+        cmd_y = ny
+        dm_vis_pyrwfs_tt = aol2_vistt_bx * cmd_x + aol2_vistt_by * cmd_y
+        n_steps = n_steps + 1
+        local cx_m = cmd_x * mas_per_um
+        local cy_m = cmd_y * mas_per_um
+        local dx_m = dx * mas_per_um
+        local dy_m = dy * mas_per_um
+        aol2_vistt_step = vec(n_steps, mean_x_mas, mean_y_mas, cx_m, cy_m, dx_m, dy_m)
+        win_cnt = 0
+        acc_x = 0.0
+        acc_y = 0.0
+        acc_n = 0
+    }
+}
+
+cmd_x_mas = cmd_x * mas_per_um
+cmd_y_mas = cmd_y * mas_per_um

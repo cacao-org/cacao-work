@@ -1,57 +1,119 @@
 # SPDX-FileCopyrightText: 2026 Olivier Guyon et al
 # SPDX-License-Identifier: LGPL-3.0-or-later
 #
-# Stage-1 Passive Petal-Unwrap Compute Unit (milk-fpsexec-milk-calc, triggered on aol1_imWFS2)
+# Stage-1 Passive + Multi-Wavelength Vernier Petal-Unwrap & LWE-Offload Unit
+# (milk-fpsexec-milk-calc, triggered on Stage-1 aol1_imWFS2 @ 1000 Hz)
+#
+# Four cooperative speed + safety mechanisms:
+#   1. Online quiescent baseline tracking (ev_base_sn/ew/adj, clamped & wrap-frozen)
+#      zeros out static ADC dispersion & transmissive-plate bias along ev_sn/ev_ew.
+#   2. Stage-2 Visible (0.75 um) Vernier coincidence fast branch (Priority 2a, ~0.10 s):
+#      TT/Defocus/Astig45-orthogonal projection of aol2_dmC (+1 lambda_J = -0.393 lambda_Vis)
+#      fused with independent Stage-1 baseline-subtracted fast Even confirmation + dwell.
+#   3. Baseline-centered dual-timescale pure Stage-1 fast branch (Priority 2b, ~0.20 s)
+#      with all-3-other-petals chromatic sign contrast guard + dwell.
+#   4. Proactive continuous-DM slow LWE offload (aol1_dmC -> dm01disp07, frozen during wraps)
+#      transfers slow multi-wave thermal island piston from smooth KL modes onto exact sharp
+#      Voronoi steps while dm01disp06 remains dedicated to atomic integer-wave unwrap jumps.
 #
 # Streams read:
-#   aol1_imWFS2   (160x160 f32) : Stage-1 normalized ref-subtracted WFS frame (trigger)
-#   aol1_petalM   (7x25600 f32) : [ev_sn, ev_ew, ev_adj, sg_e, sg_n, sg_w, sg_s] matched filter
-#   aol1_petalDM  (64x64x4 f32) : zero-mean Voronoi DM1 petal modes [E, N, W, S] (+1 lambda_J OPD)
+#   aol1_imWFS2         (160x160 f32) : Stage-1 normalized ref-subtracted WFS frame (trigger)
+#   aol1_petalM         (7x25600 f32) : [ev_sn, ev_ew, ev_adj, sg_e, sg_n, sg_w, sg_s] filter
+#   aol1_petalDM        (64x64x4 f32) : zero-mean Voronoi DM1 petal modes [E, N, W, S] (+1w)
+#   aol1_petal_eye      (8x8 f32)     : 8x8 identity basis for atomic aol1_petal_cmd packing
+#   aol2_petalV2M       (4x2500 f32)  : Stage-2 DM2 TT-orth Vernier petal projector [waves]
+#   aol2_dmC            (50x50 f32)   : Stage-2 DM command [um surface]
+#   aol1_petalOffM      (4x4096 f32)  : Stage-1 DM1 TT-orth zero-mean petal projector [waves]
+#   aol1_dmC            (64x64 f32)   : Stage-1 DM closed-loop command [um surface]
 #
-# Streams written:
-#   aol1_petal_raw (7 f32)      : instantaneous matched-filter projection per frame
-#   aol1_petal_ema (7 f32)      : unbiased startup/post-reset causal EMA
-#   aol1_petal_cmd (8 f32)      : [w_e, w_n, w_w, w_s, n_jumps, n_aborts, n_rollbacks, trial_p]
-#   dm01disp06     (64x64 f32)  : free DM1 offset channel (atomic integer-wave jumps only!)
-#
-# Complete rank-3 petal topology coverage (modulo global piston):
-#   - Single petals (E, N, W, S)  : ev_sn / ev_ew + chromatic sign sg_p
-#   - Adjacent pairs (S+E / S+W)  : ev_adj (> th_adj) + 4-petal chromatic sign
-#   - Opposite pair / Waffle (N+S vs E+W): fused-silica 4-petal checkerboard sign sg_waf
-#
-# Universal 2-stage post-jump verifier (active in BOTH signed & achromatic modes):
-#   - Single petals (trial_p in 0..3):
-#       1) eff_n >= abort_win (~0.25s): ev_after > th_abort AND ev_after > trial_ev0 + 1.40
-#          AND (use_sign == 0 OR -trial_dir * sg_after > 1.30) -> snap -2*trial_dir (wrong-way +-2w)
-#       2) eff_n >= verify_win (~0.50s): ev_after > trial_ev0 + 0.05 -> rollback -trial_dir
-#   - Waffle pair (trial_p == 4, trial_dir = +1 for N+S or -1 for E+W):
-#       eff_n >= verify_win: trial_dir * sg_waf < -0.55 -> rollback waffle jump + cooldown
+# Streams written (also state vectors for SHM logging & compact FPS parameter budget <= 61):
+#   aol1_petal_raw      (7 f32)       : instantaneous Stage-1 matched-filter projection
+#   aol1_petal_ema      (7 f32)       : baseline-subtracted slow EMA [dev_sn, dev_ew, dev_adj, sg*]
+#   aol1_petal_bstate   (4 f32)       : [raw_ema_sn, raw_ema_ew, raw_ema_adj, ev_base_adj]
+#   aol1_petal_v2_raw   (4 f32)       : instantaneous Stage-2 DM2 Vernier projection [waves]
+#   aol1_petal_v2       (4 f32)       : Stage-2 Vernier fast EMA [v2_e, v2_n, v2_w, v2_s]
+#   aol1_petal_off1_raw (4 f32)       : instantaneous Stage-1 DM1 Voronoi petal projection
+#   aol1_petal_off      (4 f32)       : applied continuous LWE offload [off_e, off_n, off_w, off_s]
+#   aol1_petal_cmd      (8 f32)       : [w_e, w_n, w_w, w_s, n_jumps, n_aborts, n_rollbacks, trial_p]
+#   dm01disp06          (64x64 f32)   : atomic integer-wave unwrap DM1 channel
+#   dm01disp07          (64x64 f32)   : smooth continuous-DM slow LWE offload DM1 channel
 
-# 1. Matched-filter projection (7 x 25600 BLAS GEMV -> ~3 us per frame)
-aol1_petal_raw = aol1_petalM @ vec(aol1_imWFS2)
+# Internal safety & timescale constants
+local base_max = 0.40
+local base_guard = 0.35
+local alpha_v2 = 0.025
+local v2_warmup = 80
+local v2_verify_win = 100
+local off_slew = 0.003
+local off_max = 4.0
 
-# 2. Unbiased causal slow EMA + optional fast EMA with post-jump latency blanking (settle_fr)
+# 1. Instantaneous linear projections (~5 us total per 1 kHz frame)
+aol1_petal_raw      = aol1_petalM @ vec(aol1_imWFS2)
+aol1_petal_v2_raw   = aol2_petalV2M @ vec(aol2_dmC)
+aol1_petal_off1_raw = aol1_petalOffM @ vec(aol1_dmC)
+
+# Unpack persistent SHM state vectors into fast scalars
+local raw_ema_sn  = aol1_petal_bstate[0]
+local raw_ema_ew  = aol1_petal_bstate[1]
+local raw_ema_adj = aol1_petal_bstate[2]
+local ev_base_adj = aol1_petal_bstate[3]
+local v2_e = aol1_petal_v2[0]
+local v2_n = aol1_petal_v2[1]
+local v2_w = aol1_petal_v2[2]
+local v2_s = aol1_petal_v2[3]
+local off_e = aol1_petal_off[0]
+local off_n = aol1_petal_off[1]
+local off_w = aol1_petal_off[2]
+local off_s = aol1_petal_off[3]
+
+# 2. Unbiased causal slow EMA, fast EMA, and Stage-2 Vernier EMA with latency blanking (settle_fr)
 age_fr = age_fr + 1
 if age_fr <= settle_fr {
-    aol1_petal_ema = aol1_petal_ema * 0.0
+    raw_ema_sn = 0.0
+    raw_ema_ew = 0.0
+    raw_ema_adj = 0.0
+    sg_e = 0.0
+    sg_n = 0.0
+    sg_w = 0.0
+    sg_s = 0.0
     fev_sn = 0.0
     fev_ew = 0.0
     fsg_e = 0.0
     fsg_n = 0.0
     fsg_w = 0.0
     fsg_s = 0.0
+    v2_e = 0.0
+    v2_n = 0.0
+    v2_w = 0.0
+    v2_s = 0.0
     fast_cand = -1
     fast_streak = 0
+    v2_cand = -1
+    v2_streak = 0
 } else {
     local eff_age = age_fr - settle_fr
     local a_eff = alpha
     if eff_age * alpha < 1.0 {
         a_eff = 1.0 / eff_age
     }
-    aol1_petal_ema = (1.0 - a_eff) * aol1_petal_ema + a_eff * aol1_petal_raw
-    if alpha_fast > 0.0 {
-        local af_eff = alpha_fast
-        if eff_age * alpha_fast < 1.0 {
+    local om_a = 1.0 - a_eff
+    raw_ema_sn  = om_a * raw_ema_sn  + a_eff * aol1_petal_raw[0]
+    raw_ema_ew  = om_a * raw_ema_ew  + a_eff * aol1_petal_raw[1]
+    raw_ema_adj = om_a * raw_ema_adj + a_eff * aol1_petal_raw[2]
+    sg_e        = om_a * sg_e        + a_eff * aol1_petal_raw[3]
+    sg_n        = om_a * sg_n        + a_eff * aol1_petal_raw[4]
+    sg_w        = om_a * sg_w        + a_eff * aol1_petal_raw[5]
+    sg_s        = om_a * sg_s        + a_eff * aol1_petal_raw[6]
+
+    local af_use = alpha_fast
+    if af_use <= 0.0 {
+        if use_v2 != 0 {
+            af_use = 0.012
+        }
+    }
+    if af_use > 0.0 {
+        local af_eff = af_use
+        if eff_age * af_use < 1.0 {
             af_eff = 1.0 / eff_age
         }
         local om_af = 1.0 - af_eff
@@ -62,19 +124,90 @@ if age_fr <= settle_fr {
         fsg_w  = om_af * fsg_w  + af_eff * aol1_petal_raw[5]
         fsg_s  = om_af * fsg_s  + af_eff * aol1_petal_raw[6]
     }
+
+    if use_v2 != 0 {
+        local av2_eff = alpha_v2
+        if eff_age * alpha_v2 < 1.0 {
+            av2_eff = 1.0 / eff_age
+        }
+        local om_v2 = 1.0 - av2_eff
+        v2_e = om_v2 * v2_e + av2_eff * aol1_petal_v2_raw[0]
+        v2_n = om_v2 * v2_n + av2_eff * aol1_petal_v2_raw[1]
+        v2_w = om_v2 * v2_w + av2_eff * aol1_petal_v2_raw[2]
+        v2_s = om_v2 * v2_s + av2_eff * aol1_petal_v2_raw[3]
+    }
 }
 
-# 3. Extract scalar telemetry readbacks into FPS params
-ev_sn  = aol1_petal_ema[0]
-ev_ew  = aol1_petal_ema[1]
-ev_adj = aol1_petal_ema[2]
-sg_e   = aol1_petal_ema[3]
-sg_n   = aol1_petal_ema[4]
-sg_w   = aol1_petal_ema[5]
-sg_s   = aol1_petal_ema[6]
+# Stage-2 Vernier peak magnitude for quiet-state guards
+local v2_ae = abs(v2_e)
+local v2_an = abs(v2_n)
+local v2_aw = abs(v2_w)
+local v2_as = abs(v2_s)
+local v2_max = v2_ae
+if v2_an > v2_max { v2_max = v2_an }
+if v2_aw > v2_max { v2_max = v2_aw }
+if v2_as > v2_max { v2_max = v2_as }
+
+# 3. Online quiescent baseline tracker (clamped & strictly frozen during wraps / verification)
+local eff_now = age_fr - settle_fr
+local dev_sn  = 0.0
+local dev_ew  = 0.0
+local dev_adj = 0.0
+if eff_now > 0 {
+    dev_sn  = raw_ema_sn  - ev_base_sn
+    dev_ew  = raw_ema_ew  - ev_base_ew
+    dev_adj = raw_ema_adj - ev_base_adj
+}
+
+if enable != 0 {
+    if base_alpha > 0.0 {
+        if trial_p < 0 {
+            if eff_now >= 150 {
+                local quiet_ok = 1
+                if abs(dev_sn) > base_guard { quiet_ok = 0 }
+                if abs(dev_ew) > base_guard { quiet_ok = 0 }
+                if use_v2 != 0 {
+                    if v2_max > 0.25 { quiet_ok = 0 }
+                }
+                if quiet_ok != 0 {
+                    base_n = base_n + 1
+                    local ab = base_alpha
+                    if base_n * base_alpha < 1.0 {
+                        ab = 1.0 / base_n
+                    }
+                    local om_b = 1.0 - ab
+                    ev_base_sn  = om_b * ev_base_sn  + ab * aol1_petal_raw[0]
+                    ev_base_ew  = om_b * ev_base_ew  + ab * aol1_petal_raw[1]
+                    ev_base_adj = om_b * ev_base_adj + ab * aol1_petal_raw[2]
+                    if ev_base_sn > base_max  { ev_base_sn = base_max }
+                    if ev_base_sn < -base_max { ev_base_sn = -base_max }
+                    if ev_base_ew > base_max  { ev_base_ew = base_max }
+                    if ev_base_ew < -base_max { ev_base_ew = -base_max }
+                    if ev_base_adj > base_max  { ev_base_adj = base_max }
+                    if ev_base_adj < -base_max { ev_base_adj = -base_max }
+                }
+            }
+        }
+    }
+}
+
+# Recompute baseline-subtracted slow & fast signals
+local fdev_sn = 0.0
+local fdev_ew = 0.0
+if eff_now > 0 {
+    ev_sn   = raw_ema_sn  - ev_base_sn
+    ev_ew   = raw_ema_ew  - ev_base_ew
+    ev_adj  = raw_ema_adj - ev_base_adj
+    fdev_sn = fev_sn - ev_base_sn
+    fdev_ew = fev_ew - ev_base_ew
+} else {
+    ev_sn  = 0.0
+    ev_ew  = 0.0
+    ev_adj = 0.0
+}
 local sg_waf = 0.421 * ((sg_n + sg_s) - (sg_e + sg_w))
 
-# 4. State machine (only applies jumps when enable != 0)
+# 4. State machine (only applies jumps & offload when enable != 0)
 if enable != 0 {
     local eff_n = age_fr - settle_fr
     local jpet = -1
@@ -85,15 +218,14 @@ if enable != 0 {
     local post_cooldown = 0
     local is_abort = 0
     local is_rollback = 0
+    local jump_src = 0
 
-    # Priority 1: Universal 2-stage post-jump verification
+    # Priority 1: Universal 2-stage post-jump verification (+ fast Stage-2 Vernier early-confirm)
     if trial_p >= 0 {
         if trial_p == 4 {
-            # Verify checkerboard waffle jump (N+S or E+W)
             if eff_n >= verify_win {
                 local waf_chk = trial_dir * sg_waf
                 if waf_chk < -0.55 {
-                    # Waffle sign flipped to opposite -> false alarm on phased loop -> roll back!
                     jpet = 4
                     jdir = -trial_dir
                     is_rollback = 1
@@ -107,90 +239,225 @@ if enable != 0 {
                     trial_ev0 = 0.0
                 }
             }
-        } elif eff_n >= abort_win {
+        } else {
             local ev_chk = 0.0
+            local fev_chk = 0.0
             local sg_chk = 0.0
+            local v2_chk = 0.0
             if trial_p == 3 {
                 ev_chk = ev_sn
+                fev_chk = fdev_sn
                 sg_chk = sg_s
+                v2_chk = v2_s
             } elif trial_p == 1 {
                 ev_chk = -ev_sn
+                fev_chk = -fdev_sn
                 sg_chk = sg_n
+                v2_chk = v2_n
             } elif trial_p == 0 {
                 ev_chk = ev_ew
+                fev_chk = fdev_ew
                 sg_chk = sg_e
+                v2_chk = v2_e
             } elif trial_p == 2 {
                 ev_chk = -ev_ew
+                fev_chk = -fdev_ew
                 sg_chk = sg_w
+                v2_chk = v2_w
             }
-            local do_abort = 0
-            local opp_sg = 0.0 - trial_dir * sg_chk
-            if ev_chk > th_abort {
-                if ev_chk > trial_ev0 + 1.40 {
-                    if use_sign == 0 {
-                        do_abort = 1
-                    } elif opp_sg > 1.30 {
-                        do_abort = 1
+            # Fast Stage-2 Vernier early confirmation & instant false-alarm rollback (~100 ms)
+            local v2_early_ok = 0
+            local v2_early_rb = 0
+            if use_v2 != 0 {
+                if eff_n >= v2_verify_win {
+                    if abs(v2_chk) < 0.25 {
+                        if fev_chk < 0.35 {
+                            v2_early_ok = 1
+                        }
+                    } else {
+                        local opp_v2 = 0.0 - trial_dir * v2_chk
+                        if opp_v2 > 0.48 {
+                            if fev_chk > 0.35 {
+                                v2_early_rb = 1
+                            }
+                        }
                     }
                 }
             }
-            local early_ok = 0
-            if ev_chk < 0.35 {
-                if use_sign == 0 {
-                    early_ok = 1
-                } elif opp_sg < 0.45 {
-                    early_ok = 1
-                }
-            }
-            if do_abort != 0 {
-                # Wrong-way jump pushed petal to +-2 lambda_J (Even jumped sharply above trial_ev0) -> snap -2*trial_dir!
+            if v2_early_ok != 0 {
+                trial_p = -1
+                trial_dir = 0
+                trial_ev0 = 0.0
+            } elif v2_early_rb != 0 {
                 jpet = trial_p
-                jdir = -2 * trial_dir
-                is_abort = 1
+                jdir = -trial_dir
+                is_rollback = 1
                 trial_p = -1
                 trial_dir = 0
                 trial_ev0 = 0.0
-            } elif early_ok != 0 {
-                # Fast unwrap confirmation: Even collapsed cleanly below 0.35w without opposite-sign wrap
-                trial_p = -1
-                trial_dir = 0
-                trial_ev0 = 0.0
-            } elif eff_n >= verify_win {
-                local do_rb = 0
-                if ev_chk > trial_ev0 + 0.05 {
-                    if use_sign == 0 {
-                        do_rb = 1
-                    } elif opp_sg > 0.50 {
-                        do_rb = 1
+                post_cooldown = 1
+            } elif eff_n >= abort_win {
+                local do_abort = 0
+                local opp_sg = 0.0 - trial_dir * sg_chk
+                if ev_chk > th_abort {
+                    if ev_chk > trial_ev0 + 1.40 {
+                        if use_sign == 0 {
+                            do_abort = 1
+                        } elif opp_sg > 1.30 {
+                            do_abort = 1
+                        }
                     }
                 }
-                if do_rb != 0 {
-                    # False-alarm jump on phased petal made Even worse (with opposite-sign wrap) -> roll back!
+                local early_ok = 0
+                if ev_chk < 0.35 {
+                    if use_sign == 0 {
+                        early_ok = 1
+                    } elif opp_sg < 0.45 {
+                        early_ok = 1
+                    }
+                }
+                if do_abort != 0 {
                     jpet = trial_p
-                    jdir = -trial_dir
-                    is_rollback = 1
+                    jdir = -2 * trial_dir
+                    is_abort = 1
                     trial_p = -1
                     trial_dir = 0
                     trial_ev0 = 0.0
-                    post_cooldown = 1
-                } else {
-                    # Verified unwrap success! Clear verifier lock.
+                } elif early_ok != 0 {
                     trial_p = -1
                     trial_dir = 0
                     trial_ev0 = 0.0
+                } elif eff_n >= verify_win {
+                    local do_rb = 0
+                    if ev_chk > trial_ev0 + 0.05 {
+                        if use_sign == 0 {
+                            do_rb = 1
+                        } elif opp_sg > 0.50 {
+                            do_rb = 1
+                        }
+                    }
+                    if do_rb != 0 {
+                        jpet = trial_p
+                        jdir = -trial_dir
+                        is_rollback = 1
+                        trial_p = -1
+                        trial_dir = 0
+                        trial_ev0 = 0.0
+                        post_cooldown = 1
+                    } else {
+                        trial_p = -1
+                        trial_dir = 0
+                        trial_ev0 = 0.0
+                    }
                 }
             }
         }
     }
 
-    # Priority 2a: Optional fast single-petal branch (dual-timescale EMA + 3-other-petal contrast guard + dwell)
+    # Priority 2a: Stage-2 Visible (0.75 um) Vernier + Stage-1 Fast Even Coincidence (~0.10 s)
+    if jpet < 0 {
+        if trial_p < 0 {
+            if use_v2 != 0 {
+                if eff_n >= v2_warmup {
+                    local vc_p = 0
+                    local vc_val = v2_e
+                    local vc_abs = v2_ae
+                    local vo1 = v2_n
+                    local vo2 = v2_w
+                    local vo3 = v2_s
+                    if v2_an > vc_abs {
+                        vc_p = 1
+                        vc_val = v2_n
+                        vc_abs = v2_an
+                        vo1 = v2_e
+                        vo2 = v2_w
+                        vo3 = v2_s
+                    }
+                    if v2_aw > vc_abs {
+                        vc_p = 2
+                        vc_val = v2_w
+                        vc_abs = v2_aw
+                        vo1 = v2_e
+                        vo2 = v2_n
+                        vo3 = v2_s
+                    }
+                    if v2_as > vc_abs {
+                        vc_p = 3
+                        vc_val = v2_s
+                        vc_abs = v2_as
+                        vo1 = v2_e
+                        vo2 = v2_n
+                        vo3 = v2_w
+                    }
+                    local vc_dir = 1
+                    if vc_val < 0.0 {
+                        vc_dir = -1
+                    }
+                    local v2_ok = 0
+                    if vc_abs > v2_th {
+                        local max_o = abs(vo1)
+                        if abs(vo2) > max_o { max_o = abs(vo2) }
+                        if abs(vo3) > max_o { max_o = abs(vo3) }
+                        local vc_margin = vc_abs - max_o
+                        if vc_margin > 0.25 {
+                            if vc_dir * vo1 < 0.12 {
+                                if vc_dir * vo2 < 0.12 {
+                                    if vc_dir * vo3 < 0.12 {
+                                        local s1_ev = 0.0
+                                        if vc_p == 3 { s1_ev = fdev_sn }
+                                        elif vc_p == 1 { s1_ev = -fdev_sn }
+                                        elif vc_p == 0 { s1_ev = fdev_ew }
+                                        elif vc_p == 2 { s1_ev = -fdev_ew }
+                                        if s1_ev > v2_ev_th {
+                                            v2_ok = 1
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if v2_ok != 0 {
+                        local vc_key = vc_p * 2
+                        if vc_dir > 0 { vc_key = vc_key + 1 }
+                        if vc_key == v2_cand {
+                            v2_streak = v2_streak + 1
+                        } else {
+                            v2_cand = vc_key
+                            v2_streak = 1
+                        }
+                        if v2_streak >= v2_dwell {
+                            jpet = vc_p
+                            jdir = vc_dir
+                            next_verify_p = vc_p
+                            next_verify_dir = vc_dir
+                            if vc_p == 3 { next_verify_ev0 = fdev_sn }
+                            elif vc_p == 1 { next_verify_ev0 = -fdev_sn }
+                            elif vc_p == 0 { next_verify_ev0 = fdev_ew }
+                            elif vc_p == 2 { next_verify_ev0 = -fdev_ew }
+                            v2_streak = 0
+                            v2_cand = -1
+                            jump_src = 2
+                        }
+                    } else {
+                        v2_streak = 0
+                        v2_cand = -1
+                    }
+                }
+            }
+        } else {
+            v2_streak = 0
+            v2_cand = -1
+        }
+    }
+
+    # Priority 2b: Baseline-centered pure Stage-1 dual-timescale fast branch (~0.20 s)
     if jpet < 0 {
         if trial_p < 0 {
             if use_sign != 0 {
                 if alpha_fast > 0.0 {
                     if eff_n >= fast_warmup {
-                        local fa_sn = abs(fev_sn)
-                        local fa_ew = abs(fev_ew)
+                        local fa_sn = abs(fdev_sn)
+                        local fa_ew = abs(fdev_ew)
                         local fc_p = -1
                         local fc_ev = 0.0
                         local fc_sg = 0.0
@@ -200,7 +467,7 @@ if enable != 0 {
                         if fa_sn >= fa_ew {
                             if fa_sn > fast_th_even {
                                 fc_ev = fa_sn
-                                if fev_sn > 0.0 {
+                                if fdev_sn > 0.0 {
                                     fc_p = 3
                                     fc_sg = fsg_s
                                     fo1 = fsg_e
@@ -217,7 +484,7 @@ if enable != 0 {
                         } else {
                             if fa_ew > fast_th_even {
                                 fc_ev = fa_ew
-                                if fev_ew > 0.0 {
+                                if fdev_ew > 0.0 {
                                     fc_p = 0
                                     fc_sg = fsg_e
                                     fo1 = fsg_n
@@ -247,7 +514,25 @@ if enable != 0 {
                                     if fc_dir * fo2 < 0.0 {
                                         if fc_dir * fo3 < 0.0 {
                                             if fc_con > fast_th_con {
-                                                fast_ok = 1
+                                                # When Stage-2 Vernier is active, veto single-petal
+                                                # Stage-1 fast jumps if Stage 2 sees unwrapped (<0.30)
+                                                # unless Even clearly indicates a +-2w wrap (>1.80).
+                                                local v2_veto_ok = 1
+                                                if use_v2 != 0 {
+                                                    local v2_fc = 0.0
+                                                    if fc_p == 0 { v2_fc = v2_e }
+                                                    elif fc_p == 1 { v2_fc = v2_n }
+                                                    elif fc_p == 2 { v2_fc = v2_w }
+                                                    elif fc_p == 3 { v2_fc = v2_s }
+                                                    if fc_dir * v2_fc < 0.30 {
+                                                        if fc_ev < 1.80 {
+                                                            v2_veto_ok = 0
+                                                        }
+                                                    }
+                                                }
+                                                if v2_veto_ok != 0 {
+                                                    fast_ok = 1
+                                                }
                                             }
                                         }
                                     }
@@ -256,9 +541,7 @@ if enable != 0 {
                         }
                         if fast_ok != 0 {
                             local fc_key = fc_p * 2
-                            if fc_dir > 0 {
-                                fc_key = fc_key + 1
-                            }
+                            if fc_dir > 0 { fc_key = fc_key + 1 }
                             if fc_key == fast_cand {
                                 fast_streak = fast_streak + 1
                             } else {
@@ -273,6 +556,7 @@ if enable != 0 {
                                 next_verify_ev0 = fc_ev
                                 fast_streak = 0
                                 fast_cand = -1
+                                jump_src = 1
                             }
                         } else {
                             fast_streak = 0
@@ -287,7 +571,7 @@ if enable != 0 {
         }
     }
 
-    # Priority 2b: Normal slow-EMA passive unwrap trigger after warmup window
+    # Priority 2c: Baseline-centered slow-EMA passive unwrap fallback (single, adjacent, waffle)
     if jpet < 0 {
         if trial_p < 0 {
             if eff_n >= min_warmup {
@@ -300,7 +584,6 @@ if enable != 0 {
                 local cand_sg = 0.0
                 local is_adj = 0
 
-                # Check dominant single-petal axis (S-N or E-W) first; adjacent pair requires th_adj
                 if a_sn >= a_ew {
                     if a_sn > th_even {
                         cand_ev = a_sn
@@ -325,7 +608,6 @@ if enable != 0 {
                     }
                 }
 
-                # Adjacent-pair fallback (only if neither single-petal axis triggered)
                 if cand_p < 0 {
                     if a_adj > th_adj {
                         is_adj = 1
@@ -353,7 +635,6 @@ if enable != 0 {
                             jdir = -1
                         } elif is_adj == 0 {
                             if cand_ev > 2.20 {
-                                # Unmistakable wrap even if severe DM windup dilutes sign -> verify!
                                 jpet = cand_p
                                 if cand_sg >= 0.0 {
                                     jdir = 1
@@ -363,7 +644,6 @@ if enable != 0 {
                             }
                         }
                     } else {
-                        # Achromatic fallback: trial +1 wave jump
                         jpet = cand_p
                         jdir = 1
                     }
@@ -375,10 +655,6 @@ if enable != 0 {
                         }
                     }
                 } elif use_sign != 0 {
-                    # Priority 2b: Opposite-pair Waffle (N+S vs E+W) detected via fused-silica sign!
-                    # A true checkerboard waffle has ev_sn ~ 0 and ev_ew ~ 0 (opposite pairs cancel),
-                    # AND strong balanced all-4-petal sign agreement (> 0.55 on all 4 islands).
-                    # Guarding on a_sn < 0.35 and a_ew < 0.35 prevents waffle from hijacking a rising single-petal wrap!
                     if a_sn < 0.35 {
                         if a_ew < 0.35 {
                             if sg_waf > th_waf {
@@ -417,7 +693,7 @@ if enable != 0 {
         }
     }
 
-    # 5. Stroke safety clamp & atomic DM1 offset jump on free channel dm01disp06
+    # 5. Stroke safety clamp & atomic DM1 integer-wave jump on dm01disp06
     if jpet >= 0 {
         local ok_stroke = 0
         if post_cooldown != 0 {
@@ -457,8 +733,6 @@ if enable != 0 {
                 dm01disp06 = dm01disp06 + amp * aol1_petalDM[:, :, 3]
                 w_s = w_s + jdir
             } elif jpet == 4 {
-                # Checkerboard Waffle: jdir > 0 unwraps N+S (+1 on N & S), jdir < 0 unwraps E+W (+1 on E & W)
-                # (Or rollback: if post_cooldown != 0, jdir = -trial_dir subtracts 1 from that same pair!)
                 if post_cooldown != 0 {
                     if jdir < 0 {
                         dm01disp06 = dm01disp06 - step_scale * (aol1_petalDM[:, :, 1] + aol1_petalDM[:, :, 3])
@@ -482,6 +756,8 @@ if enable != 0 {
                 }
             }
             n_jumps = n_jumps + 1
+            if jump_src == 2 { n_v2_jumps = n_v2_jumps + 1 }
+            if jump_src == 1 { n_fast_jumps = n_fast_jumps + 1 }
             if is_abort != 0 { n_aborts = n_aborts + 1 }
             if is_rollback != 0 { n_rollbacks = n_rollbacks + 1 }
             last_petal = jpet
@@ -494,22 +770,86 @@ if enable != 0 {
             } else {
                 age_fr = 0
             }
-            aol1_petal_ema = aol1_petal_ema * 0.0
+            raw_ema_sn = 0.0
+            raw_ema_ew = 0.0
+            raw_ema_adj = 0.0
+            sg_e = 0.0
+            sg_n = 0.0
+            sg_w = 0.0
+            sg_s = 0.0
             fev_sn = 0.0
             fev_ew = 0.0
             fsg_e = 0.0
             fsg_n = 0.0
             fsg_w = 0.0
             fsg_s = 0.0
+            v2_e = 0.0
+            v2_n = 0.0
+            v2_w = 0.0
+            v2_s = 0.0
             fast_cand = -1
             fast_streak = 0
+            v2_cand = -1
+            v2_streak = 0
         } else {
             trial_p = -1
             trial_dir = 0
             trial_ev0 = 0.0
         }
     }
+
+    # 6. Proactive slow continuous-DM LWE offload (aol1_dmC -> dm01disp07, frozen during wraps)
+    if off_gain > 0.0 {
+        if jpet < 0 {
+            if trial_p < 0 {
+                if eff_n >= 100 {
+                    local off_ok = 1
+                    if abs(ev_sn) > 0.35 { off_ok = 0 }
+                    if abs(ev_ew) > 0.35 { off_ok = 0 }
+                    if use_v2 != 0 {
+                        if v2_max > 0.28 { off_ok = 0 }
+                    }
+                    if off_ok != 0 {
+                        local de = off_gain * aol1_petal_off1_raw[0]
+                        local dn = off_gain * aol1_petal_off1_raw[1]
+                        local dw = off_gain * aol1_petal_off1_raw[2]
+                        local ds = off_gain * aol1_petal_off1_raw[3]
+                        if de > off_slew  { de = off_slew }
+                        if de < -off_slew { de = -off_slew }
+                        if dn > off_slew  { dn = off_slew }
+                        if dn < -off_slew { dn = -off_slew }
+                        if dw > off_slew  { dw = off_slew }
+                        if dw < -off_slew { dw = -off_slew }
+                        if ds > off_slew  { ds = off_slew }
+                        if ds < -off_slew { ds = -off_slew }
+                        off_e = off_e + de
+                        off_n = off_n + dn
+                        off_w = off_w + dw
+                        off_s = off_s + ds
+                        local om = 0.25 * (off_e + off_n + off_w + off_s)
+                        off_e = off_e - om
+                        off_n = off_n - om
+                        off_w = off_w - om
+                        off_s = off_s - om
+                        if off_e > off_max  { off_e = off_max }
+                        if off_e < -off_max { off_e = -off_max }
+                        if off_n > off_max  { off_n = off_max }
+                        if off_n < -off_max { off_n = -off_max }
+                        if off_w > off_max  { off_w = off_max }
+                        if off_w < -off_max { off_w = -off_max }
+                        if off_s > off_max  { off_s = off_max }
+                        if off_s < -off_max { off_s = -off_max }
+                        dm01disp07 = off_e * aol1_petalDM[:, :, 0] + off_n * aol1_petalDM[:, :, 1] + off_w * aol1_petalDM[:, :, 2] + off_s * aol1_petalDM[:, :, 3]
+                    }
+                }
+            }
+        }
+    }
 }
 
-# 6. Publish atomic 1 kHz applied-correction & state vector [w_e, w_n, w_w, w_s, n_jumps, n_aborts, n_rollbacks, trial_p]
-aol1_petal_cmd = w_e * aol1_petal_eye[:, 0] + w_n * aol1_petal_eye[:, 1] + w_w * aol1_petal_eye[:, 2] + w_s * aol1_petal_eye[:, 3] + n_jumps * aol1_petal_eye[:, 4] + n_aborts * aol1_petal_eye[:, 5] + n_rollbacks * aol1_petal_eye[:, 6] + trial_p * aol1_petal_eye[:, 7]
+# 7. Publish persistent SHM state & atomic 1 kHz telemetry streams
+aol1_petal_bstate = vec(raw_ema_sn, raw_ema_ew, raw_ema_adj, ev_base_adj)
+aol1_petal_ema    = vec(ev_sn, ev_ew, ev_adj, sg_e, sg_n, sg_w, sg_s)
+aol1_petal_v2     = vec(v2_e, v2_n, v2_w, v2_s)
+aol1_petal_off    = vec(off_e, off_n, off_w, off_s)
+aol1_petal_cmd    = w_e * aol1_petal_eye[:, 0] + w_n * aol1_petal_eye[:, 1] + w_w * aol1_petal_eye[:, 2] + w_s * aol1_petal_eye[:, 3] + n_jumps * aol1_petal_eye[:, 4] + n_aborts * aol1_petal_eye[:, 5] + n_rollbacks * aol1_petal_eye[:, 6] + trial_p * aol1_petal_eye[:, 7]

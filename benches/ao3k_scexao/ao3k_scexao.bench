@@ -11,8 +11,8 @@
 #                   AO188 ADC (Egner 2009 Table 11 default; also supports ao188_zemax S-LAH60/S-BAH27)
 # Stage 1 (AO3k)  : 64x64 DM (D=60 act, dm01disp) -> AO188 BS1 SCExAO (3mm SiO2 @ 45deg f/13.92;
 #                   swappable to BS_IRCS / BS_LTAO) -> LTAO 589nm pickoff + BaF2 compensator
-#                   (option, OUT by default) -> NIRWFS v2 pickoff (5mm SiO2 @ 12deg f/-13.92) +
-#                   J-band (1.22 um, 20% BW, 5ch) 160x160 PyWFS 1kHz
+#                   (option, OUT by default) -> NIRWFS v2 pickoff (5mm SiO2 @ 12deg f/-13.92) ->
+#                   NIR PyWFS TTM (dm_nir_pyrwfs_tt) + J-band (1.22 um, 20% BW, 5ch) 160x160 PyWFS 1kHz
 # Stage 2 (SCExAO): 2kDM protective window (12mm SiO2 double-pass, 18mm coll) -> 50x50 DM (D=46 act,
 #                   dm02disp) -> Main VIS/IR dichroic (0.94 um, 7mm SiO2 @ 45deg, 18mm coll) ->
 #                   Vis PyWFS TTM (dm_vis_pyrwfs_tt) + Vis (0.75 um, 20% BW, 5ch) 120x120 PyWFS @ 2 kHz
@@ -195,8 +195,21 @@ eff_refl     = 0.95
 eff_trans    = 0.95
 trans_preset = "nirwfs_v2"
 
+# AO3k NIR Pyramid WFS 2-axis Steering Mirror (corrects static optic & ADC J-H differential TT)
+[ttm.nir_pyrwfs]
+in         = "b_nir_wfs"
+out        = "b_nir_wfs_tt"
+in_cmd     = "dm_nir_pyrwfs_tt"
+dm_diam    = 0.9375
+tput       = 0.99
+max_stroke = 5.0
+dac_bits   = 16
+dyn_mode   = "rc"
+tau_us     = 500.0
+delay_us   = 500.0
+
 [pyrwfs.wfs_nir]
-in            = "b_nir_wfs"
+in            = "b_nir_wfs_tt"
 out_cam       = "csim_wfs_nir"
 ncam          = 160
 lambda_um     = 1.22
