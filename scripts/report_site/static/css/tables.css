@@ -34,6 +34,22 @@ th.sort-desc::after { content: " ▼"; opacity: 0.95; color: var(--accent); }
 tr:last-child td { border-bottom: none; }
 tbody tr:hover { background: var(--surface-alt); }
 
+tbody tr.sim-row-default {
+  background: var(--default-row-bg);
+}
+
+tbody tr.sim-row-default:hover {
+  background: var(--default-row-hover);
+}
+
+tbody tr.sim-row-default td {
+  border-bottom: 2px solid var(--default-badge-border);
+}
+
+tbody tr.sim-row-default td:first-child {
+  border-left: 4px solid var(--default-badge-bg);
+}
+
 .wrap-cell {
   white-space: normal;
   min-width: 220px;

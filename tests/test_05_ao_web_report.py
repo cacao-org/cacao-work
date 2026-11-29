@@ -2925,3 +2925,366 @@ def test_archived_simulations_dynamic_presets_and_coro_crossrefs(
                 assert (html_path.parent / rel).resolve().exists(), f"Broken {ref!r} in {html_path}"
 
 
+def test_default_simulation_pinned_labeled_and_options_map_reset(
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify DEFAULT sim badge, top pinning ahead of chronological order, and RESET TO DEFAULT."""
+    import re
+    from html.parser import HTMLParser
+
+    sys.path.insert(0, str(repo_root / "scripts"))
+    from report_site.constants import DEFAULT_SIMULATION_SLUG
+    from report_site.extractors.algorithms_catalog import (
+        DEFAULT_SIM_PIPELINE_PROFILE,
+        validate_pipeline_selection,
+    )
+
+    site_dir = tmp_path / "web_site"
+    script = repo_root / "scripts" / "build-ao-web-report.py"
+
+    # 1. Older non-default simulation (2026-11-20)
+    r_old = tmp_path / "sim_older_run"
+    _create_synthetic_report(r_old)
+    (r_old / "ao3k_scexao_metrics.json").write_text(
+        json.dumps(
+            {
+                "star_and_atmosphere": {"seeing_arcsec_500nm": 0.60, "physical_time_s": 10.0},
+                "coronagraph_metrics": {"llowfs": {"enabled_closed_loop": True}},
+                "predictive_control": {
+                    "enabled": True,
+                    "pf_mode": "eof",
+                    "pf_blocksize": 32,
+                    "pf_order": 32,
+                },
+                "psf_metrics": {
+                    "vis": {"final": {"strehl_peak": 0.50}},
+                    "nir": {"final": {"strehl_peak": 0.80}},
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (r_old / "run_options.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "runner": "sim-ao3k-scexao.milk",
+                "simulation_utc": "2026-11-20T10:00:00Z",
+                "options": {"seeing": 0.6, "phys_time": 10.0, "bench_mode": "fused"},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    # 2. DEFAULT simulation (2026-11-24 — intentionally older than sim_newer_run!)
+    r_def = tmp_path / DEFAULT_SIMULATION_SLUG
+    _create_synthetic_report(r_def)
+    (r_def / "ao3k_scexao.bench").write_text(
+        '[bench]\nname = "subaru_ao3k_scexao"\n[dm.ao3k]\ndyn_mode = "plate"\n',
+        encoding="utf-8",
+    )
+    (r_def / "ao3k_scexao_metrics.json").write_text(
+        json.dumps(
+            {
+                "star_and_atmosphere": {"seeing_arcsec_500nm": 0.80, "physical_time_s": 10.0},
+                "coronagraph_metrics": {"llowfs": {"enabled_closed_loop": False}},
+                "predictive_control": {
+                    "enabled": True,
+                    "pf_mode": "eof",
+                    "pf_blocksize": 32,
+                    "pf_order": 24,
+                },
+                "psf_metrics": {
+                    "vis": {"final": {"strehl_peak": 0.535}},
+                    "nir": {"final": {"strehl_peak": 0.846}},
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (r_def / "run_options.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "runner": "sim-ao3k-scexao.milk",
+                "simulation_utc": "2026-11-24T12:00:00Z",
+                "options": {
+                    "seeing": 0.8,
+                    "phys_time": 10.0,
+                    "bench_mode": "fused",
+                    "fast_calib": 0,
+                    "wfs1_mod_rad": 0,
+                    "wfs2_mod_rad": 0,
+                    "wfs1_rate": 1000,
+                    "mr_dm1": 0,
+                    "enable_stage2": 1,
+                    "enable_lowfs": 0,
+                    "dm1_preshaper": "/tmp/dm01_preshaper_m32.fits",
+                    "mgain_alpha": 0.6,
+                    "mgain_floor": 0.22,
+                    "predictive": 1,
+                    "pf_mode": "eof",
+                    "pf_blocksize": 32,
+                    "pf_order": 24,
+                    "selflearn": 1,
+                    "selflearn_modes": 128,
+                    "selflearn_kmax": 16,
+                    "online_og1": 0,
+                    "live_2wfs1dm_sec": 0,
+                    "calib_2wfs1dm": 0,
+                    "windlayers1": 1,
+                    "run_modalwhite": 1,
+                    "run_selfrm": 1,
+                    "save_telemetry": "standard",
+                    "run_tlm_analysis": 1,
+                    "petal_ctrl": 1,
+                    "vis_ttm_mode": "stage2",
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (r_def / "calib_timings_stg1.json").write_text(
+        json.dumps({"mlat_s": 0.0, "measlinresp_s": 8.26}) + "\n", encoding="utf-8"
+    )
+    (r_def / "pf_stats.json").write_text(
+        json.dumps(
+            {
+                "enabled": True,
+                "pf_mode": "eof",
+                "stage1": {"phys_active": 1, "fx_active": 0, "rms_pred_oos": 0.59},
+                "stage2": {"phys_active": 0, "fx_active": 0, "rms_pred_oos": 0.008},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (r_def / "selflearn_stats.json").write_text(
+        json.dumps({"enabled": True, "kmax": 16, "stage1": {"gric_active": 1}}) + "\n",
+        encoding="utf-8",
+    )
+    (r_def / "modalwhite_stats.json").write_text(
+        json.dumps({"enabled": True}) + "\n", encoding="utf-8"
+    )
+    (r_def / "multirate_preshaper_stats.json").write_text(
+        json.dumps({"dmpreshaper01": {"enabled": True}}) + "\n", encoding="utf-8"
+    )
+
+    # 3. Newer non-default simulation (2026-11-28 — strictly newer than DEFAULT!)
+    r_new = tmp_path / "sim_newer_run"
+    _create_synthetic_report(r_new)
+    (r_new / "ao3k_scexao_metrics.json").write_text(
+        json.dumps(
+            {
+                "star_and_atmosphere": {"seeing_arcsec_500nm": 1.00, "physical_time_s": 10.0},
+                "coronagraph_metrics": {"llowfs": {"enabled_closed_loop": False}},
+                "predictive_control": {
+                    "enabled": True,
+                    "pf_mode": "eof",
+                    "pf_blocksize": 64,
+                    "pf_order": 16,
+                },
+                "psf_metrics": {
+                    "vis": {"final": {"strehl_peak": 0.62}},
+                    "nir": {"final": {"strehl_peak": 0.89}},
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (r_new / "run_options.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "runner": "sim-ao3k-scexao.milk",
+                "simulation_utc": "2026-11-28T23:55:00Z",
+                "options": {"seeing": 1.0, "phys_time": 10.0, "bench_mode": "fused"},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    for src, slug in (
+        (r_old, "sim_older_run"),
+        (r_new, "sim_newer_run"),
+        (r_def, DEFAULT_SIMULATION_SLUG),
+    ):
+        res = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "--report-dir",
+                str(src),
+                "--site-dir",
+                str(site_dir),
+                "--slug",
+                slug,
+            ],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, res.stderr + res.stdout
+
+    pub = site_dir / "public"
+    sims_html = (pub / "simulations" / "index.html").read_text(encoding="utf-8")
+
+    # DEFAULT simulation MUST be pinned FIRST ahead of strictly newer chronological runs!
+    row_slugs = re.findall(r'class="sim-cmp-cb" value="([^"]+)"', sims_html)
+    assert row_slugs == [DEFAULT_SIMULATION_SLUG, "sim_newer_run", "sim_older_run"]
+    assert 'class="sim-row-default" data-pinned-top="1" data-default-sim="1"' in sims_html
+    assert 'class="default-sim-badge"' in sims_html
+    assert "&#9733; DEFAULT" in sims_html
+    assert "DEFAULT Standard" in sims_html
+    assert f"../{DEFAULT_SIMULATION_SLUG}/index.html" in sims_html
+
+    # Topic hub also pins DEFAULT above newer runs in the same domain
+    wf_hub = (pub / "topics" / "wavefront-control" / "index.html").read_text(encoding="utf-8")
+    wf_slugs = re.findall(r'class="sim-cmp-cb" value="([^"]+)"', wf_hub)
+    assert wf_slugs[0] == DEFAULT_SIMULATION_SLUG
+    assert wf_slugs == [DEFAULT_SIMULATION_SLUG, "sim_newer_run", "sim_older_run"]
+
+    # Default simulation's own pages, subnav, switcher, navbar dropdown & search index show DEFAULT
+    def_ov = (pub / DEFAULT_SIMULATION_SLUG / "index.html").read_text(encoding="utf-8")
+    assert 'class="default-sim-badge"' in def_ov
+    assert "default-sim-callout" in def_ov
+    assert "../algorithms/index.html#dependency-graph" in def_ov
+    assert '<div class="drop-group-title">Standard Reference</div>' in def_ov
+    assert '<optgroup label="Standard Reference">' in def_ov
+    assert f"&#9733; DEFAULT &middot; {DEFAULT_SIMULATION_SLUG}" in def_ov
+
+    def_meta = json.loads(
+        (pub / DEFAULT_SIMULATION_SLUG / "report_meta.json").read_text(encoding="utf-8")
+    )
+    assert def_meta.get("is_default") is True
+
+    # Interactive AO Loop Algorithmic Options Map has RESET TO DEFAULT wired to exact DEFAULT sim
+    algos_html = (pub / "algorithms" / "index.html").read_text(encoding="utf-8")
+    assert ">RESET TO DEFAULT</button>" in algos_html
+    assert "Reset Baseline" not in algos_html
+    assert 'id="algo-default-banner"' in algos_html
+    assert f'href="../{DEFAULT_SIMULATION_SLUG}/index.html"' in algos_html
+    assert 'id="algo-pipe-default"' in algos_html
+
+    def_json_txt = algos_html.split('id="algo-pipe-default">', 1)[1].split("</script>", 1)[0]
+    def_cfg = json.loads(def_json_txt)
+    assert def_cfg["slug"] == DEFAULT_SIMULATION_SLUG
+    assert def_cfg["stages"] == DEFAULT_SIM_PIPELINE_PROFILE["stages"]
+    assert def_cfg["codes"] == DEFAULT_SIM_PIPELINE_PROFILE["codes"]
+    assert def_cfg["is_staged"] is True
+    assert validate_pipeline_selection(def_cfg["stages"], def_cfg["codes"]) == []
+
+    presets_txt = algos_html.split('id="algo-pipe-presets">', 1)[1].split("</script>", 1)[0]
+    presets_cfg = json.loads(presets_txt)
+    assert "default-sim" in presets_cfg
+    assert presets_cfg["default-sim"]["stages"] == ["stg1", "stg2"]
+    assert presets_cfg["default-sim"]["codes"] == def_cfg["codes"]
+
+    # Verify JS assets support pinned-top sorting and dynamic #algo-pipe-default reset
+    common_js = (pub / "assets" / "js" / "common.js").read_text(encoding="utf-8")
+    assert 'data-pinned-top' in common_js
+    algos_js = (pub / "assets" / "js" / "algorithms.js").read_text(encoding="utf-8")
+    assert 'getElementById("algo-pipe-default")' in algos_js
+    assert "Reset to DEFAULT simulation" in algos_js
+
+    # Verify search index marks DEFAULT simulation
+    sidx = (pub / "assets" / "js" / "search-index.js").read_text(encoding="utf-8")
+    assert '"kind":"DEFAULT Simulation"' in sidx
+
+    # Verify --default CLI flag works for a custom simulation with a distinct algorithm stack
+    site_dir2 = tmp_path / "web_site_custom_default"
+    r_custom = tmp_path / "sim_custom_3stg_int"
+    _create_synthetic_report(r_custom)
+    (r_custom / "ao3k_scexao.bench").write_text(
+        '[bench]\nname = "subaru_ao3k_scexao"\n[dm.ao3k]\ndyn_mode = "plate"\n',
+        encoding="utf-8",
+    )
+    (r_custom / "run_options.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "runner": "sim-ao3k-scexao.milk",
+                "simulation_utc": "2026-11-19T00:00:00Z",
+                "options": {
+                    "bench_mode": "fused",
+                    "fast_calib": 1,
+                    "wfs1_mod_rad": 3.0,
+                    "wfs2_mod_rad": 3.0,
+                    "enable_stage2": 1,
+                    "enable_lowfs": 1,
+                    "predictive": 0,
+                    "run_selfrm": 1,
+                    "save_telemetry": "none",
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    res_c = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--report-dir",
+            str(r_custom),
+            "--site-dir",
+            str(site_dir2),
+            "--slug",
+            "sim_custom_3stg_int",
+            "--default",
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_c.returncode == 0, res_c.stderr + res_c.stdout
+    algos_html2 = (site_dir2 / "public" / "algorithms" / "index.html").read_text(encoding="utf-8")
+    def_cfg2 = json.loads(
+        algos_html2.split('id="algo-pipe-default">', 1)[1].split("</script>", 1)[0]
+    )
+    assert def_cfg2["slug"] == "sim_custom_3stg_int"
+    assert def_cfg2["stages"] == ["stg1", "stg2", "stg3"]
+    assert "WFS/MOD" in def_cfg2["codes"]
+    assert "RM/DIR" in def_cfg2["codes"]
+    assert "ZPO/FIX" in def_cfg2["codes"]
+    assert "EOF/BASE" not in def_cfg2["codes"]
+    assert validate_pipeline_selection(def_cfg2["stages"], def_cfg2["codes"]) == []
+
+    # Verify zero broken links & zero inline <style> across both builds
+    class _LinkCheck(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.has_style = False
+            self.refs: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag == "style":
+                self.has_style = True
+            for k, v in attrs:
+                if k in ("href", "src") and v:
+                    self.refs.append(v)
+
+    for root_pub in (pub, site_dir2 / "public"):
+        for html_path in sorted(root_pub.rglob("*.html")):
+            lc = _LinkCheck()
+            lc.feed(html_path.read_text(encoding="utf-8"))
+            assert not lc.has_style, f"Inline <style> in {html_path}"
+            for ref in lc.refs:
+                if ref.startswith(("http://", "https://", "#", "data:", "javascript:", "mailto:")):
+                    continue
+                rel = ref.split("#", 1)[0].split("?", 1)[0]
+                if rel:
+                    assert (html_path.parent / rel).resolve().exists(), (
+                        f"Broken {ref!r} in {html_path}"
+                    )
+
+

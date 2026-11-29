@@ -15,6 +15,11 @@
   --good-soft: #ecfdf5;
   --warn: #d97706;
   --warn-soft: #fffbeb;
+  --default-badge-bg: #b45309;
+  --default-badge-text: #ffffff;
+  --default-badge-border: #d97706;
+  --default-row-bg: #fffbeb;
+  --default-row-hover: #fef3c7;
   --code-bg: #f1f5f9;
   --pre-bg: #0f172a;
   --pre-text: #e2e8f0;
@@ -86,6 +91,11 @@
     --good-soft: #064e3b;
     --warn: #fbbf24;
     --warn-soft: #451a03;
+    --default-badge-bg: #f59e0b;
+    --default-badge-text: #0f172a;
+    --default-badge-border: #fbbf24;
+    --default-row-bg: rgba(245, 158, 11, 0.12);
+    --default-row-hover: rgba(245, 158, 11, 0.19);
     --code-bg: #1e293b;
     --pre-bg: #020617;
     --pre-text: #e2e8f0;
@@ -157,6 +167,11 @@
   --good-soft: #064e3b;
   --warn: #fbbf24;
   --warn-soft: #451a03;
+  --default-badge-bg: #f59e0b;
+  --default-badge-text: #0f172a;
+  --default-badge-border: #fbbf24;
+  --default-row-bg: rgba(245, 158, 11, 0.12);
+  --default-row-hover: rgba(245, 158, 11, 0.19);
   --code-bg: #1e293b;
   --pre-bg: #020617;
   --pre-text: #e2e8f0;

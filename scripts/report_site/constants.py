@@ -273,6 +273,8 @@ DEFAULT_REPOS: list[dict[str, str]] = [
     },
 ]
 
+DEFAULT_SIMULATION_SLUG = "ao3k_scexao_2stage_opt_ttm1hz"
+
 DEFAULT_RUN_COMMAND = (
     "./scripts/run-ao3k-scexao.sh --seeing 0.80 --phys-time 10.0 --oversample 4 "
     "--bench-mode fused --save-rm _work/ao3k_scexao_rm --save-telemetry speckle"

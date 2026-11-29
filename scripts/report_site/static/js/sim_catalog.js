@@ -190,12 +190,16 @@
     slugs.forEach(function(s, idx) {
       var v = vals[idx];
       if (v === null) return;
+      var d = simMap[s] || {};
+      var isDef = Boolean(d.is_default);
       var frac = info[2]
         ? ((-Math.log10(Math.max(v, 1e-9))) / Math.max(maxV, 1)) * 100
         : (v / Math.max(maxV, 1e-6)) * 100;
       var vStr = info[2] ? v.toExponential(2) : (v.toFixed(1) + info[1]);
-      html += '<div class="hbar-row"><code>' + s + '</code>' +
-        '<div class="hbar-track"><div class="hbar-fill" style="width:' +
+      var defTag = isDef ? '<span class="default-sim-badge default-sim-badge-xs">DEFAULT</span> ' : "";
+      var fillCls = isDef ? "hbar-fill hbar-fill-default" : "hbar-fill";
+      html += '<div class="hbar-row"><span>' + defTag + "<code>" + s + "</code></span>" +
+        '<div class="hbar-track"><div class="' + fillCls + '" style="width:' +
         Math.min(100, Math.max(3, frac)).toFixed(1) + '%"></div></div>' +
         '<span style="text-align:right;"><strong>' + vStr + "</strong></span></div>";
     });

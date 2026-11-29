@@ -8,7 +8,8 @@ from __future__ import annotations
 import html
 
 from ..assets import render_css_tags, render_js_tags
-from .fragments import mermaid_tag
+from ..extractors.common import is_default_simulation_meta
+from .fragments import mermaid_tag, render_default_sim_badge
 
 
 def render_nav_inner(
@@ -70,10 +71,28 @@ def render_nav_inner(
         f'<span class="drop-item-sub">Maunakea profile, wind, vibrations &amp; petaling</span></span>'
         f'<span class="drop-count">Model</span></a>',
     ]
+    default_sims = [
+        rm for rm in run_metas if isinstance(rm, dict) and is_default_simulation_meta(rm)
+    ]
+    default_slugs = {str(rm.get("slug", "")) for rm in default_sims if rm.get("slug")}
+    if default_sims:
+        sim_items.append('<div class="drop-group-title">Standard Reference</div>')
+        for rm in default_sims:
+            rs = str(rm.get("slug", ""))
+            sim_items.append(
+                f'<a class="drop-item drop-item-default" '
+                f'href="{base}/{html.escape(rs, quote=True)}/index.html">'
+                f'<span><code>{html.escape(rs, quote=False)}</code></span>'
+                f"{render_default_sim_badge(tiny=True)}</a>"
+            )
     for dom in domains:
         if not isinstance(dom, dict):
             continue
-        p_sims = dom.get("primary_sims") or []
+        p_sims = [
+            rm
+            for rm in (dom.get("primary_sims") or [])
+            if isinstance(rm, dict) and str(rm.get("slug", "")) not in default_slugs
+        ]
         if not p_sims:
             continue
         sim_items.append(
@@ -210,9 +229,14 @@ def render_sidebar_tree_inner(
                 continue
             rs = str(rm.get("slug", ""))
             cls = ' class="active"' if rs == active_slug else ""
+            def_tag = (
+                f" {render_default_sim_badge(tiny=True)}"
+                if is_default_simulation_meta(rm)
+                else ""
+            )
             items.append(
                 f'<li><a{cls} href="{base}/{html.escape(rs, quote=True)}/index.html">'
-                f"<code>{html.escape(rs, quote=False)}</code></a></li>"
+                f"<code>{html.escape(rs, quote=False)}</code>{def_tag}</a></li>"
             )
         parts.append(
             '<div class="sidebar-section">'

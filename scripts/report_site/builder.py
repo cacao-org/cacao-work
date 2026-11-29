@@ -11,7 +11,7 @@ from pathlib import Path
 import shutil
 
 from .assets import stage_site_assets, stage_turbulence_visuals, write_search_index_js
-from .constants import ASSET_EXTS
+from .constants import ASSET_EXTS, DEFAULT_SIMULATION_SLUG
 from .cross_links import refresh_cross_links
 from .extractors import (
     build_algorithms_catalog,
@@ -21,6 +21,7 @@ from .extractors import (
     extract_eof_pf_data,
     extract_metrics_highlights,
     extract_optical_explorer_data,
+    extract_pipeline_selection_from_sim,
     extract_pyrwfs_telemetry_data,
     extract_referenced_simulations,
     extract_runtime_explorer_data,
@@ -29,6 +30,7 @@ from .extractors import (
     extract_turbulence_profile,
     find_bench_path,
     find_metrics_path,
+    is_default_simulation_meta,
     is_tech_report_meta,
     load_cacaosim_schema,
     load_json_safe,
@@ -115,6 +117,8 @@ def _load_staged_metas(public_dir: Path) -> list[dict[str, object]]:
                     loaded["turbulence_profile"] = extract_turbulence_profile(
                         m_data, ropts or None, meta_path.parent
                     )
+                if is_default_simulation_meta(loaded):
+                    loaded["is_default"] = True
                 metas.append(loaded)
         except (OSError, json.JSONDecodeError):
             continue
@@ -173,8 +177,27 @@ def write_root_indices_and_firebase(
     for old_sub in list(algos_dir.iterdir()):
         if old_sub.is_dir() and old_sub.name not in valid_algo_slugs:
             shutil.rmtree(old_sub)
+    default_sim_meta = next(
+        (m for m in (hierarchy.get("run_metas") or []) if isinstance(m, dict) and is_default_simulation_meta(m)),
+        None,
+    )
+    default_sim_dir = (
+        public_dir / str(default_sim_meta["slug"])
+        if isinstance(default_sim_meta, dict) and default_sim_meta.get("slug")
+        else None
+    )
+    default_sim_profile = extract_pipeline_selection_from_sim(
+        default_sim_dir,
+        meta=default_sim_meta,
+        pcat=algo_catalog.get("pipeline_choices"),  # type: ignore[arg-type]
+    )
     (algos_dir / "index.html").write_text(
-        build_algorithms_index_html(hierarchy, algo_catalog, options_catalog),
+        build_algorithms_index_html(
+            hierarchy,
+            algo_catalog,
+            options_catalog,
+            default_sim_profile=default_sim_profile,
+        ),
         encoding="utf-8",
     )
     for algo_entry in algo_entries:
@@ -250,6 +273,7 @@ def build_site(
     include_fits: bool = False,
     *,
     skip_root_refresh: bool = False,
+    is_default: bool = False,
 ) -> dict[str, object]:
     """Stage assets and build static web pages for report_dir into site_dir."""
     report_dir = report_dir.resolve()
@@ -424,6 +448,8 @@ def build_site(
             meta["turbulence_profile"] = turb_profile
         if runtime_summary:
             meta["runtime_summary"] = runtime_summary
+        if is_default or bool(study_meta.get("is_default")) or slug == DEFAULT_SIMULATION_SLUG:
+            meta["is_default"] = True
         for skey in ("domain", "subtopic"):
             if study_meta.get(skey):
                 meta[skey] = str(study_meta[skey])

@@ -51,6 +51,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Also stage .fits files into the static web directory",
     )
+    parser.add_argument(
+        "--default",
+        action="store_true",
+        dest="is_default",
+        help="Mark this simulation as the DEFAULT standard reference run",
+    )
     args = parser.parse_args(argv)
     if args.report_dir is None and args.rebuild_all is None:
         parser.error("Either --report-dir or --rebuild-all is required")
@@ -82,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         project_id=args.project or None,
         site_id=args.site_id or None,
         include_fits=args.include_fits,
+        is_default=bool(args.is_default),
     )
     print(
         f"[build-ao-web-report] Built {meta['slug']} ({meta['file_count']} files) -> "

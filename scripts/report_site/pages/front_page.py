@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import html
 
-from .fragments import kpi_card, render_domain_badge
+from ..extractors.common import is_default_simulation_meta
+from .fragments import kpi_card, render_default_sim_badge, render_domain_badge
 from .shell import render_page_shell
 
 
@@ -74,7 +75,9 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
         )
         sim_preview_items = list(p_sims)[:3] or list(c_sims)[:3]
         sim_pills = "".join(
-            f'<a class="param-pill" href="./{html.escape(str(rm["slug"]), quote=True)}/index.html">'
+            f'<a class="param-pill{" param-pill-default" if is_default_simulation_meta(rm) else ""}" '
+            f'href="./{html.escape(str(rm["slug"]), quote=True)}/index.html">'
+            f'{render_default_sim_badge(tiny=True) + " " if is_default_simulation_meta(rm) else ""}'
             f'<code>{html.escape(str(rm["slug"]), quote=False)}</code></a>'
             for rm in sim_preview_items
             if isinstance(rm, dict)

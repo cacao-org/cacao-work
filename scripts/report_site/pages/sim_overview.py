@@ -8,12 +8,14 @@ from __future__ import annotations
 import html
 from pathlib import Path
 
+from ..extractors.common import is_default_simulation_meta
 from ..markdown.sim_split import extract_toc_items
 from .fragments import (
     build_telemetry_files_section,
     kpi_card,
     mermaid_cat_classdefs,
     render_category_legend_html,
+    render_default_sim_badge,
     render_domain_badge,
 )
 from .sim_shell import render_sim_page_shell
@@ -91,12 +93,29 @@ def build_sim_overview_html(
     """Build the Simulation Overview hub page (index.html)."""
     c = cmp_dict or {}
     domain_map: dict[str, dict[str, object]] = hierarchy.get("domain_map") or {}  # type: ignore[assignment]
+    run_by_slug: dict[str, dict[str, object]] = hierarchy.get("run_by_slug") or {}  # type: ignore[assignment]
+    cur_meta = run_by_slug.get(slug) if isinstance(run_by_slug.get(slug), dict) else {"slug": slug}
+    is_def = is_default_simulation_meta(cur_meta)
     badge_pills = (
-        render_domain_badge(domain_id, domain_map, rel_root="..")
+        (render_default_sim_badge() if is_def else "")
+        + render_domain_badge(domain_id, domain_map, rel_root="..")
         + "".join(
             f'<span class="metric-pill">{html.escape(b, quote=False)}</span>'
             for b in badges
         )
+    )
+    default_callout = (
+        '<blockquote class="callout default-sim-callout"><p>'
+        f'{render_default_sim_badge(compact=True)} '
+        "<strong>Standard Reference Simulation:</strong> This run defines the "
+        "<strong>DEFAULT</strong> benchmark standard pinned at the top of the "
+        '<a href="../simulations/index.html">All Simulations Matrix</a>. '
+        "Inspect or restore its exact algorithmic configuration with the "
+        "<strong>RESET TO DEFAULT</strong> button on the "
+        '<a href="../algorithms/index.html#dependency-graph">'
+        "Interactive AO Loop Algorithmic Options Map</a>.</p></blockquote>"
+        if is_def
+        else ""
     )
 
     kpis: list[str] = []
@@ -256,6 +275,7 @@ def build_sim_overview_html(
         for part in (
             f"<h1>{html.escape(title, quote=False)}</h1>",
             f'<div class="badge-row">{badge_pills}</div>' if badge_pills else "",
+            default_callout,
             kpi_html,
             preamble_html,
             turb_card_html,

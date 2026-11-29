@@ -1121,6 +1121,50 @@ tr.cat-group-row.cat-planned td:first-child {
   margin-bottom: 0.6rem;
 }
 
+.algo-pipe-reset-default {
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--default-badge-bg);
+  border-color: var(--default-badge-border);
+  color: var(--default-badge-text);
+}
+
+.algo-pipe-reset-default:hover {
+  filter: brightness(1.08);
+  color: var(--default-badge-text);
+  border-color: var(--default-badge-border);
+}
+
+.algo-pipe-reset-default.is-default-match {
+  background: var(--default-row-bg);
+  color: var(--cat-calibration-text);
+  border-color: var(--default-badge-border);
+}
+
+.algo-pipe-reset-default.is-default-match:hover {
+  background: var(--default-badge-bg);
+  color: var(--default-badge-text);
+}
+
+.algo-default-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.48rem 0.78rem;
+  margin-bottom: 0.6rem;
+  border-radius: 8px;
+  border: 1px solid var(--default-badge-border);
+  border-left: 4px solid var(--default-badge-bg);
+  background: var(--default-row-bg);
+  font-size: 0.82rem;
+}
+
+.hbar-fill-default {
+  background: var(--default-badge-bg);
+}
+
 .algo-pipe-status {
   padding: 0.45rem 0.78rem;
   margin-bottom: 0.7rem;

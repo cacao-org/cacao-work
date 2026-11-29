@@ -5,8 +5,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import re
 
+from ..constants import DEFAULT_SIMULATION_SLUG
+from .bench import find_bench_path, parse_bench_file
+from .common import find_metrics_path, load_json_safe
 from .options_catalog import make_cli_opt_anchor, make_fps_opt_anchor, make_runner_opt_anchor
 
 ALGO_ROLE_ORDER: tuple[str, ...] = (
@@ -2641,6 +2645,329 @@ def build_pipeline_choices_catalog() -> dict[str, object]:
                 by_code[xc]["excl"].append(src)  # type: ignore[union-attr]
 
     return {"items": items, "by_code": by_code}
+
+
+DEFAULT_SIM_PIPELINE_PROFILE: dict[str, object] = {
+    "slug": DEFAULT_SIMULATION_SLUG,
+    "label": f"DEFAULT Simulation ({DEFAULT_SIMULATION_SLUG})",
+    "stages": ["stg1", "stg2"],
+    "codes": [
+        "SIM/FUSED",
+        "SIM/PLATE",
+        "SIM/TURB",
+        "WFS/UNMOD",
+        "MLAT",
+        "SRM",
+        "RM/FAST",
+        "3DRM/MIMO",
+        "WIND",
+        "INT/MGAIN",
+        "PSOL/2TAP",
+        "EOF/BASE",
+        "EOF/ZOH",
+        "EOF/WIND",
+        "SL/GLOBAL",
+        "SL/CLUST",
+        "PRESH/4K",
+        "WHITE/RT",
+        "WHITE/OOS",
+        "TLM/SYNC",
+        "TLM/OPT",
+        "TLM/PSFR",
+    ],
+    "notes": (
+        "Stage 1 (AO3k 1 kHz) + Stage 2 (SCExAO 2 kHz), Stage 3 LLOWFS open, "
+        "unmodulated 0 l/D PyWFS, Block-EOF(B=32, P=24) + ZOH ridge + Wind prior + "
+        "Cascaded Self-Learning + 2 kHz DM1 Pre-Shaper + Vernier Petal Control + "
+        "1-Hz Vis TTM + AO188 ADC."
+    ),
+}
+
+
+def _as_bool_flag(val: object, default: bool = False) -> bool:
+    if val is None or val == "":
+        return default
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return float(val) != 0.0
+    s = str(val).strip().lower()
+    if s in ("0", "false", "off", "no", "none"):
+        return False
+    if s in ("1", "true", "on", "yes"):
+        return True
+    return default
+
+
+def _as_float(val: object, default: float = 0.0) -> float:
+    if val is None or val == "" or isinstance(val, bool):
+        return default
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def extract_pipeline_selection_from_sim(
+    sim_dir: Path | None,
+    meta: dict[str, object] | None = None,
+    pcat: dict[str, object] | None = None,
+) -> dict[str, object]:
+    """Derive exact validated Options Map (stages, codes) from a staged simulation directory."""
+    slug = str((meta or {}).get("slug") or (sim_dir.name if sim_dir else DEFAULT_SIMULATION_SLUG))
+    if sim_dir is None or not sim_dir.is_dir():
+        return {
+            "slug": slug,
+            "label": f"DEFAULT Simulation ({slug})",
+            "stages": list(DEFAULT_SIM_PIPELINE_PROFILE["stages"]),  # type: ignore[arg-type]
+            "codes": list(DEFAULT_SIM_PIPELINE_PROFILE["codes"]),  # type: ignore[arg-type]
+            "notes": str(DEFAULT_SIM_PIPELINE_PROFILE["notes"]),
+        }
+
+    ropts_raw = load_json_safe(sim_dir / "run_options.json")
+    opts = (
+        ropts_raw.get("options")
+        if isinstance(ropts_raw.get("options"), dict)
+        else ropts_raw
+    )
+    if not isinstance(opts, dict):
+        opts = {}
+    metrics_path = find_metrics_path(sim_dir)
+    metrics = load_json_safe(metrics_path) if metrics_path is not None else {}
+    pf_stats = load_json_safe(sim_dir / "pf_stats.json")
+    sl_stats = load_json_safe(sim_dir / "selflearn_stats.json")
+    mw_stats = load_json_safe(sim_dir / "modalwhite_stats.json")
+    mr_stats = load_json_safe(sim_dir / "multirate_preshaper_stats.json")
+    cal1 = load_json_safe(sim_dir / "calib_timings_stg1.json")
+
+    if not opts and not metrics:
+        return {
+            "slug": slug,
+            "label": f"DEFAULT Simulation ({slug})",
+            "stages": list(DEFAULT_SIM_PIPELINE_PROFILE["stages"]),  # type: ignore[arg-type]
+            "codes": list(DEFAULT_SIM_PIPELINE_PROFILE["codes"]),  # type: ignore[arg-type]
+            "notes": str(DEFAULT_SIM_PIPELINE_PROFILE["notes"]),
+        }
+
+    repro = metrics.get("reproducibility") if isinstance(metrics.get("reproducibility"), dict) else {}
+    run_cmd = str(repro.get("run_command") or "")
+    pc = metrics.get("predictive_control") if isinstance(metrics.get("predictive_control"), dict) else {}
+    cm = metrics.get("coronagraph_metrics") if isinstance(metrics.get("coronagraph_metrics"), dict) else {}
+    lo = cm.get("llowfs") if isinstance(cm.get("llowfs"), dict) else {}
+    c2d = metrics.get("calib_2wfs1dm") if isinstance(metrics.get("calib_2wfs1dm"), dict) else {}
+    bench_path = find_bench_path(sim_dir)
+    bench_sections = parse_bench_file(bench_path) if bench_path is not None else []
+
+    # 1. Active AO stages
+    stages: list[str] = ["stg1"]
+    stg2_on = _as_bool_flag(opts.get("enable_stage2"), default=True)
+    if stg2_on:
+        stages.append("stg2")
+    if "enable_lowfs" in opts:
+        stg3_on = _as_bool_flag(opts.get("enable_lowfs"), default=True)
+    elif "enabled_closed_loop" in lo:
+        stg3_on = bool(lo.get("enabled_closed_loop"))
+    else:
+        stg3_on = "--no-lowfs" not in run_cmd
+    if stg3_on:
+        stages.append("stg3")
+
+    codes: list[str] = []
+
+    def _add(code: str) -> None:
+        if code not in codes:
+            codes.append(code)
+
+    # 2. Simulation & Bench Setup
+    bench_mode = str(opts.get("bench_mode") or "fused").strip().lower()
+    _add("SIM/MOD" if bench_mode == "modular" else "SIM/FUSED")
+
+    dm1_plate = True
+    for sec in bench_sections:
+        if str(sec.get("name", "")).startswith("dm.ao3k"):
+            kv = sec.get("params") if isinstance(sec.get("params"), dict) else {}
+            if "dyn_mode" in kv:
+                dm1_plate = str(kv["dyn_mode"]).strip().strip('"').lower() == "plate"
+            break
+    _add("SIM/PLATE" if dm1_plate else "SIM/IDEAL")
+
+    wind_switch = _as_float(opts.get("wind_switch_sec"), 0.0)
+    _add("SIM/WROT" if wind_switch > 0.0 else "SIM/TURB")
+
+    w1_mod = opts.get("wfs1_mod_rad")
+    w2_mod = opts.get("wfs2_mod_rad")
+    unmod = (w1_mod is not None and _as_float(w1_mod, 3.0) == 0.0) or (
+        w2_mod is not None and _as_float(w2_mod, 3.0) == 0.0
+    )
+    _add("WFS/UNMOD" if unmod else "WFS/MOD")
+
+    wfs1_rate = _as_float(opts.get("wfs1_rate"), 1000.0)
+    if wfs1_rate > 0.0 and wfs1_rate < 1000.0:
+        _add("WFS/SLOW")
+
+    # 3. Offline Calibration
+    _add("MLAT")
+    if bench_mode == "modular" or "--no-fast-calib" in run_cmd:
+        _add("RM/HAD")
+    elif _as_bool_flag(opts.get("fast_calib"), default=True):
+        _add("RM/FAST")
+    elif _as_float(cal1.get("mlat_s"), -1.0) == 0.0:
+        # --load-rm records USE_FAST_CALIB=0 while reloading a lockstep fused RM
+        _add("RM/FAST")
+    else:
+        _add("RM/HAD")
+
+    if stg3_on:
+        _add("RM/DIR")
+
+    if _as_bool_flag(opts.get("run_selfrm"), default=True):
+        _add("SRM")
+
+    presh_path = str(opts.get("dm1_preshaper") or "").strip()
+    presh_stats_on = bool(
+        isinstance(mr_stats.get("dmpreshaper01"), dict)
+        and mr_stats["dmpreshaper01"].get("enabled")  # type: ignore[union-attr]
+    )
+    has_presh = bool(presh_path or presh_stats_on)
+    dynpsol1 = str(opts.get("dynpsol1") or "").strip()
+    dynpsol2 = str(opts.get("dynpsol2") or "").strip()
+    has_3drm_mimo = has_presh or (bool(dynpsol1) and "diag" not in dynpsol1.lower())
+    has_3drm_diag = (not has_3drm_mimo) and bool(dynpsol1 or dynpsol2)
+    if has_3drm_mimo:
+        _add("3DRM/MIMO")
+    elif has_3drm_diag:
+        _add("3DRM/DIAG")
+
+    # 4. Core Integrator & PSOL
+    mg_alpha = _as_float(opts.get("mgain_alpha"), 0.8)
+    mg_floor = _as_float(opts.get("mgain_floor"), 0.1)
+    _add("INT/MGAIN" if (mg_alpha > 0.0 or mg_floor < 1.0) else "INT/LEAK")
+
+    if dynpsol1 and "diag" not in dynpsol1.lower():
+        _add("PSOL/MIMO")
+    elif dynpsol1 or dynpsol2:
+        _add("PSOL/DIAG")
+    else:
+        _add("PSOL/2TAP")
+
+    # 5. Online Calibration (In-Loop)
+    if _as_bool_flag(opts.get("online_og1"), default=False):
+        _add("OG/POKE")
+    live_2wfs_s = _as_float(opts.get("live_2wfs1dm_sec"), 0.0)
+    if live_2wfs_s > 0.0 and stg2_on:
+        c2_meth = str(c2d.get("method") or "ivdiff").lower()
+        _add("2WFS/W" if "whiten" in c2_meth else "2WFS/IV")
+    wind_on = _as_bool_flag(opts.get("windlayers1"), default=False)
+    if wind_on:
+        _add("WIND")
+
+    # 6. Predictive Control & Cascaded Self-Learning
+    pred_on = _as_bool_flag(opts.get("predictive"), default=bool(pc.get("enabled")))
+    pf_mode = str(opts.get("pf_mode") or pc.get("pf_mode") or "ar").strip().lower()
+    eof_on = pred_on and pf_mode == "eof"
+    if eof_on:
+        _add("EOF/BASE")
+        zoh_raw = opts.get("pf_zoh_ridge")
+        if zoh_raw is None or zoh_raw == "" or _as_bool_flag(zoh_raw, default=True):
+            _add("EOF/ZOH")
+        if _as_float(opts.get("pf_gram_halflife"), 0.0) > 0.0:
+            _add("EOF/MEM")
+        s1_pf = pf_stats.get("stage1") if isinstance(pf_stats.get("stage1"), dict) else {}
+        s2_pf = pf_stats.get("stage2") if isinstance(pf_stats.get("stage2"), dict) else {}
+        if _as_float(opts.get("pf_regime_kmax"), 0.0) > 0.0 or _as_float(s1_pf.get("regime_k"), 0.0) > 0.0:
+            _add("EOF/REG")
+        fx_on = bool(
+            opts.get("pf_fx1")
+            or opts.get("pf_fx2")
+            or _as_float(s1_pf.get("fx_active"), 0.0) > 0.0
+            or _as_float(s2_pf.get("fx_active"), 0.0) > 0.0
+        )
+        phys_on = bool(_as_float(s1_pf.get("phys_active"), 0.0) > 0.0 or wind_on)
+        if fx_on and (has_3drm_mimo or has_3drm_diag):
+            _add("EOF/FX")
+        elif phys_on and wind_on:
+            _add("EOF/WIND")
+
+        sl_on = _as_bool_flag(opts.get("selflearn"), default=bool(sl_stats.get("enabled")))
+        if sl_on:
+            _add("SL/GLOBAL")
+            sl1 = sl_stats.get("stage1") if isinstance(sl_stats.get("stage1"), dict) else {}
+            sl2 = sl_stats.get("stage2") if isinstance(sl_stats.get("stage2"), dict) else {}
+            kmax = _as_float(opts.get("selflearn_kmax"), _as_float(sl_stats.get("kmax"), 0.0))
+            if kmax > 0.0 or _as_float(sl1.get("gric_active"), 0.0) > 0.0 or _as_float(sl2.get("gric_active"), 0.0) > 0.0:
+                _add("SL/CLUST")
+    elif pred_on:
+        _add("PF/AR")
+
+    # 7. DM Control & Multi-Stage Actuation
+    if eof_on and _as_bool_flag(opts.get("mr_dm1"), default=False):
+        _add("DM/MR")
+    if has_presh and dm1_plate and has_3drm_mimo:
+        _add("PRESH/4K")
+    if stg2_on and stg3_on:
+        _add("ZPO/OG" if ("2WFS/IV" in codes or "2WFS/W" in codes) else "ZPO/FIX")
+
+    # 8. Diagnostics & Telemetry
+    if _as_bool_flag(opts.get("run_modalwhite"), default=bool(mw_stats.get("enabled"))):
+        _add("WHITE/RT")
+    if eof_on:
+        s1_pf = pf_stats.get("stage1") if isinstance(pf_stats.get("stage1"), dict) else {}
+        s2_pf = pf_stats.get("stage2") if isinstance(pf_stats.get("stage2"), dict) else {}
+        if _as_float(s1_pf.get("rms_pred_oos"), 0.0) > 0.0 or _as_float(s2_pf.get("rms_pred_oos"), 0.0) > 0.0:
+            _add("WHITE/OOS")
+
+    tlm_mode = str(opts.get("save_telemetry") or repro.get("telemetry_mode") or "none").strip().lower()
+    if tlm_mode not in ("", "none"):
+        _add("TLM/SYNC")
+        if _as_bool_flag(opts.get("run_tlm_analysis"), default=True):
+            _add("TLM/OPT")
+            _add("TLM/PSFR")
+        if _as_bool_flag(opts.get("calib_2wfs1dm"), default=bool(c2d.get("enabled"))) and stg2_on:
+            _add("2WFS/POST")
+
+    # Order codes canonically to match PIPELINE_CHOICES_RAW and validate constraints
+    cat = pcat if pcat is not None else build_pipeline_choices_catalog()
+    order_idx = {str(it["code"]): i for i, it in enumerate(cat["items"])}  # type: ignore[arg-type]
+    ordered_codes = sorted([c for c in codes if c in order_idx], key=lambda c: order_idx[c])
+    errs = validate_pipeline_selection(stages, ordered_codes, pcat=cat)
+    if errs:
+        return {
+            "slug": slug,
+            "label": f"DEFAULT Simulation ({slug})",
+            "stages": list(DEFAULT_SIM_PIPELINE_PROFILE["stages"]),  # type: ignore[arg-type]
+            "codes": list(DEFAULT_SIM_PIPELINE_PROFILE["codes"]),  # type: ignore[arg-type]
+            "notes": str(DEFAULT_SIM_PIPELINE_PROFILE["notes"]),
+        }
+
+    note_parts: list[str] = []
+    if stg2_on and stg3_on:
+        note_parts.append("3-Stage (AO3k + SCExAO + LLOWFS)")
+    elif stg2_on:
+        note_parts.append("2-Stage (AO3k + SCExAO, Stage-3 LLOWFS open)")
+    else:
+        note_parts.append("Stage 1 only (AO3k)")
+    note_parts.append("unmodulated 0 l/D PyWFS" if unmod else "modulated 3 l/D PyWFS")
+    if eof_on:
+        blk = int(_as_float(opts.get("pf_blocksize"), _as_float(pc.get("pf_blocksize"), 32)))
+        ord_p = int(_as_float(opts.get("pf_order"), _as_float(pc.get("pf_order"), 24)))
+        note_parts.append(f"Block-EOF(B={blk}, P={ord_p})")
+    if "SL/CLUST" in ordered_codes:
+        note_parts.append("Cascaded Self-Learning")
+    if "PRESH/4K" in ordered_codes:
+        note_parts.append("DM1 Pre-Shaper")
+    if _as_bool_flag(opts.get("petal_ctrl"), default=False):
+        note_parts.append("Vernier Petal Control")
+    vis_ttm = str(opts.get("vis_ttm_mode") or "").strip().lower()
+    if vis_ttm and vis_ttm != "off":
+        note_parts.append(f"Vis PyWFS TTM ({vis_ttm})")
+
+    return {
+        "slug": slug,
+        "label": f"DEFAULT Simulation ({slug})",
+        "stages": stages,
+        "codes": ordered_codes,
+        "notes": " · ".join(note_parts),
+    }
 
 
 def resolve_option_anchor(

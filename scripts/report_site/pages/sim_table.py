@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import html
 
-from ..extractors.common import baseline_sort_key, meta_sort_key
+from ..extractors.common import baseline_sort_key, is_default_simulation_meta, meta_sort_key
 from ..extractors.params import TRACKED_PARAMS, resolve_run_parameters
 from .fragments import safe_json_embed
 from .sim_table_helpers import (
@@ -120,6 +120,7 @@ def render_simulations_section(
     c2d_counts = {"on": 0, "off": 0}
     dom_counts: dict[str, int] = {str(d["id"]): 0 for d in domains}
 
+    has_default_sim = any(is_default_simulation_meta(m) for m in run_metas)
     for row_idx, (m, pd) in enumerate(zip(run_metas, param_dicts)):
         mslug = str(m.get("slug", ""))
         rdom = str(domain_by_slug.get(mslug) or m.get("domain") or "bench-runtime")
@@ -138,6 +139,7 @@ def render_simulations_section(
             domain_map,
             sim_to_techs,
             cross_set,
+            has_default_sim=has_default_sim,
         )
         t_rows.append(tr_html)
         cmp_json_map[mslug] = cmp_payload

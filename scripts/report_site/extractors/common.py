@@ -10,6 +10,8 @@ import json
 from pathlib import Path
 import re
 
+from ..constants import DEFAULT_SIMULATION_SLUG
+
 REL_SIBLING_RE = re.compile(r"\(\.\./([A-Za-z0-9_.-]+)/(?:[A-Za-z0-9_.-]+\.html)?\)")
 
 SIM_DATE_PRIMARY_FILES: tuple[str, ...] = (
@@ -72,6 +74,15 @@ def find_metrics_path(out_slug_dir: Path) -> Path | None:
 def is_tech_report_meta(meta: dict[str, object]) -> bool:
     """Return True for tech reports (supporting legacy 'study' report_type)."""
     return str(meta.get("report_type", "")) in ("study", "tech_report")
+
+
+def is_default_simulation_meta(meta: dict[str, object]) -> bool:
+    """Return True when a simulation report is designated as the DEFAULT reference standard."""
+    if is_tech_report_meta(meta):
+        return False
+    if bool(meta.get("is_default")):
+        return True
+    return str(meta.get("slug", "")) == DEFAULT_SIMULATION_SLUG
 
 
 def format_utc_timestamp(epoch: float) -> tuple[str, str, float]:
@@ -184,11 +195,13 @@ def simulation_sort_epoch(meta: dict[str, object]) -> float:
 
 
 def baseline_sort_key(meta: dict[str, object]) -> tuple[int, int, str]:
-    """Deterministic control-complexity key used to pick the baseline reference row."""
-    if is_tech_report_meta(meta):
-        return (-1, 0, str(meta.get("slug", "")))
-    cmp_d = meta.get("comparison")
+    """Deterministic reference key: DEFAULT simulation first, then control-complexity tier."""
     slug = str(meta.get("slug", ""))
+    if is_tech_report_meta(meta):
+        return (-2, 0, slug)
+    if is_default_simulation_meta(meta):
+        return (-1, 0, slug)
+    cmp_d = meta.get("comparison")
     if isinstance(cmp_d, dict):
         has_coro = bool(cmp_d.get("has_coro", "llowfs_closed" in cmp_d))
         lo_on = bool(cmp_d.get("llowfs_closed", True)) if has_coro else True
@@ -214,11 +227,13 @@ def baseline_sort_key(meta: dict[str, object]) -> tuple[int, int, str]:
 
 
 def meta_sort_key(meta: dict[str, object]) -> tuple[int, float, int, int, str]:
-    """Default ordering: tech reports first, then simulations newest-first by simulation date."""
+    """Ordering: tech reports, then DEFAULT sim pinned first, then newest-first by sim date."""
     if is_tech_report_meta(meta):
-        return (-1, 0.0, 0, 0, str(meta.get("slug", "")))
+        return (-2, 0.0, 0, 0, str(meta.get("slug", "")))
     tier, sub_ord, slug = baseline_sort_key(meta)
     epoch = simulation_sort_epoch(meta)
+    if is_default_simulation_meta(meta):
+        return (-1, -epoch if epoch > 0.0 else 0.0, tier, sub_ord, slug)
     if epoch > 0.0:
         return (0, -epoch, tier, sub_ord, slug)
     return (1, 0.0, tier, sub_ord, slug)

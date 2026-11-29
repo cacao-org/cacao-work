@@ -10,6 +10,8 @@ import json
 from pathlib import Path
 import shutil
 
+from .extractors.common import is_default_simulation_meta
+
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 CSS_FILES: tuple[str, ...] = (
@@ -243,18 +245,27 @@ def write_search_index_js(
         if not isinstance(rm, dict) or not rm.get("slug"):
             continue
         slug = str(rm["slug"])
+        is_def = is_default_simulation_meta(rm)
         did = str(domain_by_slug.get(slug, ""))
         dtitle = str((domain_map.get(did) or {}).get("title") or did)
         params = rm.get("parameters") if isinstance(rm.get("parameters"), dict) else {}
         ctrl = str(params.get("control_law") or "")
         lo = str(params.get("llowfs") or "")
-        sum_parts = [p for p in (ctrl, f"LLOWFS {lo}" if lo else "") if p]
+        sum_parts = [
+            p
+            for p in (
+                "DEFAULT Standard Simulation" if is_def else "",
+                ctrl,
+                f"LLOWFS {lo}" if lo else "",
+            )
+            if p
+        ]
         summary = " | ".join(sum_parts)
         entries.append(
             {
-                "title": slug,
+                "title": f"{slug} (DEFAULT)" if is_def else slug,
                 "path": f"{slug}/index.html",
-                "kind": "Simulation",
+                "kind": "DEFAULT Simulation" if is_def else "Simulation",
                 "domain": dtitle,
                 "summary": summary or str(rm.get("title") or ""),
             }

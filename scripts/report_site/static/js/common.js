@@ -71,6 +71,7 @@
               return el.tagName === "TR";
             });
             var groupRows = [];
+            var pinnedPairs = [];
             var pairs = [];
             for (var i = 0; i < allRows.length; i++) {
               var r = allRows[i];
@@ -82,7 +83,11 @@
               var nxt = allRows[i + 1];
               var det = (nxt && nxt.classList.contains("detail-row")) ? nxt : null;
               if (det) i++;
-              pairs.push({ row: r, detail: det });
+              if (r.getAttribute("data-pinned-top") === "1") {
+                pinnedPairs.push({ row: r, detail: det });
+              } else {
+                pairs.push({ row: r, detail: det });
+              }
             }
             pairs.sort(function(a, b) {
               var tda = a.row.children[colIdx];
@@ -104,6 +109,10 @@
               return asc ? ca.localeCompare(cb) : cb.localeCompare(ca);
             });
             groupRows.forEach(function(gr) { tbody.appendChild(gr); });
+            pinnedPairs.forEach(function(p) {
+              tbody.appendChild(p.row);
+              if (p.detail) tbody.appendChild(p.detail);
+            });
             pairs.forEach(function(p) {
               tbody.appendChild(p.row);
               if (p.detail) tbody.appendChild(p.detail);

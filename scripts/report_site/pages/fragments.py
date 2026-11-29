@@ -52,6 +52,22 @@ def render_cat_badge(cat_key: str, *, short: bool = False) -> str:
     )
 
 
+def render_default_sim_badge(
+    *,
+    compact: bool = False,
+    tiny: bool = False,
+    title: str = "DEFAULT standard reference simulation used as the benchmark baseline",
+) -> str:
+    """Render a high-visibility DEFAULT badge for the designated standard simulation."""
+    cls = "default-sim-badge"
+    if tiny:
+        cls += " default-sim-badge-xs"
+    elif compact:
+        cls += " default-sim-badge-sm"
+    lbl = "DEFAULT" if tiny else "&#9733; DEFAULT"
+    return f'<span class="{cls}" title="{html.escape(title, quote=True)}">{lbl}</span>'
+
+
 def render_domain_badge(
     domain_id: str,
     domain_map: dict[str, dict[str, object]],

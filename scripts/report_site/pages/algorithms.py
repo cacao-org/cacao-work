@@ -12,12 +12,13 @@ from ..constants import DEFAULT_REPOS
 from ..extractors.algorithms_catalog import (
     ALGO_ROLE_ORDER,
     ALGO_ROLES,
+    DEFAULT_SIM_PIPELINE_PROFILE,
     STAGE_LABELS,
     make_algo_slug,
     resolve_option_anchor,
 )
 from ..markdown.sim_split import extract_toc_items
-from .fragments import kpi_card, safe_json_embed
+from .fragments import kpi_card, render_default_sim_badge, safe_json_embed
 from .shell import render_page_shell
 
 _REPO_URLS: dict[str, tuple[str, str]] = {
@@ -635,10 +636,30 @@ def _render_select_card(
     )
 
 
-def _render_pipeline_board(algo_catalog: dict[str, object]) -> str:
+def _render_pipeline_board(
+    algo_catalog: dict[str, object],
+    *,
+    default_sim_profile: dict[str, object] | None = None,
+    staged_slugs: set[str] | None = None,
+) -> str:
     pcat: dict[str, object] = algo_catalog["pipeline_choices"]  # type: ignore[assignment]
     items: list[dict[str, object]] = pcat["items"]  # type: ignore[assignment]
     by_c: dict[str, dict[str, object]] = pcat["by_code"]  # type: ignore[assignment]
+    def_prof = default_sim_profile if isinstance(default_sim_profile, dict) else DEFAULT_SIM_PIPELINE_PROFILE
+    def_slug = str(def_prof.get("slug") or DEFAULT_SIM_PIPELINE_PROFILE["slug"])
+    def_label = str(def_prof.get("label") or f"DEFAULT Simulation ({def_slug})")
+    def_stages = [
+        str(s)
+        for s in (def_prof.get("stages") or DEFAULT_SIM_PIPELINE_PROFILE["stages"])  # type: ignore[union-attr]
+        if str(s) in ("stg1", "stg2", "stg3")
+    ] or ["stg1", "stg2"]
+    def_codes = [
+        str(c)
+        for c in (def_prof.get("codes") or DEFAULT_SIM_PIPELINE_PROFILE["codes"])  # type: ignore[union-attr]
+        if str(c) in by_c
+    ]
+    def_notes = str(def_prof.get("notes") or DEFAULT_SIM_PIPELINE_PROFILE["notes"])
+    is_def_staged = bool(staged_slugs and def_slug in staged_slugs)
 
     def _tog(code: str) -> str:
         return _render_toggle_card(by_c[code])
@@ -900,14 +921,46 @@ def _render_pipeline_board(algo_catalog: dict[str, object]) -> str:
         for it in items
     }
 
-    preset_opts = "".join(
-        f'<option value="{html.escape(pid, quote=True)}">'
-        f"{html.escape(plbl, quote=False)}</option>"
-        for pid, plbl, _ in _PIPELINE_PRESETS
+    preset_opts = (
+        f'<option value="default-sim" selected>&#9733; {html.escape(def_label, quote=False)}</option>'
+        + "".join(
+            f'<option value="{html.escape(pid, quote=True)}">'
+            f"{html.escape(plbl, quote=False)}</option>"
+            for pid, plbl, _ in _PIPELINE_PRESETS
+        )
     )
-    preset_payload = {
-        pid: {"label": plbl, "codes": list(pcodes)} for pid, plbl, pcodes in _PIPELINE_PRESETS
+    preset_payload: dict[str, dict[str, object]] = {
+        "default-sim": {
+            "label": def_label,
+            "stages": def_stages,
+            "codes": def_codes,
+        },
+        **{
+            pid: {"label": plbl, "codes": list(pcodes)} for pid, plbl, pcodes in _PIPELINE_PRESETS
+        },
     }
+    default_payload: dict[str, object] = {
+        "slug": def_slug,
+        "label": def_label,
+        "stages": def_stages,
+        "codes": def_codes,
+        "notes": def_notes,
+        "is_staged": is_def_staged,
+    }
+
+    def_sim_ref = (
+        f'<a href="../{html.escape(def_slug, quote=True)}/index.html">'
+        f'<strong><code>{html.escape(def_slug, quote=False)}</code></strong></a>'
+        if is_def_staged
+        else f'<strong><code>{html.escape(def_slug, quote=False)}</code></strong>'
+    )
+    default_banner = (
+        '<div class="algo-default-banner" id="algo-default-banner">'
+        f'{render_default_sim_badge(compact=True)} '
+        f"<span><strong>Standard Reference Simulation:</strong> {def_sim_ref} "
+        f'<span class="muted">&mdash; {html.escape(def_notes, quote=False)}</span></span>'
+        "</div>\n"
+    )
 
     outline_legend = (
         '<div class="algo-outline-legend" id="algo-outline-legend">'
@@ -933,7 +986,9 @@ def _render_pipeline_board(algo_catalog: dict[str, object]) -> str:
         'aria-label="Load Preset Stack">'
         '<option value="">Custom / Manual Configuration</option>'
         f"{preset_opts}</select>"
-        '<button type="button" class="btn-sm" id="algo-pipe-reset">Reset Baseline</button>'
+        f'<button type="button" class="btn-sm algo-pipe-reset-default" id="algo-pipe-reset" '
+        f'title="Set all algorithms to the exact configuration of the DEFAULT simulation '
+        f'({html.escape(def_slug, quote=True)})">RESET TO DEFAULT</button>'
         '<button type="button" class="btn-sm" id="algo-pipe-clear">Clear Choices</button>'
         "</div>"
         '<div class="toolbar-group">'
@@ -944,6 +999,7 @@ def _render_pipeline_board(algo_catalog: dict[str, object]) -> str:
         '<option value="full">Full Dependency Chain</option>'
         "</select>"
         "</div></div>\n"
+        + default_banner
         + outline_legend
         + '<div class="algo-pipe-status" id="algo-pipe-status">'
         "<span>Use the pulldown menus for mutually exclusive / ordered choices and ON/OFF switches "
@@ -961,7 +1017,9 @@ def _render_pipeline_board(algo_catalog: dict[str, object]) -> str:
         f'<script type="application/json" id="algo-pipe-graph-data">'
         f"{safe_json_embed(pipe_graph_payload)}</script>\n"
         f'<script type="application/json" id="algo-pipe-presets">'
-        f"{safe_json_embed(preset_payload)}</script>"
+        f"{safe_json_embed(preset_payload)}</script>\n"
+        f'<script type="application/json" id="algo-pipe-default">'
+        f"{safe_json_embed(default_payload)}</script>"
     )
 
 
@@ -1525,12 +1583,19 @@ def build_algorithms_index_html(
     hierarchy: dict[str, object],
     algo_catalog: dict[str, object],
     options_catalog: dict[str, object] | None = None,
+    *,
+    default_sim_profile: dict[str, object] | None = None,
 ) -> str:
     """Render /algorithms/index.html with clickable Catalog Table, 2D Matrix & Mermaid Graph."""
     _ = options_catalog
     entries: list[dict[str, object]] = algo_catalog["entries"]  # type: ignore[assignment]
     by_code: dict[str, dict[str, object]] = algo_catalog["by_code"]  # type: ignore[assignment]
     counts: dict[str, int] = algo_catalog["counts"]  # type: ignore[assignment]
+    staged_slugs = {
+        str(m["slug"])
+        for m in (hierarchy.get("all_metas") or [])
+        if isinstance(m, dict) and m.get("slug")
+    }
 
     hero_html = (
         '<section class="hero-banner">\n'
@@ -1644,7 +1709,11 @@ def build_algorithms_index_html(
         "DM Actuation) left-to-right, and pick <strong>Diagnostics &amp; Telemetry</strong> below. "
         "Unselectable choices are greyed out (e.g. Self-Learning requires Block-EOF; never "
         "standalone); mutually exclusive choices switch each other off.</p>\n"
-        + _render_pipeline_board(algo_catalog)
+        + _render_pipeline_board(
+            algo_catalog,
+            default_sim_profile=default_sim_profile,
+            staged_slugs=staged_slugs,
+        )
         + "\n</section>"
     )
 

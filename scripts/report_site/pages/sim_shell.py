@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import html
 
+from ..extractors.common import is_default_simulation_meta
+from .fragments import render_default_sim_badge
 from .shell import render_page_shell
 
 SIM_TABS: tuple[tuple[str, str, str], ...] = (
@@ -49,6 +51,10 @@ def render_sim_page_shell(
     cur_file = next(h for k, h, _ in active_tabs if k == active_tab)
     cur_label = tab_lbls.get(active_tab, "Overview")
     domain_map: dict[str, dict[str, object]] = hierarchy.get("domain_map") or {}  # type: ignore[assignment]
+    run_by_slug: dict[str, dict[str, object]] = hierarchy.get("run_by_slug") or {}  # type: ignore[assignment]
+    cur_meta = run_by_slug.get(slug) if isinstance(run_by_slug.get(slug), dict) else {"slug": slug}
+    is_def = is_default_simulation_meta(cur_meta)
+    def_subnav_badge = (render_default_sim_badge(compact=True) + " ") if is_def else ""
     dom = domain_map.get(domain_id) or {}
     dom_title = str(dom.get("title") or domain_id)
 
@@ -56,7 +62,7 @@ def render_sim_page_shell(
         '<div class="subnav-bar">\n'
         '  <div class="subnav-inner">\n'
         '    <nav class="subnav-tabs" aria-label="Simulation pages">\n'
-        f'      {"".join(tab_links)}\n'
+        f'      {def_subnav_badge}{"".join(tab_links)}\n'
         "    </nav>\n"
         f'    <div class="sim-switcher" data-current-page="{cur_file}">\n'
         "      <!-- SIM_SWITCHER_START -->\n"

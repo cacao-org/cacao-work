@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import html
 
+from ..extractors.common import is_default_simulation_meta, meta_sort_key
 from ..markdown.sim_split import extract_toc_items
-from .fragments import kpi_card, render_domain_badge
+from .fragments import kpi_card, render_default_sim_badge, render_domain_badge
 from .shell import render_page_shell
 from .sim_table import render_simulations_section
 
@@ -119,19 +120,22 @@ def build_topic_hub_html(
     bench_matrix_sec = ""
     if domain_id == "bench-runtime" and combined_sims:
         m_rows: list[str] = []
-        for rm in combined_sims:
+        for rm in sorted(combined_sims, key=meta_sort_key):
             if not isinstance(rm, dict):
                 continue
             rs = str(rm.get("slug", ""))
             rs_esc = html.escape(rs, quote=True)
+            is_def = is_default_simulation_meta(rm)
+            def_b = (render_default_sim_badge(compact=True) + " ") if is_def else ""
+            tr_cls = ' class="sim-row-default" data-pinned-top="1"' if is_def else ""
             rt = rm.get("runtime_summary") if isinstance(rm.get("runtime_summary"), dict) else {}
             wall_s = f'{float(rt["wall_duration_s"]):.1f} s' if rt.get("wall_duration_s") is not None else "&mdash;"
             gpu_s = f'{float(rt["gpu_sm_pct"]):.0f}%' if rt.get("gpu_sm_pct") is not None else "&mdash;"
             cores_s = f'{float(rt["sim_cores_mean"]):.2f}' if rt.get("sim_cores_mean") is not None else "&mdash;"
             bw_s = f'{float(rt["shm_bw_mb_s"]):.0f} MB/s' if rt.get("shm_bw_mb_s") is not None else "&mdash;"
             m_rows.append(
-                "<tr>"
-                f'<td><a href="../../{rs_esc}/index.html"><code>{html.escape(rs, quote=False)}</code></a></td>'
+                f"<tr{tr_cls}>"
+                f'<td>{def_b}<a href="../../{rs_esc}/index.html"><code>{html.escape(rs, quote=False)}</code></a></td>'
                 f'<td style="text-align:right;"><code>{wall_s}</code></td>'
                 f'<td style="text-align:right;"><code>{gpu_s}</code></td>'
                 f'<td style="text-align:right;"><code>{cores_s}</code></td>'

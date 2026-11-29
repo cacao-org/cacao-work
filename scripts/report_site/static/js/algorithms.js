@@ -258,24 +258,69 @@
     stg2: "Stage 2",
     stg3: "Stage 3",
   };
-  const DEFAULT_STAGES = ["stg1", "stg2", "stg3"];
-  const DEFAULT_SELECTED = [
-    "SIM/FUSED",
-    "SIM/PLATE",
-    "SIM/TURB",
-    "WFS/MOD",
-    "MLAT",
-    "RM/FAST",
-    "INT/MGAIN",
-    "PSOL/2TAP",
-  ];
+  const ALL_STAGES = ["stg1", "stg2", "stg3"];
+
+  let defaultConfig = null;
+  const defaultEl = document.getElementById("algo-pipe-default");
+  if (defaultEl) {
+    try {
+      defaultConfig = JSON.parse(defaultEl.textContent || "null");
+    } catch (_err) {
+      defaultConfig = null;
+    }
+  }
+  const DEFAULT_SIM_SLUG =
+    (defaultConfig && defaultConfig.slug) || "ao3k_scexao_2stage_opt_ttm1hz";
+  const DEFAULT_STAGES =
+    defaultConfig && Array.isArray(defaultConfig.stages) && defaultConfig.stages.length
+      ? defaultConfig.stages.filter((s) => ALL_STAGES.indexOf(s) !== -1)
+      : ["stg1", "stg2"];
+  const DEFAULT_SELECTED =
+    defaultConfig && Array.isArray(defaultConfig.codes) && defaultConfig.codes.length
+      ? defaultConfig.codes.filter((c) => Boolean(pipeGraph[c]))
+      : [
+          "SIM/FUSED",
+          "SIM/PLATE",
+          "SIM/TURB",
+          "WFS/UNMOD",
+          "MLAT",
+          "SRM",
+          "RM/FAST",
+          "3DRM/MIMO",
+          "WIND",
+          "INT/MGAIN",
+          "PSOL/2TAP",
+          "EOF/BASE",
+          "EOF/ZOH",
+          "EOF/WIND",
+          "SL/GLOBAL",
+          "SL/CLUST",
+          "PRESH/4K",
+          "WHITE/RT",
+          "WHITE/OOS",
+          "TLM/SYNC",
+          "TLM/OPT",
+          "TLM/PSFR",
+        ].filter((c) => Boolean(pipeGraph[c]));
 
   const activeStages = new Set(DEFAULT_STAGES);
-  const selectedCodes = new Set(DEFAULT_SELECTED.filter((c) => Boolean(pipeGraph[c])));
-  let activePreset = null;
+  const selectedCodes = new Set(DEFAULT_SELECTED);
+  let activePreset = pipePresets["default-sim"] ? "default-sim" : null;
   let hoveredCode = null;
   let scopeDepth = "direct";
-  let lastNotice = "";
+  let lastNotice = `Loaded DEFAULT simulation (${DEFAULT_SIM_SLUG}).`;
+
+  function matchesDefaultConfig() {
+    if (activeStages.size !== DEFAULT_STAGES.length) return false;
+    for (let i = 0; i < DEFAULT_STAGES.length; i += 1) {
+      if (!activeStages.has(DEFAULT_STAGES[i])) return false;
+    }
+    if (selectedCodes.size !== DEFAULT_SELECTED.length) return false;
+    for (let i = 0; i < DEFAULT_SELECTED.length; i += 1) {
+      if (!selectedCodes.has(DEFAULT_SELECTED[i])) return false;
+    }
+    return true;
+  }
 
   function flatReqs(node) {
     const out = [];
@@ -407,8 +452,13 @@
     });
 
     const presetSel = document.getElementById("algo-pipe-preset-select");
+    const isDefMatch = matchesDefaultConfig();
     if (presetSel) {
-      presetSel.value = activePreset || "";
+      presetSel.value = activePreset || (isDefMatch && pipePresets["default-sim"] ? "default-sim" : "");
+    }
+    const resetDefBtn = document.getElementById("algo-pipe-reset");
+    if (resetDefBtn) {
+      resetDefBtn.classList.toggle("is-default-match", isDefMatch);
     }
 
     let nSel = 0;
@@ -619,7 +669,7 @@
     });
 
     if (pipeProfile) {
-      const stagePills = DEFAULT_STAGES.filter((s) => activeStages.has(s)).map(
+      const stagePills = ALL_STAGES.filter((s) => activeStages.has(s)).map(
         (s) => `<span class="algo-prof-tag algo-prof-stage">${STAGE_LABELS[s] || s}</span>`
       );
       const choicePills = allOrderedCodes
@@ -628,8 +678,11 @@
           const r = (pipeGraph[c] || {}).role || "loop_operation";
           return `<span class="algo-prof-tag cat-${r}">${c}</span>`;
         });
+      const defTag = isDefMatch
+        ? '<span class="default-sim-badge default-sim-badge-xs">DEFAULT</span>'
+        : "";
       pipeProfile.innerHTML =
-        '<span class="algo-prof-lbl">Active Simulation Profile:</span>' +
+        `<span class="algo-prof-lbl">Active Simulation Profile:</span>${defTag}` +
         (stagePills.length || choicePills.length
           ? stagePills.concat(choicePills).join("")
           : '<span class="muted">None selected</span>');
@@ -794,7 +847,7 @@
     }
 
     if (pipeStatus) {
-      const stList = DEFAULT_STAGES.filter((s) => activeStages.has(s)).map(
+      const stList = ALL_STAGES.filter((s) => activeStages.has(s)).map(
         (s) => STAGE_LABELS[s] || s
       );
       const stStr = stList.length ? stList.join(", ") : "None";
@@ -897,12 +950,18 @@
     const pCodes = (pinfo.codes || []).filter((c) => Boolean(pipeGraph[c]));
 
     activeStages.clear();
-    pCodes.forEach((c) => {
-      const sr = (pipeGraph[c] || {}).stage_req || { mode: "none", stages: [] };
-      if (sr.mode === "all") {
-        (sr.stages || []).forEach((s) => activeStages.add(s));
-      }
-    });
+    if (Array.isArray(pinfo.stages) && pinfo.stages.length) {
+      pinfo.stages.forEach((s) => {
+        if (ALL_STAGES.indexOf(s) !== -1) activeStages.add(s);
+      });
+    } else {
+      pCodes.forEach((c) => {
+        const sr = (pipeGraph[c] || {}).stage_req || { mode: "none", stages: [] };
+        if (sr.mode === "all") {
+          (sr.stages || []).forEach((s) => activeStages.add(s));
+        }
+      });
+    }
     if (activeStages.size === 0) activeStages.add("stg1");
 
     selectedCodes.clear();
@@ -1008,9 +1067,9 @@
       DEFAULT_SELECTED.forEach((c) => {
         if (pipeGraph[c]) selectedCodes.add(c);
       });
-      activePreset = null;
+      activePreset = pipePresets["default-sim"] ? "default-sim" : null;
       hoveredCode = null;
-      lastNotice = "Reset to baseline loop choices.";
+      lastNotice = `Reset to DEFAULT simulation (${DEFAULT_SIM_SLUG}).`;
       renderPipeline();
     });
   }
