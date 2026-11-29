@@ -9,6 +9,7 @@ from .common import _parse_cmd_flag
 
 TRACKED_PARAMS: list[tuple[str, str]] = [
     ("control_law", "Control Law"),
+    ("stage2", "Stage 2"),
     ("llowfs", "LLOWFS"),
     ("calib_2wfs1dm", "2-WFS/1-DM Calib"),
     ("seeing", "Seeing"),
@@ -80,6 +81,36 @@ def extract_run_parameters(
         else:
             params["control_law"] = "Modal Integrator"
 
+    raw_opts: dict[str, object] = {}
+    if isinstance(run_options, dict):
+        inner_opts = run_options.get("options")
+        raw_opts = inner_opts if isinstance(inner_opts, dict) else run_options
+
+    stg2_closed: bool | None = None
+    if "enable_stage2" in raw_opts and raw_opts["enable_stage2"] is not None:
+        stg2_closed = str(raw_opts["enable_stage2"]).strip().lower() not in (
+            "0",
+            "false",
+            "off",
+            "no",
+        )
+    elif "--no-stage2" in cmd:
+        stg2_closed = False
+    elif isinstance(l2, dict) and l2:
+        if "loop_closed" in l2:
+            stg2_closed = bool(l2["loop_closed"])
+        elif (
+            l2.get("dm_rms_um") is not None
+            and float(l2["dm_rms_um"]) == 0.0
+            and l2.get("mgain_max") is not None
+            and float(l2["mgain_max"]) == 0.0
+        ):
+            stg2_closed = False
+        else:
+            stg2_closed = True
+    if stg2_closed is not None:
+        params["stage2"] = "CLOSED" if stg2_closed else "OPEN"
+
     lo_closed: bool | None = None
     if lo is not None:
         lo_closed = bool(lo.get("enabled_closed_loop", True))
@@ -124,7 +155,7 @@ def extract_run_parameters(
         ):
             if k_src in l1 and l1[k_src] is not None:
                 params[k_dst] = fmt.format(float(l1[k_src]))
-    if isinstance(l2, dict):
+    if isinstance(l2, dict) and stg2_closed is not False:
         for k_src, k_dst, fmt in (
             ("gain", "gain2", "{:.2f}"),
             ("mult", "mult2", "{:.2f}"),
@@ -149,11 +180,6 @@ def extract_run_parameters(
         params["telemetry"] = tlm_mode
 
     if isinstance(run_options, dict):
-        raw_opts = (
-            run_options.get("options")
-            if isinstance(run_options.get("options"), dict)
-            else run_options
-        )
         if isinstance(raw_opts, dict):
             if "bench_mode" not in params and raw_opts.get("bench_mode"):
                 params["bench_mode"] = str(raw_opts["bench_mode"])
@@ -178,7 +204,10 @@ def extract_run_parameters(
                 ("wfstat_validate", "{}"),
                 ("fast_calib", "{}"),
             )
+            stg2_only_keys = {"pf_mix2", "pf_reg2", "pf_nbtrain2", "pf_minsamples2"}
             for ek, fmt in extra_fmt:
+                if stg2_closed is False and ek in stg2_only_keys:
+                    continue
                 ev = raw_opts.get(ek)
                 if ev is None or ev == "" or ek in params:
                     continue

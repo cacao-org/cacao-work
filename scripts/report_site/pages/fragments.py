@@ -68,6 +68,22 @@ def render_default_sim_badge(
     return f'<span class="{cls}" title="{html.escape(title, quote=True)}">{lbl}</span>'
 
 
+def render_stage1_sim_badge(
+    *,
+    compact: bool = False,
+    tiny: bool = False,
+    title: str = "STAGE1 standard reference simulation (Stage 1 AO3k only, Stage 2/3 open)",
+) -> str:
+    """Render a high-visibility STAGE1 badge for the maintained Stage-1-only standard run."""
+    cls = "stage1-sim-badge"
+    if tiny:
+        cls += " stage1-sim-badge-xs"
+    elif compact:
+        cls += " stage1-sim-badge-sm"
+    lbl = "STAGE 1" if tiny else "&#9733; STAGE 1"
+    return f'<span class="{cls}" title="{html.escape(title, quote=True)}">{lbl}</span>'
+
+
 def render_domain_badge(
     domain_id: str,
     domain_map: dict[str, dict[str, object]],

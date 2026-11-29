@@ -8,7 +8,7 @@ from __future__ import annotations
 import html
 from pathlib import Path
 
-from ..extractors.common import is_default_simulation_meta
+from ..extractors.common import is_default_simulation_meta, is_stage1_simulation_meta
 from ..markdown.sim_split import extract_toc_items
 from .fragments import (
     build_telemetry_files_section,
@@ -17,6 +17,7 @@ from .fragments import (
     render_category_legend_html,
     render_default_sim_badge,
     render_domain_badge,
+    render_stage1_sim_badge,
 )
 from .sim_shell import render_sim_page_shell
 from .turbulence import render_sim_turbulence_card
@@ -31,6 +32,7 @@ def _dynamic_sim_mermaid(
     pf_mode = str(pc.get("pf_mode", "ar")).upper() if isinstance(pc, dict) else "AR"
     pf_ord = int(pc.get("pf_order", 8)) if isinstance(pc, dict) else 8
     pf_blk = int(pc.get("pf_blocksize", 128)) if isinstance(pc, dict) else 128
+    stg2_closed = params.get("stage2", "CLOSED") != "OPEN"
     lo_closed = params.get("llowfs", "CLOSED") == "CLOSED"
     c2d_on = bool(
         isinstance(metrics_data.get("calib_2wfs1dm"), dict)
@@ -40,6 +42,13 @@ def _dynamic_sim_mermaid(
         f"Block-EOF(B={pf_blk},P={pf_ord})" if pf_mode == "EOF" else f"Diag AR({pf_ord})"
     )
     pf_edge = f'    MF1 -. "PSOL {pf_txt}" .-> DM1\n' if pc_on else ""
+    s2_flow = (
+        '    SIM --> W2["Stage 2 SCExAO<br/>2 kHz Vis-PyWFS"]:::cat_loop_operation\n'
+        '    W2 --> MF2["mfilt-2"]:::cat_loop_operation --> '
+        'DM2["DM2 50x50"]:::cat_loop_operation --> SIM\n'
+        if stg2_closed
+        else '    SIM --> W2["Stage 2 SCExAO<br/>OPEN (--no-stage2)"]:::cat_loop_operation\n'
+    )
     lo_txt = "Stage 3 LLOWFS<br/>500 Hz CLOSED" if lo_closed else "Stage 3 LLOWFS<br/>OPEN"
     cal_lbl = (
         "Calib: mlat + RM/CM<br/>+ 2-WFS/1-DM SysID"
@@ -57,9 +66,7 @@ def _dynamic_sim_mermaid(
         '    SIM --> W1["Stage 1 AO3k<br/>1 kHz J-PyWFS"]:::cat_loop_operation\n'
         '    W1 --> MF1["mfilt-1"]:::cat_loop_operation --> '
         'DM1["DM1 64x64"]:::cat_loop_operation --> SIM\n'
-        '    SIM --> W2["Stage 2 SCExAO<br/>2 kHz Vis-PyWFS"]:::cat_loop_operation\n'
-        '    W2 --> MF2["mfilt-2"]:::cat_loop_operation --> '
-        'DM2["DM2 50x50"]:::cat_loop_operation --> SIM\n'
+        f"{s2_flow}"
         '    SIM --> CORO["H-Band Lyot Coro"]:::cat_simulation --> '
         f'W3["{lo_txt}"]:::cat_loop_operation\n'
         '    W3 -. "zpo-2" .-> W2\n'
@@ -96,27 +103,47 @@ def build_sim_overview_html(
     run_by_slug: dict[str, dict[str, object]] = hierarchy.get("run_by_slug") or {}  # type: ignore[assignment]
     cur_meta = run_by_slug.get(slug) if isinstance(run_by_slug.get(slug), dict) else {"slug": slug}
     is_def = is_default_simulation_meta(cur_meta)
+    is_s1 = is_stage1_simulation_meta(cur_meta)
+    std_badge = (
+        render_default_sim_badge()
+        if is_def
+        else (render_stage1_sim_badge() if is_s1 else "")
+    )
     badge_pills = (
-        (render_default_sim_badge() if is_def else "")
+        std_badge
         + render_domain_badge(domain_id, domain_map, rel_root="..")
         + "".join(
             f'<span class="metric-pill">{html.escape(b, quote=False)}</span>'
             for b in badges
         )
     )
-    default_callout = (
-        '<blockquote class="callout default-sim-callout"><p>'
-        f'{render_default_sim_badge(compact=True)} '
-        "<strong>Standard Reference Simulation:</strong> This run defines the "
-        "<strong>DEFAULT</strong> benchmark standard pinned at the top of the "
-        '<a href="../simulations/index.html">All Simulations Matrix</a>. '
-        "Inspect or restore its exact algorithmic configuration with the "
-        "<strong>RESET TO DEFAULT</strong> button on the "
-        '<a href="../algorithms/index.html#dependency-graph">'
-        "Interactive AO Loop Algorithmic Options Map</a>.</p></blockquote>"
-        if is_def
-        else ""
-    )
+    if is_def:
+        default_callout = (
+            '<blockquote class="callout default-sim-callout"><p>'
+            f"{render_default_sim_badge(compact=True)} "
+            "<strong>Standard Reference Simulation (2-Stage):</strong> This run defines the "
+            "<strong>DEFAULT</strong> benchmark standard pinned at the top of the "
+            '<a href="../simulations/index.html">All Simulations Matrix</a>. '
+            "Re-run directly via <code>./scripts/run-ao3k-scexao.sh --preset DEFAULT</code>, "
+            "or restore its exact algorithmic stack with <strong>RESET TO DEFAULT</strong> on the "
+            '<a href="../algorithms/index.html#dependency-graph">'
+            "Interactive AO Loop Algorithmic Options Map</a>.</p></blockquote>"
+        )
+    elif is_s1:
+        default_callout = (
+            '<blockquote class="callout stage1-sim-callout"><p>'
+            f"{render_stage1_sim_badge(compact=True)} "
+            "<strong>Standard Reference Simulation (Stage 1 Only):</strong> This maintained run "
+            "isolates Stage 1 (AO3k 1 kHz 64x64 DM + unmodulated J-band PyWFS, Stage 2 SCExAO "
+            "&amp; Stage 3 LLOWFS open) and is pinned right below <strong>DEFAULT</strong> in the "
+            '<a href="../simulations/index.html">All Simulations Matrix</a>. '
+            "Re-run directly via <code>./scripts/run-ao3k-scexao.sh --preset STAGE1</code>, "
+            "or load its exact Stage-1 algorithmic stack with <strong>SET TO STAGE 1</strong> on the "
+            '<a href="../algorithms/index.html#dependency-graph">'
+            "Interactive AO Loop Algorithmic Options Map</a>.</p></blockquote>"
+        )
+    else:
+        default_callout = ""
 
     kpis: list[str] = []
     if c.get("stg1_wfe_nm") is not None:

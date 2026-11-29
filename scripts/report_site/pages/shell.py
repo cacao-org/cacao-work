@@ -8,8 +8,12 @@ from __future__ import annotations
 import html
 
 from ..assets import render_css_tags, render_js_tags
-from ..extractors.common import is_default_simulation_meta
-from .fragments import mermaid_tag, render_default_sim_badge
+from ..extractors.common import (
+    is_default_simulation_meta,
+    is_stage1_simulation_meta,
+    is_standard_simulation_meta,
+)
+from .fragments import mermaid_tag, render_default_sim_badge, render_stage1_sim_badge
 
 
 def render_nav_inner(
@@ -71,19 +75,26 @@ def render_nav_inner(
         f'<span class="drop-item-sub">Maunakea profile, wind, vibrations &amp; petaling</span></span>'
         f'<span class="drop-count">Model</span></a>',
     ]
-    default_sims = [
-        rm for rm in run_metas if isinstance(rm, dict) and is_default_simulation_meta(rm)
+    std_sims = [
+        rm for rm in run_metas if isinstance(rm, dict) and is_standard_simulation_meta(rm)
     ]
-    default_slugs = {str(rm.get("slug", "")) for rm in default_sims if rm.get("slug")}
-    if default_sims:
+    std_slugs = {str(rm.get("slug", "")) for rm in std_sims if rm.get("slug")}
+    if std_sims:
         sim_items.append('<div class="drop-group-title">Standard Reference</div>')
-        for rm in default_sims:
+        for rm in std_sims:
             rs = str(rm.get("slug", ""))
+            is_def = is_default_simulation_meta(rm)
+            item_cls = "drop-item drop-item-default" if is_def else "drop-item drop-item-stage1"
+            badge_html = (
+                render_default_sim_badge(tiny=True)
+                if is_def
+                else render_stage1_sim_badge(tiny=True)
+            )
             sim_items.append(
-                f'<a class="drop-item drop-item-default" '
+                f'<a class="{item_cls}" '
                 f'href="{base}/{html.escape(rs, quote=True)}/index.html">'
                 f'<span><code>{html.escape(rs, quote=False)}</code></span>'
-                f"{render_default_sim_badge(tiny=True)}</a>"
+                f"{badge_html}</a>"
             )
     for dom in domains:
         if not isinstance(dom, dict):
@@ -91,7 +102,7 @@ def render_nav_inner(
         p_sims = [
             rm
             for rm in (dom.get("primary_sims") or [])
-            if isinstance(rm, dict) and str(rm.get("slug", "")) not in default_slugs
+            if isinstance(rm, dict) and str(rm.get("slug", "")) not in std_slugs
         ]
         if not p_sims:
             continue
@@ -232,7 +243,11 @@ def render_sidebar_tree_inner(
             def_tag = (
                 f" {render_default_sim_badge(tiny=True)}"
                 if is_default_simulation_meta(rm)
-                else ""
+                else (
+                    f" {render_stage1_sim_badge(tiny=True)}"
+                    if is_stage1_simulation_meta(rm)
+                    else ""
+                )
             )
             items.append(
                 f'<li><a{cls} href="{base}/{html.escape(rs, quote=True)}/index.html">'

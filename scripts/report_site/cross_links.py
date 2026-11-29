@@ -9,8 +9,13 @@ import html
 from pathlib import Path
 import re
 
-from .extractors.common import is_default_simulation_meta, meta_sort_key
-from .pages.fragments import render_default_sim_badge
+from .extractors.common import (
+    is_default_simulation_meta,
+    is_stage1_simulation_meta,
+    is_standard_simulation_meta,
+    meta_sort_key,
+)
+from .pages.fragments import render_default_sim_badge, render_stage1_sim_badge
 from .pages.shell import render_nav_inner, render_sidebar_tree_inner
 
 
@@ -35,7 +40,7 @@ def _build_grouped_sim_switcher(
 
     def_opts: list[str] = []
     for rm in run_metas:
-        if not isinstance(rm, dict) or not is_default_simulation_meta(rm):
+        if not isinstance(rm, dict) or not is_standard_simulation_meta(rm):
             continue
         rs = str(rm.get("slug", ""))
         if not rs or rs in seen:
@@ -45,9 +50,10 @@ def _build_grouped_sim_switcher(
         opt_page = target_page
         if opt_page == "pyrwfs.html" and not rm.get("has_pyrwfs_report"):
             opt_page = "index.html"
+        role_lbl = "DEFAULT" if is_default_simulation_meta(rm) else "STAGE 1"
         def_opts.append(
             f'<option value="../{html.escape(rs, quote=True)}/{opt_page}"{sel}>'
-            f"&#9733; DEFAULT &middot; {html.escape(rs, quote=False)}</option>"
+            f"&#9733; {role_lbl} &middot; {html.escape(rs, quote=False)}</option>"
         )
     if def_opts:
         groups.append(f'<optgroup label="Standard Reference">{"".join(def_opts)}</optgroup>')
@@ -181,8 +187,17 @@ def refresh_cross_links(public_dir: Path, hierarchy: dict[str, object]) -> None:
             c = rm.get("comparison") if isinstance(rm.get("comparison"), dict) else {}
             rs_esc = html.escape(rs, quote=True)
             is_def = is_default_simulation_meta(rm)
-            def_b = (render_default_sim_badge(compact=True) + " ") if is_def else ""
-            tr_cls = ' class="sim-row-default" data-pinned-top="1"' if is_def else ""
+            is_s1 = is_stage1_simulation_meta(rm)
+            def_b = (
+                (render_default_sim_badge(compact=True) + " ")
+                if is_def
+                else ((render_stage1_sim_badge(compact=True) + " ") if is_s1 else "")
+            )
+            tr_cls = (
+                ' class="sim-row-default" data-pinned-top="1"'
+                if is_def
+                else (' class="sim-row-stage1" data-pinned-top="1"' if is_s1 else "")
+            )
             s1_w = f'{float(c["stg1_wfe_nm"]):.1f} nm' if c.get("stg1_wfe_nm") is not None else "&mdash;"
             fin_w = f'{float(c["wfe_nm"]):.1f} nm' if c.get("wfe_nm") is not None else "&mdash;"
             vsr = f'{float(c["vis_sr_pct"]):.2f}%' if c.get("vis_sr_pct") is not None else "&mdash;"

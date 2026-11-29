@@ -1147,6 +1147,38 @@ tr.cat-group-row.cat-planned td:first-child {
   color: var(--default-badge-text);
 }
 
+.algo-pipe-reset-stage1 {
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--stage1-badge-bg);
+  border-color: var(--stage1-badge-border);
+  color: var(--stage1-badge-text);
+}
+
+.algo-pipe-reset-stage1:hover {
+  filter: brightness(1.08);
+  color: var(--stage1-badge-text);
+  border-color: var(--stage1-badge-border);
+}
+
+.algo-pipe-reset-stage1.is-stage1-match {
+  background: var(--stage1-row-bg);
+  color: var(--cat-loop_operation-text);
+  border-color: var(--stage1-badge-border);
+}
+
+.algo-pipe-reset-stage1.is-stage1-match:hover {
+  background: var(--stage1-badge-bg);
+  color: var(--stage1-badge-text);
+}
+
+.algo-banner-sep {
+  color: var(--muted);
+  opacity: 0.55;
+  margin: 0 0.2rem;
+}
+
 .algo-default-banner {
   display: flex;
   flex-wrap: wrap;
@@ -1163,6 +1195,10 @@ tr.cat-group-row.cat-planned td:first-child {
 
 .hbar-fill-default {
   background: var(--default-badge-bg);
+}
+
+.hbar-fill-stage1 {
+  background: var(--stage1-badge-bg);
 }
 
 .algo-pipe-status {

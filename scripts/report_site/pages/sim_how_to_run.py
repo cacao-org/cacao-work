@@ -7,7 +7,12 @@ from __future__ import annotations
 
 import html
 
-from ..constants import COMPUTE_CATEGORY_ORDER, DEFAULT_RUN_COMMAND
+from ..constants import (
+    COMPUTE_CATEGORY_ORDER,
+    DEFAULT_RUN_COMMAND,
+    STAGE1_RUN_COMMAND,
+)
+from ..extractors.common import is_default_simulation_meta, is_stage1_simulation_meta
 from ..extractors.runtime import classify_unit_category
 from ..markdown.context import RenderContext
 from ..markdown.parser import convert_markdown_to_html
@@ -201,6 +206,25 @@ def build_sim_how_to_run_html(
         "and repository table for full source build instructions.</p>"
     )
 
+    run_by_slug: dict[str, dict[str, object]] = hierarchy.get("run_by_slug") or {}  # type: ignore[assignment]
+    cur_meta = run_by_slug.get(slug) if isinstance(run_by_slug.get(slug), dict) else {"slug": slug}
+    preset_callout = ""
+    if is_default_simulation_meta(cur_meta):
+        preset_callout = (
+            '<blockquote class="callout default-sim-callout"><p>'
+            "<strong>Maintained Standard Preset (<code>DEFAULT</code>):</strong> "
+            f"Run directly with <code>{html.escape(DEFAULT_RUN_COMMAND, quote=False)}</code> "
+            "(any additional CLI flag overrides preset defaults).</p></blockquote>"
+        )
+    elif is_stage1_simulation_meta(cur_meta):
+        preset_callout = (
+            '<blockquote class="callout stage1-sim-callout"><p>'
+            "<strong>Maintained Standard Preset (<code>STAGE1</code>):</strong> "
+            f"Run directly with <code>{html.escape(STAGE1_RUN_COMMAND, quote=False)}</code> "
+            "(Stage 1 AO3k only, Stage 2/3 open; any CLI flag overrides preset defaults)."
+            "</p></blockquote>"
+        )
+
     turb_banner = render_sim_turbulence_card(
         turb_profile,
         rel_root="..",
@@ -210,6 +234,7 @@ def build_sim_how_to_run_html(
         p
         for p in (
             f"<h1>{html.escape(title, quote=False)} &middot; How to Run It</h1>",
+            preset_callout,
             turb_banner,
             render_category_legend_html(compact=False),
             customizer_html,

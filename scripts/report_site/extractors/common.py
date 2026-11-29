@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import re
 
-from ..constants import DEFAULT_SIMULATION_SLUG
+from ..constants import DEFAULT_SIMULATION_SLUG, STAGE1_SIMULATION_SLUG
 
 REL_SIBLING_RE = re.compile(r"\(\.\./([A-Za-z0-9_.-]+)/(?:[A-Za-z0-9_.-]+\.html)?\)")
 
@@ -83,6 +83,31 @@ def is_default_simulation_meta(meta: dict[str, object]) -> bool:
     if bool(meta.get("is_default")):
         return True
     return str(meta.get("slug", "")) == DEFAULT_SIMULATION_SLUG
+
+
+def is_stage1_simulation_meta(meta: dict[str, object]) -> bool:
+    """Return True when a simulation report is designated as the STAGE1 reference standard."""
+    if is_tech_report_meta(meta):
+        return False
+    if is_default_simulation_meta(meta):
+        return False
+    if bool(meta.get("is_stage1")):
+        return True
+    return str(meta.get("slug", "")) == STAGE1_SIMULATION_SLUG
+
+
+def is_standard_simulation_meta(meta: dict[str, object]) -> bool:
+    """Return True when a simulation is one of the maintained standard references."""
+    return is_default_simulation_meta(meta) or is_stage1_simulation_meta(meta)
+
+
+def standard_simulation_role(meta: dict[str, object]) -> str:
+    """Return 'DEFAULT', 'STAGE1', or '' for a report metadata dictionary."""
+    if is_default_simulation_meta(meta):
+        return "DEFAULT"
+    if is_stage1_simulation_meta(meta):
+        return "STAGE1"
+    return ""
 
 
 def format_utc_timestamp(epoch: float) -> tuple[str, str, float]:
@@ -195,11 +220,13 @@ def simulation_sort_epoch(meta: dict[str, object]) -> float:
 
 
 def baseline_sort_key(meta: dict[str, object]) -> tuple[int, int, str]:
-    """Deterministic reference key: DEFAULT simulation first, then control-complexity tier."""
+    """Deterministic reference key: DEFAULT first, STAGE1 second, then control-complexity tier."""
     slug = str(meta.get("slug", ""))
     if is_tech_report_meta(meta):
-        return (-2, 0, slug)
+        return (-3, 0, slug)
     if is_default_simulation_meta(meta):
+        return (-2, 0, slug)
+    if is_stage1_simulation_meta(meta):
         return (-1, 0, slug)
     cmp_d = meta.get("comparison")
     if isinstance(cmp_d, dict):
@@ -227,12 +254,14 @@ def baseline_sort_key(meta: dict[str, object]) -> tuple[int, int, str]:
 
 
 def meta_sort_key(meta: dict[str, object]) -> tuple[int, float, int, int, str]:
-    """Ordering: tech reports, then DEFAULT sim pinned first, then newest-first by sim date."""
+    """Ordering: tech reports, DEFAULT (#1), STAGE1 (#2), then newest-first by sim date."""
     if is_tech_report_meta(meta):
-        return (-2, 0.0, 0, 0, str(meta.get("slug", "")))
+        return (-3, 0.0, 0, 0, str(meta.get("slug", "")))
     tier, sub_ord, slug = baseline_sort_key(meta)
     epoch = simulation_sort_epoch(meta)
     if is_default_simulation_meta(meta):
+        return (-2, -epoch if epoch > 0.0 else 0.0, tier, sub_ord, slug)
+    if is_stage1_simulation_meta(meta):
         return (-1, -epoch if epoch > 0.0 else 0.0, tier, sub_ord, slug)
     if epoch > 0.0:
         return (0, -epoch, tier, sub_ord, slug)

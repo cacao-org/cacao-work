@@ -9,6 +9,7 @@ from .algorithms_catalog import (
     ALGO_ROLE_ORDER,
     ALGO_ROLES,
     DEFAULT_SIM_PIPELINE_PROFILE,
+    STAGE1_SIM_PIPELINE_PROFILE,
     build_algorithms_catalog,
     extract_pipeline_selection_from_sim,
     make_algo_slug,
@@ -22,11 +23,14 @@ from .common import (
     find_metrics_path,
     human_bytes,
     is_default_simulation_meta,
+    is_stage1_simulation_meta,
+    is_standard_simulation_meta,
     is_tech_report_meta,
     load_json_safe,
     meta_sort_key,
     parse_utc_timestamp,
     simulation_sort_epoch,
+    standard_simulation_role,
 )
 from .compute_units import build_compute_unit_catalog, extract_referenced_simulations
 from .eof_pf import extract_eof_pf_data
@@ -91,6 +95,7 @@ __all__ = [
     "DEFAULT_VIB_RMS_NM",
     "REL_SIBLING_RE",
     "RUNNER_CLI_OPTIONS",
+    "STAGE1_SIM_PIPELINE_PROFILE",
     "TRACKED_PARAMS",
     "TURBULENCE_VISUAL_FILES",
     "baseline_sort_key",
@@ -125,6 +130,8 @@ __all__ = [
     "human_bytes",
     "is_default_simulation_meta",
     "is_nondefault_bench_value",
+    "is_stage1_simulation_meta",
+    "is_standard_simulation_meta",
     "is_tech_report_meta",
     "load_cacaosim_schema",
     "load_json_safe",
@@ -139,4 +146,5 @@ __all__ = [
     "resolve_run_parameters",
     "simulation_sort_epoch",
     "solve_r0_for_seeing_m",
+    "standard_simulation_role",
 ]

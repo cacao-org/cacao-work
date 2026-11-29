@@ -3288,3 +3288,345 @@ def test_default_simulation_pinned_labeled_and_options_map_reset(
                     )
 
 
+def test_stage1_simulation_pinned_labeled_and_options_map(
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify STAGE1 pinning (#2 below DEFAULT), Stage-2 OPEN pill, --stage1 CLI & Options Map."""
+    import re
+    from html.parser import HTMLParser
+
+    sys.path.insert(0, str(repo_root / "scripts"))
+    from report_site.constants import DEFAULT_SIMULATION_SLUG, STAGE1_SIMULATION_SLUG
+    from report_site.extractors.algorithms_catalog import (
+        STAGE1_SIM_PIPELINE_PROFILE,
+        validate_pipeline_selection,
+    )
+
+    site_dir = tmp_path / "web_site"
+    script = repo_root / "scripts" / "build-ao-web-report.py"
+
+    # 1. DEFAULT simulation (2-stage, older date)
+    r_def = tmp_path / DEFAULT_SIMULATION_SLUG
+    _create_synthetic_report(r_def)
+    (r_def / "ao3k_scexao.bench").write_text(
+        '[bench]\nname = "subaru_ao3k_scexao"\n[dm.ao3k]\ndyn_mode = "plate"\n',
+        encoding="utf-8",
+    )
+    (r_def / "ao3k_scexao_metrics.json").write_text(
+        json.dumps(
+            {
+                "star_and_atmosphere": {"seeing_arcsec_500nm": 0.80, "physical_time_s": 10.0},
+                "coronagraph_metrics": {"llowfs": {"enabled_closed_loop": False}},
+                "predictive_control": {
+                    "enabled": True,
+                    "pf_mode": "eof",
+                    "pf_blocksize": 32,
+                    "pf_order": 24,
+                },
+                "psf_metrics": {
+                    "vis": {"final": {"strehl_peak": 0.535}},
+                    "nir": {"final": {"strehl_peak": 0.846}},
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (r_def / "run_options.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "runner": "sim-ao3k-scexao.milk",
+                "simulation_utc": "2026-11-24T12:00:00Z",
+                "options": {
+                    "preset": "DEFAULT",
+                    "seeing": 0.8,
+                    "phys_time": 10.0,
+                    "bench_mode": "fused",
+                    "enable_stage2": 1,
+                    "enable_lowfs": 0,
+                    "wfs1_mod_rad": 0,
+                    "wfs2_mod_rad": 0,
+                    "predictive": 1,
+                    "pf_mode": "eof",
+                    "pf_blocksize": 32,
+                    "pf_order": 24,
+                    "selflearn": 1,
+                    "selflearn_kmax": 16,
+                    "windlayers1": 1,
+                    "run_modalwhite": 1,
+                    "run_selfrm": 1,
+                    "save_telemetry": "standard",
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    # 2. STAGE1 simulation (Stage 1 only, intentionally older than sim_newer_run!)
+    r_s1 = tmp_path / STAGE1_SIMULATION_SLUG
+    _create_synthetic_report(r_s1)
+    (r_s1 / "ao3k_scexao.bench").write_text(
+        '[bench]\nname = "subaru_ao3k_scexao"\n[dm.ao3k]\ndyn_mode = "plate"\n',
+        encoding="utf-8",
+    )
+    (r_s1 / "ao3k_scexao_metrics.json").write_text(
+        json.dumps(
+            {
+                "star_and_atmosphere": {"seeing_arcsec_500nm": 0.80, "physical_time_s": 10.0},
+                "coronagraph_metrics": {"llowfs": {"enabled_closed_loop": False}},
+                "predictive_control": {
+                    "enabled": True,
+                    "pf_mode": "eof",
+                    "pf_blocksize": 32,
+                    "pf_order": 24,
+                },
+                "psf_metrics": {
+                    "vis": {"final": {"strehl_peak": 0.480}},
+                    "nir": {"final": {"strehl_peak": 0.830}},
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (r_s1 / "run_options.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "runner": "sim-ao3k-scexao.milk",
+                "simulation_utc": "2026-11-25T12:00:00Z",
+                "options": {
+                    "preset": "STAGE1",
+                    "seeing": 0.8,
+                    "phys_time": 10.0,
+                    "bench_mode": "fused",
+                    "fast_calib": 1,
+                    "wfs1_mod_rad": 0,
+                    "wfs2_mod_rad": 0,
+                    "wfs1_rate": 1000,
+                    "mr_dm1": 0,
+                    "enable_stage2": 0,
+                    "enable_lowfs": 0,
+                    "dm1_preshaper": "/tmp/dm01_preshaper_m32.fits",
+                    "mgain_alpha": 0.6,
+                    "mgain_floor": 0.22,
+                    "predictive": 1,
+                    "pf_mode": "eof",
+                    "pf_blocksize": 32,
+                    "pf_order": 24,
+                    "selflearn": 1,
+                    "selflearn_modes": 128,
+                    "selflearn_kmax": 16,
+                    "online_og1": 0,
+                    "live_2wfs1dm_sec": 0,
+                    "calib_2wfs1dm": 0,
+                    "windlayers1": 1,
+                    "run_modalwhite": 1,
+                    "run_selfrm": 1,
+                    "save_telemetry": "standard",
+                    "run_tlm_analysis": 1,
+                    "petal_ctrl": 1,
+                    "petal_vernier": 0,
+                    "vis_ttm_mode": "off",
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (r_s1 / "pf_stats.json").write_text(
+        json.dumps(
+            {
+                "enabled": True,
+                "pf_mode": "eof",
+                "stage1": {"phys_active": 1, "fx_active": 0, "rms_pred_oos": 0.52},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (r_s1 / "selflearn_stats.json").write_text(
+        json.dumps({"enabled": True, "kmax": 16, "stage1": {"gric_active": 1}}) + "\n",
+        encoding="utf-8",
+    )
+    (r_s1 / "modalwhite_stats.json").write_text(
+        json.dumps({"enabled": True}) + "\n", encoding="utf-8"
+    )
+    (r_s1 / "multirate_preshaper_stats.json").write_text(
+        json.dumps({"dmpreshaper01": {"enabled": True}}) + "\n", encoding="utf-8"
+    )
+
+    # 3. Newer non-standard simulation (2026-11-28)
+    r_new = tmp_path / "sim_newer_run"
+    _create_synthetic_report(r_new)
+    (r_new / "ao3k_scexao_metrics.json").write_text(
+        json.dumps(
+            {
+                "star_and_atmosphere": {"seeing_arcsec_500nm": 1.00, "physical_time_s": 10.0},
+                "coronagraph_metrics": {"llowfs": {"enabled_closed_loop": False}},
+                "predictive_control": {
+                    "enabled": True,
+                    "pf_mode": "eof",
+                    "pf_blocksize": 64,
+                    "pf_order": 16,
+                },
+                "psf_metrics": {
+                    "vis": {"final": {"strehl_peak": 0.62}},
+                    "nir": {"final": {"strehl_peak": 0.89}},
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (r_new / "run_options.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "runner": "sim-ao3k-scexao.milk",
+                "simulation_utc": "2026-11-28T23:55:00Z",
+                "options": {
+                    "seeing": 1.0,
+                    "phys_time": 10.0,
+                    "bench_mode": "fused",
+                    "enable_stage2": 1,
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    for src, slug in (
+        (r_new, "sim_newer_run"),
+        (r_s1, STAGE1_SIMULATION_SLUG),
+        (r_def, DEFAULT_SIMULATION_SLUG),
+    ):
+        res = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "--report-dir",
+                str(src),
+                "--site-dir",
+                str(site_dir),
+                "--slug",
+                slug,
+            ],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, res.stderr + res.stdout
+
+    pub = site_dir / "public"
+    sims_html = (pub / "simulations" / "index.html").read_text(encoding="utf-8")
+
+    # DEFAULT (#1) and STAGE1 (#2) MUST be pinned ahead of strictly newer chronological runs!
+    row_slugs = re.findall(r'class="sim-cmp-cb" value="([^"]+)"', sims_html)
+    assert row_slugs == [DEFAULT_SIMULATION_SLUG, STAGE1_SIMULATION_SLUG, "sim_newer_run"]
+    assert 'class="sim-row-stage1" data-pinned-top="1" data-stage1-sim="1"' in sims_html
+    assert 'class="stage1-sim-badge"' in sims_html
+    assert "&#9733; STAGE 1" in sims_html
+    assert "STAGE 1 Standard" in sims_html
+    assert "Stage 2: <strong>OPEN</strong> (<code>--no-stage2</code>)" in sims_html
+
+    # STAGE1 overview, switcher, dropdown, how-to-run, and meta
+    s1_ov = (pub / STAGE1_SIMULATION_SLUG / "index.html").read_text(encoding="utf-8")
+    assert 'class="stage1-sim-badge"' in s1_ov
+    assert "stage1-sim-callout" in s1_ov
+    assert "--preset STAGE1" in s1_ov
+    assert f"&#9733; STAGE 1 &middot; {STAGE1_SIMULATION_SLUG}" in s1_ov
+    assert "Stage 2 SCExAO<br/>OPEN (--no-stage2)" in s1_ov
+
+    s1_htr = (pub / STAGE1_SIMULATION_SLUG / "how_to_run.html").read_text(encoding="utf-8")
+    assert "./scripts/run-ao3k-scexao.sh --preset STAGE1" in s1_htr
+
+    s1_meta = json.loads(
+        (pub / STAGE1_SIMULATION_SLUG / "report_meta.json").read_text(encoding="utf-8")
+    )
+    assert s1_meta.get("is_stage1") is True
+    assert s1_meta.get("parameters", {}).get("stage2") == "OPEN"
+
+    # Options Map includes SET TO STAGE 1 button, #algo-pipe-stage1 payload, and stage1-sim preset
+    algos_html = (pub / "algorithms" / "index.html").read_text(encoding="utf-8")
+    assert ">SET TO STAGE 1</button>" in algos_html
+    assert 'id="algo-pipe-load-stage1"' in algos_html
+    assert algos_html.count('id="algo-pipe-stage1"') == 1
+    assert f'href="../{STAGE1_SIMULATION_SLUG}/index.html"' in algos_html
+    s1_json_txt = algos_html.split('id="algo-pipe-stage1">', 1)[1].split("</script>", 1)[0]
+    s1_cfg = json.loads(s1_json_txt)
+    assert s1_cfg["slug"] == STAGE1_SIMULATION_SLUG
+    assert s1_cfg["stages"] == ["stg1"]
+    assert s1_cfg["codes"] == STAGE1_SIM_PIPELINE_PROFILE["codes"]
+    assert s1_cfg["is_staged"] is True
+    assert validate_pipeline_selection(s1_cfg["stages"], s1_cfg["codes"]) == []
+
+    presets_txt = algos_html.split('id="algo-pipe-presets">', 1)[1].split("</script>", 1)[0]
+    presets_cfg = json.loads(presets_txt)
+    assert "stage1-sim" in presets_cfg
+    assert presets_cfg["stage1-sim"]["stages"] == ["stg1"]
+    assert presets_cfg["stage1-sim"]["codes"] == s1_cfg["codes"]
+
+    # Search index marks STAGE1 simulation
+    sidx = (pub / "assets" / "js" / "search-index.js").read_text(encoding="utf-8")
+    assert '"kind":"STAGE 1 Simulation"' in sidx
+
+    # Verify --stage1 CLI flag works for a custom slug
+    site_dir2 = tmp_path / "web_site_custom_stage1"
+    res_c = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--report-dir",
+            str(r_s1),
+            "--site-dir",
+            str(site_dir2),
+            "--slug",
+            "sim_custom_stg1",
+            "--stage1",
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_c.returncode == 0, res_c.stderr + res_c.stdout
+    custom_meta = json.loads(
+        (site_dir2 / "public" / "sim_custom_stg1" / "report_meta.json").read_text(encoding="utf-8")
+    )
+    assert custom_meta.get("is_stage1") is True
+
+    # Verify zero broken links & zero inline <style>
+    class _LinkCheck(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.has_style = False
+            self.refs: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag == "style":
+                self.has_style = True
+            for k, v in attrs:
+                if k in ("href", "src") and v:
+                    self.refs.append(v)
+
+    for root_pub in (pub, site_dir2 / "public"):
+        for html_path in sorted(root_pub.rglob("*.html")):
+            lc = _LinkCheck()
+            lc.feed(html_path.read_text(encoding="utf-8"))
+            assert not lc.has_style, f"Inline <style> in {html_path}"
+            for ref in lc.refs:
+                if ref.startswith(("http://", "https://", "#", "data:", "javascript:", "mailto:")):
+                    continue
+                rel = ref.split("#", 1)[0].split("?", 1)[0]
+                if rel:
+                    assert (html_path.parent / rel).resolve().exists(), (
+                        f"Broken {ref!r} in {html_path}"
+                    )
+
+

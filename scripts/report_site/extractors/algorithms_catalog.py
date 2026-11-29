@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
-from ..constants import DEFAULT_SIMULATION_SLUG
+from ..constants import DEFAULT_SIMULATION_SLUG, STAGE1_SIMULATION_SLUG
 from .bench import find_bench_path, parse_bench_file
 from .common import find_metrics_path, load_json_safe
 from .options_catalog import make_cli_opt_anchor, make_fps_opt_anchor, make_runner_opt_anchor
@@ -2683,6 +2683,41 @@ DEFAULT_SIM_PIPELINE_PROFILE: dict[str, object] = {
     ),
 }
 
+STAGE1_SIM_PIPELINE_PROFILE: dict[str, object] = {
+    "slug": STAGE1_SIMULATION_SLUG,
+    "label": f"STAGE 1 Simulation ({STAGE1_SIMULATION_SLUG})",
+    "stages": ["stg1"],
+    "codes": [
+        "SIM/FUSED",
+        "SIM/PLATE",
+        "SIM/TURB",
+        "WFS/UNMOD",
+        "MLAT",
+        "SRM",
+        "RM/FAST",
+        "3DRM/MIMO",
+        "WIND",
+        "INT/MGAIN",
+        "PSOL/2TAP",
+        "EOF/BASE",
+        "EOF/ZOH",
+        "EOF/WIND",
+        "SL/GLOBAL",
+        "SL/CLUST",
+        "PRESH/4K",
+        "WHITE/RT",
+        "WHITE/OOS",
+        "TLM/SYNC",
+        "TLM/OPT",
+        "TLM/PSFR",
+    ],
+    "notes": (
+        "Stage 1 only (AO3k 1 kHz, Stage 2 SCExAO & Stage 3 LLOWFS open), "
+        "unmodulated 0 l/D PyWFS, Block-EOF(B=32, P=24) + ZOH ridge + Wind prior + "
+        "Cascaded Self-Learning + 2 kHz DM1 Pre-Shaper + Passive Petal Control + AO188 ADC."
+    ),
+}
+
 
 def _as_bool_flag(val: object, default: bool = False) -> bool:
     if val is None or val == "":
@@ -2712,16 +2747,24 @@ def extract_pipeline_selection_from_sim(
     sim_dir: Path | None,
     meta: dict[str, object] | None = None,
     pcat: dict[str, object] | None = None,
+    *,
+    role: str = "DEFAULT",
 ) -> dict[str, object]:
     """Derive exact validated Options Map (stages, codes) from a staged simulation directory."""
-    slug = str((meta or {}).get("slug") or (sim_dir.name if sim_dir else DEFAULT_SIMULATION_SLUG))
+    role_u = str(role or "DEFAULT").strip().upper()
+    fallback_prof = (
+        STAGE1_SIM_PIPELINE_PROFILE if role_u == "STAGE1" else DEFAULT_SIM_PIPELINE_PROFILE
+    )
+    fallback_slug = str(fallback_prof["slug"])
+    slug = str((meta or {}).get("slug") or (sim_dir.name if sim_dir else fallback_slug))
+    label_prefix = "STAGE 1 Simulation" if role_u == "STAGE1" else f"{role_u} Simulation"
     if sim_dir is None or not sim_dir.is_dir():
         return {
             "slug": slug,
-            "label": f"DEFAULT Simulation ({slug})",
-            "stages": list(DEFAULT_SIM_PIPELINE_PROFILE["stages"]),  # type: ignore[arg-type]
-            "codes": list(DEFAULT_SIM_PIPELINE_PROFILE["codes"]),  # type: ignore[arg-type]
-            "notes": str(DEFAULT_SIM_PIPELINE_PROFILE["notes"]),
+            "label": f"{label_prefix} ({slug})",
+            "stages": list(fallback_prof["stages"]),  # type: ignore[arg-type]
+            "codes": list(fallback_prof["codes"]),  # type: ignore[arg-type]
+            "notes": str(fallback_prof["notes"]),
         }
 
     ropts_raw = load_json_safe(sim_dir / "run_options.json")
@@ -2743,10 +2786,10 @@ def extract_pipeline_selection_from_sim(
     if not opts and not metrics:
         return {
             "slug": slug,
-            "label": f"DEFAULT Simulation ({slug})",
-            "stages": list(DEFAULT_SIM_PIPELINE_PROFILE["stages"]),  # type: ignore[arg-type]
-            "codes": list(DEFAULT_SIM_PIPELINE_PROFILE["codes"]),  # type: ignore[arg-type]
-            "notes": str(DEFAULT_SIM_PIPELINE_PROFILE["notes"]),
+            "label": f"{label_prefix} ({slug})",
+            "stages": list(fallback_prof["stages"]),  # type: ignore[arg-type]
+            "codes": list(fallback_prof["codes"]),  # type: ignore[arg-type]
+            "notes": str(fallback_prof["notes"]),
         }
 
     repro = metrics.get("reproducibility") if isinstance(metrics.get("reproducibility"), dict) else {}
@@ -2933,10 +2976,10 @@ def extract_pipeline_selection_from_sim(
     if errs:
         return {
             "slug": slug,
-            "label": f"DEFAULT Simulation ({slug})",
-            "stages": list(DEFAULT_SIM_PIPELINE_PROFILE["stages"]),  # type: ignore[arg-type]
-            "codes": list(DEFAULT_SIM_PIPELINE_PROFILE["codes"]),  # type: ignore[arg-type]
-            "notes": str(DEFAULT_SIM_PIPELINE_PROFILE["notes"]),
+            "label": f"{label_prefix} ({slug})",
+            "stages": list(fallback_prof["stages"]),  # type: ignore[arg-type]
+            "codes": list(fallback_prof["codes"]),  # type: ignore[arg-type]
+            "notes": str(fallback_prof["notes"]),
         }
 
     note_parts: list[str] = []
@@ -2945,7 +2988,7 @@ def extract_pipeline_selection_from_sim(
     elif stg2_on:
         note_parts.append("2-Stage (AO3k + SCExAO, Stage-3 LLOWFS open)")
     else:
-        note_parts.append("Stage 1 only (AO3k)")
+        note_parts.append("Stage 1 only (AO3k, Stage 2 & Stage 3 open)")
     note_parts.append("unmodulated 0 l/D PyWFS" if unmod else "modulated 3 l/D PyWFS")
     if eof_on:
         blk = int(_as_float(opts.get("pf_blocksize"), _as_float(pc.get("pf_blocksize"), 32)))
@@ -2956,14 +2999,15 @@ def extract_pipeline_selection_from_sim(
     if "PRESH/4K" in ordered_codes:
         note_parts.append("DM1 Pre-Shaper")
     if _as_bool_flag(opts.get("petal_ctrl"), default=False):
-        note_parts.append("Vernier Petal Control")
+        vern_on = stg2_on and _as_bool_flag(opts.get("petal_vernier"), default=False)
+        note_parts.append("Vernier Petal Control" if vern_on else "Passive Petal Control")
     vis_ttm = str(opts.get("vis_ttm_mode") or "").strip().lower()
-    if vis_ttm and vis_ttm != "off":
+    if stg2_on and vis_ttm and vis_ttm != "off":
         note_parts.append(f"Vis PyWFS TTM ({vis_ttm})")
 
     return {
         "slug": slug,
-        "label": f"DEFAULT Simulation ({slug})",
+        "label": f"{label_prefix} ({slug})",
         "stages": stages,
         "codes": ordered_codes,
         "notes": " · ".join(note_parts),

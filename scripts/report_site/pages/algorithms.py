@@ -13,12 +13,18 @@ from ..extractors.algorithms_catalog import (
     ALGO_ROLE_ORDER,
     ALGO_ROLES,
     DEFAULT_SIM_PIPELINE_PROFILE,
+    STAGE1_SIM_PIPELINE_PROFILE,
     STAGE_LABELS,
     make_algo_slug,
     resolve_option_anchor,
 )
 from ..markdown.sim_split import extract_toc_items
-from .fragments import kpi_card, render_default_sim_badge, safe_json_embed
+from .fragments import (
+    kpi_card,
+    render_default_sim_badge,
+    render_stage1_sim_badge,
+    safe_json_embed,
+)
 from .shell import render_page_shell
 
 _REPO_URLS: dict[str, tuple[str, str]] = {
@@ -640,6 +646,7 @@ def _render_pipeline_board(
     algo_catalog: dict[str, object],
     *,
     default_sim_profile: dict[str, object] | None = None,
+    stage1_sim_profile: dict[str, object] | None = None,
     staged_slugs: set[str] | None = None,
 ) -> str:
     pcat: dict[str, object] = algo_catalog["pipeline_choices"]  # type: ignore[assignment]
@@ -660,6 +667,22 @@ def _render_pipeline_board(
     ]
     def_notes = str(def_prof.get("notes") or DEFAULT_SIM_PIPELINE_PROFILE["notes"])
     is_def_staged = bool(staged_slugs and def_slug in staged_slugs)
+
+    s1_prof = stage1_sim_profile if isinstance(stage1_sim_profile, dict) else STAGE1_SIM_PIPELINE_PROFILE
+    s1_slug = str(s1_prof.get("slug") or STAGE1_SIM_PIPELINE_PROFILE["slug"])
+    s1_label = str(s1_prof.get("label") or f"STAGE 1 Simulation ({s1_slug})")
+    s1_stages = [
+        str(s)
+        for s in (s1_prof.get("stages") or STAGE1_SIM_PIPELINE_PROFILE["stages"])  # type: ignore[union-attr]
+        if str(s) in ("stg1", "stg2", "stg3")
+    ] or ["stg1"]
+    s1_codes = [
+        str(c)
+        for c in (s1_prof.get("codes") or STAGE1_SIM_PIPELINE_PROFILE["codes"])  # type: ignore[union-attr]
+        if str(c) in by_c
+    ]
+    s1_notes = str(s1_prof.get("notes") or STAGE1_SIM_PIPELINE_PROFILE["notes"])
+    is_s1_staged = bool(staged_slugs and s1_slug in staged_slugs)
 
     def _tog(code: str) -> str:
         return _render_toggle_card(by_c[code])
@@ -923,6 +946,7 @@ def _render_pipeline_board(
 
     preset_opts = (
         f'<option value="default-sim" selected>&#9733; {html.escape(def_label, quote=False)}</option>'
+        f'<option value="stage1-sim">&#9733; {html.escape(s1_label, quote=False)}</option>'
         + "".join(
             f'<option value="{html.escape(pid, quote=True)}">'
             f"{html.escape(plbl, quote=False)}</option>"
@@ -934,6 +958,11 @@ def _render_pipeline_board(
             "label": def_label,
             "stages": def_stages,
             "codes": def_codes,
+        },
+        "stage1-sim": {
+            "label": s1_label,
+            "stages": s1_stages,
+            "codes": s1_codes,
         },
         **{
             pid: {"label": plbl, "codes": list(pcodes)} for pid, plbl, pcodes in _PIPELINE_PRESETS
@@ -947,6 +976,14 @@ def _render_pipeline_board(
         "notes": def_notes,
         "is_staged": is_def_staged,
     }
+    stage1_payload: dict[str, object] = {
+        "slug": s1_slug,
+        "label": s1_label,
+        "stages": s1_stages,
+        "codes": s1_codes,
+        "notes": s1_notes,
+        "is_staged": is_s1_staged,
+    }
 
     def_sim_ref = (
         f'<a href="../{html.escape(def_slug, quote=True)}/index.html">'
@@ -954,11 +991,21 @@ def _render_pipeline_board(
         if is_def_staged
         else f'<strong><code>{html.escape(def_slug, quote=False)}</code></strong>'
     )
+    s1_sim_ref = (
+        f'<a href="../{html.escape(s1_slug, quote=True)}/index.html">'
+        f'<strong><code>{html.escape(s1_slug, quote=False)}</code></strong></a>'
+        if is_s1_staged
+        else f'<strong><code>{html.escape(s1_slug, quote=False)}</code></strong>'
+    )
     default_banner = (
         '<div class="algo-default-banner" id="algo-default-banner">'
         f'{render_default_sim_badge(compact=True)} '
-        f"<span><strong>Standard Reference Simulation:</strong> {def_sim_ref} "
+        f"<span><strong>Standard Reference (2-Stage):</strong> {def_sim_ref} "
         f'<span class="muted">&mdash; {html.escape(def_notes, quote=False)}</span></span>'
+        '<span class="algo-banner-sep" aria-hidden="true">|</span>'
+        f'{render_stage1_sim_badge(compact=True)} '
+        f"<span><strong>Stage 1 Only:</strong> {s1_sim_ref} "
+        f'<span class="muted">&mdash; {html.escape(s1_notes, quote=False)}</span></span>'
         "</div>\n"
     )
 
@@ -989,6 +1036,9 @@ def _render_pipeline_board(
         f'<button type="button" class="btn-sm algo-pipe-reset-default" id="algo-pipe-reset" '
         f'title="Set all algorithms to the exact configuration of the DEFAULT simulation '
         f'({html.escape(def_slug, quote=True)})">RESET TO DEFAULT</button>'
+        f'<button type="button" class="btn-sm algo-pipe-reset-stage1" id="algo-pipe-load-stage1" '
+        f'title="Set all algorithms to the exact configuration of the Stage 1 simulation '
+        f'({html.escape(s1_slug, quote=True)})">SET TO STAGE 1</button>'
         '<button type="button" class="btn-sm" id="algo-pipe-clear">Clear Choices</button>'
         "</div>"
         '<div class="toolbar-group">'
@@ -1019,7 +1069,9 @@ def _render_pipeline_board(
         f'<script type="application/json" id="algo-pipe-presets">'
         f"{safe_json_embed(preset_payload)}</script>\n"
         f'<script type="application/json" id="algo-pipe-default">'
-        f"{safe_json_embed(default_payload)}</script>"
+        f"{safe_json_embed(default_payload)}</script>\n"
+        f'<script type="application/json" id="algo-pipe-stage1">'
+        f"{safe_json_embed(stage1_payload)}</script>"
     )
 
 
@@ -1585,6 +1637,7 @@ def build_algorithms_index_html(
     options_catalog: dict[str, object] | None = None,
     *,
     default_sim_profile: dict[str, object] | None = None,
+    stage1_sim_profile: dict[str, object] | None = None,
 ) -> str:
     """Render /algorithms/index.html with clickable Catalog Table, 2D Matrix & Mermaid Graph."""
     _ = options_catalog
@@ -1712,6 +1765,7 @@ def build_algorithms_index_html(
         + _render_pipeline_board(
             algo_catalog,
             default_sim_profile=default_sim_profile,
+            stage1_sim_profile=stage1_sim_profile,
             staged_slugs=staged_slugs,
         )
         + "\n</section>"

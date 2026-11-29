@@ -290,6 +290,60 @@ blockquote.callout.default-sim-callout {
   background: var(--default-row-bg);
 }
 
+.stage1-sim-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  padding: 0.17rem 0.56rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--stage1-badge-bg);
+  color: var(--stage1-badge-text);
+  border: 1px solid var(--stage1-badge-border);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14);
+  line-height: 1.25;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.stage1-sim-badge-sm {
+  padding: 0.13rem 0.46rem;
+  font-size: 0.68rem;
+}
+
+.stage1-sim-badge-xs {
+  padding: 0.08rem 0.36rem;
+  font-size: 0.63rem;
+  letter-spacing: 0.05em;
+}
+
+.param-pill-stage1 {
+  background: var(--stage1-row-bg);
+  border: 1px solid var(--stage1-badge-border);
+  color: var(--cat-loop_operation-text);
+  font-weight: 700;
+}
+
+blockquote.callout.stage1-sim-callout {
+  border-left-color: var(--stage1-badge-bg);
+  background: var(--stage1-row-bg);
+}
+
+.btn-stage1 {
+  background: var(--stage1-badge-bg);
+  border-color: var(--stage1-badge-border);
+  color: var(--stage1-badge-text);
+}
+
+.btn-stage1:hover {
+  filter: brightness(1.08);
+  color: var(--stage1-badge-text);
+  border-color: var(--stage1-badge-border);
+}
+
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));

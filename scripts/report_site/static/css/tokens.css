@@ -20,6 +20,11 @@
   --default-badge-border: #d97706;
   --default-row-bg: #fffbeb;
   --default-row-hover: #fef3c7;
+  --stage1-badge-bg: #0369a1;
+  --stage1-badge-text: #ffffff;
+  --stage1-badge-border: #0284c7;
+  --stage1-row-bg: #f0f9ff;
+  --stage1-row-hover: #e0f2fe;
   --code-bg: #f1f5f9;
   --pre-bg: #0f172a;
   --pre-text: #e2e8f0;
@@ -96,6 +101,11 @@
     --default-badge-border: #fbbf24;
     --default-row-bg: rgba(245, 158, 11, 0.12);
     --default-row-hover: rgba(245, 158, 11, 0.19);
+    --stage1-badge-bg: #38bdf8;
+    --stage1-badge-text: #0f172a;
+    --stage1-badge-border: #7dd3fc;
+    --stage1-row-bg: rgba(56, 189, 248, 0.11);
+    --stage1-row-hover: rgba(56, 189, 248, 0.19);
     --code-bg: #1e293b;
     --pre-bg: #020617;
     --pre-text: #e2e8f0;
@@ -172,6 +182,11 @@
   --default-badge-border: #fbbf24;
   --default-row-bg: rgba(245, 158, 11, 0.12);
   --default-row-hover: rgba(245, 158, 11, 0.19);
+  --stage1-badge-bg: #38bdf8;
+  --stage1-badge-text: #0f172a;
+  --stage1-badge-border: #7dd3fc;
+  --stage1-row-bg: rgba(56, 189, 248, 0.11);
+  --stage1-row-hover: rgba(56, 189, 248, 0.19);
   --code-bg: #1e293b;
   --pre-bg: #020617;
   --pre-text: #e2e8f0;

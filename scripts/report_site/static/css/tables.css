@@ -50,6 +50,22 @@ tbody tr.sim-row-default td:first-child {
   border-left: 4px solid var(--default-badge-bg);
 }
 
+tbody tr.sim-row-stage1 {
+  background: var(--stage1-row-bg);
+}
+
+tbody tr.sim-row-stage1:hover {
+  background: var(--stage1-row-hover);
+}
+
+tbody tr.sim-row-stage1 td {
+  border-bottom: 2px solid var(--stage1-badge-border);
+}
+
+tbody tr.sim-row-stage1 td:first-child {
+  border-left: 4px solid var(--stage1-badge-bg);
+}
+
 .wrap-cell {
   white-space: normal;
   min-width: 220px;

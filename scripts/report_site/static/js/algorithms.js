@@ -303,6 +303,26 @@
           "TLM/PSFR",
         ].filter((c) => Boolean(pipeGraph[c]));
 
+  let stage1Config = null;
+  const stage1El = document.getElementById("algo-pipe-stage1");
+  if (stage1El) {
+    try {
+      stage1Config = JSON.parse(stage1El.textContent || "null");
+    } catch (_err) {
+      stage1Config = null;
+    }
+  }
+  const STAGE1_SIM_SLUG =
+    (stage1Config && stage1Config.slug) || "ao3k_stage1";
+  const STAGE1_STAGES =
+    stage1Config && Array.isArray(stage1Config.stages) && stage1Config.stages.length
+      ? stage1Config.stages.filter((s) => ALL_STAGES.indexOf(s) !== -1)
+      : ["stg1"];
+  const STAGE1_SELECTED =
+    stage1Config && Array.isArray(stage1Config.codes) && stage1Config.codes.length
+      ? stage1Config.codes.filter((c) => Boolean(pipeGraph[c]))
+      : DEFAULT_SELECTED.slice();
+
   const activeStages = new Set(DEFAULT_STAGES);
   const selectedCodes = new Set(DEFAULT_SELECTED);
   let activePreset = pipePresets["default-sim"] ? "default-sim" : null;
@@ -310,16 +330,24 @@
   let scopeDepth = "direct";
   let lastNotice = `Loaded DEFAULT simulation (${DEFAULT_SIM_SLUG}).`;
 
-  function matchesDefaultConfig() {
-    if (activeStages.size !== DEFAULT_STAGES.length) return false;
-    for (let i = 0; i < DEFAULT_STAGES.length; i += 1) {
-      if (!activeStages.has(DEFAULT_STAGES[i])) return false;
+  function matchesConfig(targetStages, targetCodes) {
+    if (activeStages.size !== targetStages.length) return false;
+    for (let i = 0; i < targetStages.length; i += 1) {
+      if (!activeStages.has(targetStages[i])) return false;
     }
-    if (selectedCodes.size !== DEFAULT_SELECTED.length) return false;
-    for (let i = 0; i < DEFAULT_SELECTED.length; i += 1) {
-      if (!selectedCodes.has(DEFAULT_SELECTED[i])) return false;
+    if (selectedCodes.size !== targetCodes.length) return false;
+    for (let i = 0; i < targetCodes.length; i += 1) {
+      if (!selectedCodes.has(targetCodes[i])) return false;
     }
     return true;
+  }
+
+  function matchesDefaultConfig() {
+    return matchesConfig(DEFAULT_STAGES, DEFAULT_SELECTED);
+  }
+
+  function matchesStage1Config() {
+    return matchesConfig(STAGE1_STAGES, STAGE1_SELECTED);
   }
 
   function flatReqs(node) {
@@ -453,12 +481,23 @@
 
     const presetSel = document.getElementById("algo-pipe-preset-select");
     const isDefMatch = matchesDefaultConfig();
+    const isS1Match = !isDefMatch && matchesStage1Config();
     if (presetSel) {
-      presetSel.value = activePreset || (isDefMatch && pipePresets["default-sim"] ? "default-sim" : "");
+      presetSel.value =
+        activePreset ||
+        (isDefMatch && pipePresets["default-sim"]
+          ? "default-sim"
+          : isS1Match && pipePresets["stage1-sim"]
+          ? "stage1-sim"
+          : "");
     }
     const resetDefBtn = document.getElementById("algo-pipe-reset");
     if (resetDefBtn) {
       resetDefBtn.classList.toggle("is-default-match", isDefMatch);
+    }
+    const resetS1Btn = document.getElementById("algo-pipe-load-stage1");
+    if (resetS1Btn) {
+      resetS1Btn.classList.toggle("is-stage1-match", isS1Match);
     }
 
     let nSel = 0;
@@ -680,6 +719,8 @@
         });
       const defTag = isDefMatch
         ? '<span class="default-sim-badge default-sim-badge-xs">DEFAULT</span>'
+        : isS1Match
+        ? '<span class="stage1-sim-badge stage1-sim-badge-xs">STAGE 1</span>'
         : "";
       pipeProfile.innerHTML =
         `<span class="algo-prof-lbl">Active Simulation Profile:</span>${defTag}` +
@@ -1070,6 +1111,22 @@
       activePreset = pipePresets["default-sim"] ? "default-sim" : null;
       hoveredCode = null;
       lastNotice = `Reset to DEFAULT simulation (${DEFAULT_SIM_SLUG}).`;
+      renderPipeline();
+    });
+  }
+
+  const pipeStage1Btn = document.getElementById("algo-pipe-load-stage1");
+  if (pipeStage1Btn) {
+    pipeStage1Btn.addEventListener("click", () => {
+      activeStages.clear();
+      STAGE1_STAGES.forEach((s) => activeStages.add(s));
+      selectedCodes.clear();
+      STAGE1_SELECTED.forEach((c) => {
+        if (pipeGraph[c]) selectedCodes.add(c);
+      });
+      activePreset = pipePresets["stage1-sim"] ? "stage1-sim" : null;
+      hoveredCode = null;
+      lastNotice = `Set all boxes to STAGE 1 simulation (${STAGE1_SIM_SLUG}).`;
       renderPipeline();
     });
   }

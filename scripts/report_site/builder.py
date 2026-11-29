@@ -11,7 +11,7 @@ from pathlib import Path
 import shutil
 
 from .assets import stage_site_assets, stage_turbulence_visuals, write_search_index_js
-from .constants import ASSET_EXTS, DEFAULT_SIMULATION_SLUG
+from .constants import ASSET_EXTS, DEFAULT_SIMULATION_SLUG, STAGE1_SIMULATION_SLUG
 from .cross_links import refresh_cross_links
 from .extractors import (
     build_algorithms_catalog,
@@ -31,6 +31,7 @@ from .extractors import (
     find_bench_path,
     find_metrics_path,
     is_default_simulation_meta,
+    is_stage1_simulation_meta,
     is_tech_report_meta,
     load_cacaosim_schema,
     load_json_safe,
@@ -119,6 +120,8 @@ def _load_staged_metas(public_dir: Path) -> list[dict[str, object]]:
                     )
                 if is_default_simulation_meta(loaded):
                     loaded["is_default"] = True
+                elif is_stage1_simulation_meta(loaded):
+                    loaded["is_stage1"] = True
                 metas.append(loaded)
         except (OSError, json.JSONDecodeError):
             continue
@@ -190,6 +193,22 @@ def write_root_indices_and_firebase(
         default_sim_dir,
         meta=default_sim_meta,
         pcat=algo_catalog.get("pipeline_choices"),  # type: ignore[arg-type]
+        role="DEFAULT",
+    )
+    stage1_sim_meta = next(
+        (m for m in (hierarchy.get("run_metas") or []) if isinstance(m, dict) and is_stage1_simulation_meta(m)),
+        None,
+    )
+    stage1_sim_dir = (
+        public_dir / str(stage1_sim_meta["slug"])
+        if isinstance(stage1_sim_meta, dict) and stage1_sim_meta.get("slug")
+        else None
+    )
+    stage1_sim_profile = extract_pipeline_selection_from_sim(
+        stage1_sim_dir,
+        meta=stage1_sim_meta,
+        pcat=algo_catalog.get("pipeline_choices"),  # type: ignore[arg-type]
+        role="STAGE1",
     )
     (algos_dir / "index.html").write_text(
         build_algorithms_index_html(
@@ -197,6 +216,7 @@ def write_root_indices_and_firebase(
             algo_catalog,
             options_catalog,
             default_sim_profile=default_sim_profile,
+            stage1_sim_profile=stage1_sim_profile,
         ),
         encoding="utf-8",
     )
@@ -274,6 +294,7 @@ def build_site(
     *,
     skip_root_refresh: bool = False,
     is_default: bool = False,
+    is_stage1: bool = False,
 ) -> dict[str, object]:
     """Stage assets and build static web pages for report_dir into site_dir."""
     report_dir = report_dir.resolve()
@@ -450,6 +471,8 @@ def build_site(
             meta["runtime_summary"] = runtime_summary
         if is_default or bool(study_meta.get("is_default")) or slug == DEFAULT_SIMULATION_SLUG:
             meta["is_default"] = True
+        elif is_stage1 or bool(study_meta.get("is_stage1")) or slug == STAGE1_SIMULATION_SLUG:
+            meta["is_stage1"] = True
         for skey in ("domain", "subtopic"):
             if study_meta.get(skey):
                 meta[skey] = str(study_meta[skey])

@@ -8,9 +8,13 @@ from __future__ import annotations
 import html
 import re
 
-from ..extractors.common import is_default_simulation_meta
+from ..extractors.common import is_default_simulation_meta, is_stage1_simulation_meta
 from ..extractors.params import TRACKED_PARAMS
-from .fragments import render_default_sim_badge, render_domain_badge
+from .fragments import (
+    render_default_sim_badge,
+    render_domain_badge,
+    render_stage1_sim_badge,
+)
 
 
 def format_param_pill(
@@ -27,6 +31,12 @@ def format_param_pill(
 
     if key == "control_law":
         v_html = f"<strong>{val_esc}</strong>" if val.startswith("PSOL ") else val_esc
+        return f'<span class="{cls}">{lbl_esc}: {v_html}</span>'
+    if key == "stage2":
+        if val == "OPEN":
+            v_html = "<strong>OPEN</strong> (<code>--no-stage2</code>)"
+        else:
+            v_html = "<strong>CLOSED</strong>" if is_diff else val_esc
         return f'<span class="{cls}">{lbl_esc}: {v_html}</span>'
     if key == "llowfs":
         if val == "CLOSED":
@@ -166,6 +176,7 @@ def _render_param_cell(
     turb_profile: object = None,
     base: str = "..",
     is_default_sim: bool = False,
+    is_stage1_sim: bool = False,
     has_default_sim: bool = False,
 ) -> str:
     """Format the Changed Parameters cell HTML for one simulation row."""
@@ -173,7 +184,13 @@ def _render_param_cell(
     if n_runs == 1:
         pills_out: list[str] = []
         if is_default_sim:
-            pills_out.append('<span class="param-pill param-pill-default">&#9733; DEFAULT Standard</span>')
+            pills_out.append(
+                '<span class="param-pill param-pill-default">&#9733; DEFAULT Standard</span>'
+            )
+        elif is_stage1_sim:
+            pills_out.append(
+                '<span class="param-pill param-pill-stage1">&#9733; STAGE 1 Standard</span>'
+            )
         pills_out.extend(
             format_param_pill(k, lbl, pd[k], False, c)
             for k, lbl in TRACKED_PARAMS[:5]
@@ -187,8 +204,13 @@ def _render_param_cell(
             else '<span class="muted">&mdash;</span>'
         )
     if not changed_specs:
-        if is_default_sim:
-            pills_eq = ['<span class="param-pill param-pill-default">&#9733; DEFAULT Standard</span>']
+        if is_default_sim or is_stage1_sim:
+            std_pill = (
+                '<span class="param-pill param-pill-default">&#9733; DEFAULT Standard</span>'
+                if is_default_sim
+                else '<span class="param-pill param-pill-stage1">&#9733; STAGE 1 Standard</span>'
+            )
+            pills_eq = [std_pill]
             if turb_pill:
                 pills_eq.append(turb_pill)
             return f'<div class="param-list">{"".join(pills_eq)}</div>'
@@ -198,7 +220,13 @@ def _render_param_cell(
 
     pills_out = []
     if is_default_sim and is_baseline:
-        pills_out.append('<span class="param-pill param-pill-default">&#9733; DEFAULT Standard</span>')
+        pills_out.append(
+            '<span class="param-pill param-pill-default">&#9733; DEFAULT Standard</span>'
+        )
+    elif is_stage1_sim:
+        pills_out.append(
+            '<span class="param-pill param-pill-stage1">&#9733; STAGE 1 Standard</span>'
+        )
     elif compact_diff_only and is_baseline:
         pills_out.append('<span class="param-pill param-pill-base">Baseline</span>')
     for pkey, plabel in changed_specs:
@@ -239,6 +267,7 @@ def build_sim_table_row(
     mslug_esc = html.escape(mslug, quote=True)
     mslug_lbl = html.escape(mslug, quote=False)
     is_def = is_default_simulation_meta(m)
+    is_s1 = is_stage1_simulation_meta(m)
     c = m.get("comparison") if isinstance(m.get("comparison"), dict) else {}
     cmp_payload: dict[str, object] = {
         k: c.get(k)
@@ -247,10 +276,16 @@ def build_sim_table_row(
     }
     if is_def:
         cmp_payload["is_default"] = True
+    elif is_s1:
+        cmp_payload["is_stage1"] = True
     has_cmp = bool(m.get("has_compute_report", False))
     badges = m.get("badges") if isinstance(m.get("badges"), list) else []
     ctrl_pills = [str(b) for b in badges if "PSOL" in str(b) or "CALIB" in str(b)]
-    badge_line = (render_default_sim_badge() + " ") if is_def else ""
+    badge_line = (
+        (render_default_sim_badge() + " ")
+        if is_def
+        else ((render_stage1_sim_badge() + " ") if is_s1 else "")
+    )
     badge_line += "".join(
         f'<span class="metric-pill metric-pill-accent">{html.escape(p)}</span> '
         for p in ctrl_pills
@@ -284,6 +319,7 @@ def build_sim_table_row(
         turb_profile=m.get("turbulence_profile"),
         base=base,
         is_default_sim=is_def,
+        is_stage1_sim=is_s1,
         has_default_sim=has_default_sim,
     )
     f_attrs = sim_filter_attrs(m, pd, rdom)
@@ -389,7 +425,15 @@ def build_sim_table_row(
         else '<span class="muted">&mdash;</span>'
     )
     row_cells.append(f'<td class="param-cell">{t_cell}</td>')
-    def_attrs = ' class="sim-row-default" data-pinned-top="1" data-default-sim="1"' if is_def else ""
+    def_attrs = (
+        ' class="sim-row-default" data-pinned-top="1" data-default-sim="1"'
+        if is_def
+        else (
+            ' class="sim-row-stage1" data-pinned-top="1" data-stage1-sim="1"'
+            if is_s1
+            else ""
+        )
+    )
     tr_html = (
         f'<tr{def_attrs} data-domain="{html.escape(rdom, quote=True)}" '
         f'data-ctrl="{f_attrs["ctrl"]}" '

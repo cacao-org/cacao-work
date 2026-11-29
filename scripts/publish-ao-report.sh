@@ -18,6 +18,8 @@ PROJECT_TARGET="${FIREBASE_PROJECT:-}"
 HOSTING_SITE_ID=""
 INCLUDE_FITS=0
 BUILD_ONLY=0
+MARK_DEFAULT=0
+MARK_STAGE1=0
 POSITIONAL=()
 
 usage() {
@@ -33,6 +35,8 @@ Options:
   --site-dir <dir>        Firebase Hosting staging root (default: _work/_web_site)
   --project <id_or_name>  Target GCP/Firebase project (or set FIREBASE_PROJECT)
   --hosting-site <id>     Explicit Firebase Hosting site ID (default: auto-detect/create)
+  --default               Mark simulation as the DEFAULT standard reference run
+  --stage1                Mark simulation as the STAGE1 standard reference run (Stage 1 only)
   --include-fits          Stage large .fits cubes in addition to plots and telemetry
   --build-only            Stage HTML & firebase.json locally without calling Firebase CLI
   -h, --help              Show this help message
@@ -60,6 +64,14 @@ while [[ $# -gt 0 ]]; do
         --hosting-site)
             HOSTING_SITE_ID="$2"
             shift 2
+            ;;
+        --default)
+            MARK_DEFAULT=1
+            shift
+            ;;
+        --stage1)
+            MARK_STAGE1=1
+            shift
             ;;
         --include-fits)
             INCLUDE_FITS=1
@@ -122,6 +134,12 @@ fi
 
 if [[ ${INCLUDE_FITS} -eq 1 ]]; then
     BUILD_ARGS+=(--include-fits)
+fi
+if [[ ${MARK_DEFAULT} -eq 1 ]]; then
+    BUILD_ARGS+=(--default)
+fi
+if [[ ${MARK_STAGE1} -eq 1 ]]; then
+    BUILD_ARGS+=(--stage1)
 fi
 
 "${PYTHON_BIN}" "${SCRIPT_DIR}/build-ao-web-report.py" "${BUILD_ARGS[@]}"

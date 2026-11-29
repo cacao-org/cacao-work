@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import shutil
 
-from .extractors.common import is_default_simulation_meta
+from .extractors.common import is_default_simulation_meta, is_stage1_simulation_meta
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -246,26 +246,38 @@ def write_search_index_js(
             continue
         slug = str(rm["slug"])
         is_def = is_default_simulation_meta(rm)
+        is_s1 = is_stage1_simulation_meta(rm)
         did = str(domain_by_slug.get(slug, ""))
         dtitle = str((domain_map.get(did) or {}).get("title") or did)
         params = rm.get("parameters") if isinstance(rm.get("parameters"), dict) else {}
         ctrl = str(params.get("control_law") or "")
         lo = str(params.get("llowfs") or "")
+        std_tag = (
+            "DEFAULT Standard Simulation"
+            if is_def
+            else ("STAGE1 Standard Simulation (Stage 1 only)" if is_s1 else "")
+        )
         sum_parts = [
             p
             for p in (
-                "DEFAULT Standard Simulation" if is_def else "",
+                std_tag,
                 ctrl,
                 f"LLOWFS {lo}" if lo else "",
             )
             if p
         ]
         summary = " | ".join(sum_parts)
+        title_s = f"{slug} (DEFAULT)" if is_def else (f"{slug} (STAGE1)" if is_s1 else slug)
+        kind_s = (
+            "DEFAULT Simulation"
+            if is_def
+            else ("STAGE 1 Simulation" if is_s1 else "Simulation")
+        )
         entries.append(
             {
-                "title": f"{slug} (DEFAULT)" if is_def else slug,
+                "title": title_s,
                 "path": f"{slug}/index.html",
-                "kind": "DEFAULT Simulation" if is_def else "Simulation",
+                "kind": kind_s,
                 "domain": dtitle,
                 "summary": summary or str(rm.get("title") or ""),
             }
