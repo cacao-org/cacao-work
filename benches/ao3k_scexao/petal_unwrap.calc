@@ -164,16 +164,26 @@ if enable != 0 {
         if trial_p < 0 {
             if eff_now >= 150 {
                 local quiet_ok = 1
-                if abs(dev_sn) > base_guard { quiet_ok = 0 }
-                if abs(dev_ew) > base_guard { quiet_ok = 0 }
+                local bg_lim = base_guard
                 if use_v2 != 0 {
-                    if v2_max > 0.25 { quiet_ok = 0 }
+                    if v2_max > 0.25 {
+                        quiet_ok = 0
+                    } elif v2_max < 0.20 {
+                        # Stage-2 Vernier independently confirms no wrap; allow wide re-centering
+                        bg_lim = 0.65
+                    }
                 }
+                if abs(dev_sn) > bg_lim { quiet_ok = 0 }
+                if abs(dev_ew) > bg_lim { quiet_ok = 0 }
                 if quiet_ok != 0 {
                     base_n = base_n + 1
+                    # Cap warmup rate to 0.005 so a single noisy frame can never slam ev_base
+                    # into +-base_max and permanently latch quiet_ok=0.
                     local ab = base_alpha
-                    if base_n * base_alpha < 1.0 {
-                        ab = 1.0 / base_n
+                    if base_n < 200 {
+                        if ab < 0.005 {
+                            ab = 0.005
+                        }
                     }
                     local om_b = 1.0 - ab
                     ev_base_sn  = om_b * ev_base_sn  + ab * aol1_petal_raw[0]
@@ -646,6 +656,25 @@ if enable != 0 {
                     } else {
                         jpet = cand_p
                         jdir = 1
+                    }
+                    if jpet >= 0 {
+                        if is_adj == 0 {
+                            # When Stage-2 Vernier is active, veto single-petal slow jumps if
+                            # Stage 2 sees unwrapped (<0.25) unless Even clearly shows +-2w (>1.80).
+                            if use_v2 != 0 {
+                                local v2_sl = 0.0
+                                if jpet == 0 { v2_sl = v2_e }
+                                elif jpet == 1 { v2_sl = v2_n }
+                                elif jpet == 2 { v2_sl = v2_w }
+                                elif jpet == 3 { v2_sl = v2_s }
+                                if jdir * v2_sl < 0.25 {
+                                    if cand_ev < 1.80 {
+                                        jpet = -1
+                                        jdir = 0
+                                    }
+                                }
+                            }
+                        }
                     }
                     if jpet >= 0 {
                         if is_adj == 0 {

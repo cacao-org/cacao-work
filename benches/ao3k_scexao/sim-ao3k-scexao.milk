@@ -3242,11 +3242,14 @@ if [[ "${SAVE_TELEMETRY}" != "none" ]]; then
         sroot="${stg_pair#*:}"
         mkdir -p "${TELEM_DIR}/calib_stg${sn}"
         for cf in CMmodesDM.fits CMmodesWFS.fits dmmask.fits wfsmask.fits wfsref.fits \
-                  mgainfact.fits rm_meta.env; do
+                  wfsdark.fits mgainfact.fits rm_meta.env; do
             if [[ -f "${sroot}/conf/${cf}" ]]; then
                 cp -fL "${sroot}/conf/${cf}" "${TELEM_DIR}/calib_stg${sn}/${cf}"
             fi
         done
+        if [[ ! -f "${TELEM_DIR}/calib_stg${sn}/wfsdark.fits" ]] && @exists "s.aol${sn}_wfsdark"; then
+            fpspipe.savefits "aol${sn}_wfsdark" "${TELEM_DIR}/calib_stg${sn}/wfsdark.fits"
+        fi
     done
     lat1_val="2.5" lat2_val="2.0" lat3_val="2.0"
     if [[ -f "${STG1_ROOT}/conf/rm_meta.env" ]]; then
@@ -3306,6 +3309,7 @@ EOF
   "fs_stg1_hz": ${WFS1_RATE}.0,
   "fs_stg2_hz": 2000.0,
   "fs_stg3_hz": 500.0,
+  "wfs_dark_adu": ${WFS_DARK_ADU},
   "latency_tot_stg1_fr": ${lat1_tot},
   "latency_tot_stg2_fr": ${lat2_tot},
   "latency_tot_stg3_fr": ${lat3_tot},
