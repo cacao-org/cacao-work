@@ -825,10 +825,13 @@ def build_turbulence_model_html(
         "<code>lowfreq = 1</code> sub-harmonics), sampled onto the <code>256x256</code> pupil "
         "(<code>0.0331 m/px</code>) using Keys bicubic interpolation (<code>interp = 1</code>) and "
         "variance-preserving quadrature rolling cross-fade (<code>rolling = 1</code>, "
-        "<code>boil_mode = 0</code>, <code>fresnel = 0</code>). Outer turbulence ticks advance at "
-        "<code>2.0 kHz</code> (<code>dt = 500 us</code>) and are linearly interpolated on GPU "
-        "across <code>4x</code> sub-steps to the <code>8.0 kHz</code> (<code>125 us</code>) "
-        "polychromatic optical bench clock.</p>\n"
+        "<code>boil_mode = 0</code>) with multi-wavelength Fourier Rytov diffractive propagation "
+        "(<code>fresnel = 2</code>, <code>chrom_turb = 1</code> across 5 anchor wavelengths "
+        "<code>0.65, 0.75, 1.22, 1.65, 1.85 um</code> producing coupled 3D OPD and scintillation "
+        "amplitude cubes interpolated between bracketing anchors in every broadband sensor). Outer "
+        "turbulence ticks advance at <code>2.0 kHz</code> (<code>dt = 500 us</code>) and both phase "
+        "and amplitude are linearly interpolated on GPU across <code>4x</code> sub-steps to the "
+        "<code>8.0 kHz</code> (<code>125 us</code>) polychromatic optical bench clock.</p>\n"
         + _render_figure_block(
             TURBULENCE_VISUAL_FILES[0][0],
             TURBULENCE_VISUAL_FILES[0][1],

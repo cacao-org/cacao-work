@@ -1731,8 +1731,22 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "default": "1",
         "group": "Atmosphere & Timing",
         "tier": "advanced",
-        "label": "Chromatic Turbulence Shear",
-        "description": "Enable 3-wavelength chromatic atmospheric turbulence shear (default: 1)",
+        "label": "Chromatic Turbulence Shear & Amp",
+        "description": "Enable multi-wavelength chromatic atmospheric turbulence shear & Rytov amplitude (default: 1)",
+    },
+    {
+        "flag": "--chrom-lambdas",
+        "key": "chrom_lambdas",
+        "arg": "<csv>",
+        "type": "str",
+        "default": "0.65,0.75,1.22,1.65,1.85",
+        "group": "Atmosphere & Timing",
+        "tier": "advanced",
+        "label": "Chromatic Anchor Wavelengths",
+        "description": (
+            "Comma-separated anchor wavelengths [um] for multi-wavelength phase + scintillation "
+            "cube interpolated across all broadband sensors (default: 0.65,0.75,1.22,1.65,1.85)"
+        ),
     },
     {
         "flag": "--no-chrom-turb",
@@ -1750,13 +1764,14 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "key": "atmturb_fresnel",
         "arg": "<0|1|2>",
         "type": "int",
-        "default": "0",
+        "default": "2",
         "group": "Atmosphere & Timing",
         "tier": "advanced",
         "label": "Fresnel Scintillation Mode",
         "description": (
             "Diffractive Fresnel propagation in milkatmturb: 0=geometric (no scintillation), "
-            "1=split-step Fresnel, 2=Fourier Rytov (enables outarrayamp scintillation for windlayers)"
+            "1=split-step Fresnel, 2=Fourier Rytov (default; generates multi-wavelength "
+            "outarrayamp scintillation cube for all WFS/science arms and windlayers)"
         ),
     },
     {

@@ -6,7 +6,8 @@
 # Entrance Pupil  : Subaru Nasmyth-IR (D=7.95 m, cobs=0.307, 4 offset-V spiders @ +/-51.75 deg,
 #                   offset=0.08289 D, width=0.02314 D), end-to-end telescope throughput = 20%
 # Atmosphere      : Maunakea (4205 m, 615 hPa, 2 C, 20% RH) at default zenith_deg = 30.0 deg,
-#                   refractive dispersion + 3-wl [0.75, 1.22, 1.65] um chromatic turbulence shear
+#                   refractive dispersion + 5-wl [0.65, 0.75, 1.22, 1.65, 1.85] um chromatic
+#                   Fourier Rytov (fresnel=2) phase + scintillation amplitude cube
 # Fore-Optics     : AO188 HWP (option, OUT by default; 1.653mm Quartz + 1.291mm MgF2 @ f/13.6) ->
 #                   AO188 ADC (Egner 2009 Table 11 default; also supports ao188_zemax S-LAH60/S-BAH27)
 # Stage 1 (AO3k)  : 64x64 DM (D=60 act, dm01disp) -> AO188 BS1 SCExAO (3mm SiO2 @ 45deg f/13.92;
@@ -37,6 +38,7 @@ tput_tel             = 0.20
 master_hz            = 2000.0
 oversample           = 4
 in_wf                = "outarraypha"
+in_amp               = "outarrayamp"
 in_pup               = "csim_pup"
 out_beam             = "b_pup"
 wf_unit              = 1
@@ -53,7 +55,8 @@ atm_temp_c           = 2.0
 atm_rh_pct           = 20.0
 atm_disp_ref_um      = 1.65
 chrom_turb           = 1
-chrom_lambdas        = "0.75,1.22,1.65"
+chrom_lambdas        = "0.65,0.75,1.22,1.65,1.85"
+atmturb_fresnel      = 2
 
 # --- Stage 0: Uncorrected Pre-ADC Entrance Pupil PSFs (Visible & Near-IR) ---
 [fpcam.vis_raw]

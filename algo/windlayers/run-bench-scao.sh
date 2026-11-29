@@ -84,12 +84,14 @@ cleanup_run() {
 trap cleanup_run EXIT
 cd "${SANDBOX_WORK_DIR}"
 
-echo "[windlayers-bench] 1/6 Deploying scao_pyr with a scintillation input (${RATE} Hz)..."
-sed '/^in_pup/a in_amp     = "outarrayamp"' \
-    "${CACAO_WORK_ROOT}/benches/scao_pyr/scao_pyr.bench" > "${BENCH}"
+echo "[windlayers-bench] 1/6 Deploying scao_pyr with multi-lambda Rytov scintillation (${RATE} Hz)..."
+cp "${CACAO_WORK_ROOT}/benches/scao_pyr/scao_pyr.bench" "${BENCH}"
+if ! grep -q '^in_amp[[:space:]]*=' "${BENCH}"; then
+    sed -i '/^in_pup/a in_amp          = "outarrayamp"' "${BENCH}"
+fi
 cacaosim-bench deploy --workdir "${CACAOSIM_WORKDIR}" --config "${BENCH}" --mode fused \
     --rate "${RATE}" --atmturb --seeing "${SEEING}" --no-view >/dev/null
-milk-stream-wait -q -t 20 outarraypha csim_wfs
+milk-stream-wait -q -t 20 outarrayamp outarraypha csim_wfs
 
 echo "[windlayers-bench] 2/6 Calibrating the AO loop without turbulence..."
 csim_set_turb_gain 0.0
@@ -97,12 +99,7 @@ shm_wait_frames "csim_wfs" 20 15
 "${LOOP_CTRL}" deploy >/dev/null 2>&1
 "${LOOP_CTRL}" calibrate --nframes 60 --nbloop 2 --svdlim 0.05 >/dev/null 2>&1
 
-echo "[windlayers-bench] 3/6 Turbulence with Fresnel propagation (Rytov), ${SLOW}x slower..."
-milk-fps-runstop -q csim_atmturb
-milk-fps-wait -q -t 10 csim_atmturb >/dev/null 2>&1 || true
-milk-fps-set -q "csim_atmturb.amplitude=1" "csim_atmturb.fresnel=2"
-milk-fps-runstart -q csim_atmturb
-milk-stream-wait -q -t 20 outarrayamp outarraypha
+echo "[windlayers-bench] 3/6 Pacing multi-lambda Rytov turbulence ${SLOW}x slower..."
 # physics unchanged, wall clock slower: both clocks by the same factor
 milk-script -q -e <<EOF
 @get fr=f.csim_htsim.frame_rate

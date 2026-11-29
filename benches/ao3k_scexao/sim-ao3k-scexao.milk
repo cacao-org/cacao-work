@@ -165,8 +165,8 @@ ADC_ANGLES=""
 ADC_LUT_ERR=""
 ADC_MECH="ideal"
 CHROM_TURB="1"
-CHROM_LAMBDAS="0.75,1.22,1.65"
-ATMTURB_FRESNEL="0"
+CHROM_LAMBDAS="0.65,0.75,1.22,1.65,1.85"
+ATMTURB_FRESNEL="2"
 NIR_TTM_MODE="align"
 VIS_TTM_MODE="closed"
 VIS_TTM_GAIN=""
@@ -349,7 +349,8 @@ Options:
   --nirwfs-pickoff <m> NIRWFS v2 pickoff wheel: vis_hk (default), yjh50, yjh90, k_band, open
   --no-scexao-dm-win  Bypass SCExAO 2kDM 12mm double-pass SiO2 protective window (default: IN)
   --optic-static-wfe  Include static (ref-lambda) + chromatic WFE on transmissive optics (subtract_ref=0)
-  --chrom-turb        Enable 3-wl chromatic atmospheric turbulence shear (default: ON)
+  --chrom-turb <0|1>  Enable multi-wl chromatic turbulence shear & amplitude (default: ${CHROM_TURB})
+  --chrom-lambdas <c> CSV anchor wavelengths [um] for multi-wl phase+amp cube (def: ${CHROM_LAMBDAS})
   --no-chrom-turb     Disable chromatic atmospheric turbulence shear (achromatic screen)
   --nir-ttm-mode <m>  AO3k NIR PyWFS steering mirror mode: align (default), feedforward, off
   --no-nir-ttm        Disable AO3k NIR PyWFS steering mirror (same as --nir-ttm-mode off)
@@ -527,6 +528,7 @@ while (( $# > 0 )); do
         --adc-lut-err)        ADC_LUT_ERR="$2"; shift 2 ;;
         --adc-mech)           ADC_MECH="$2"; shift 2 ;;
         --chrom-turb)         CHROM_TURB="$2"; shift 2 ;;
+        --chrom-lambdas)      CHROM_LAMBDAS="$2"; shift 2 ;;
         --no-chrom-turb)      CHROM_TURB="0"; shift ;;
         --atmturb-fresnel)    ATMTURB_FRESNEL="$2"; shift 2 ;;
         --nir-ttm-mode)       NIR_TTM_MODE="$2"; shift 2 ;;
@@ -692,11 +694,6 @@ if [[ "${ATMTURB_FRESNEL}" != "0" && "${ATMTURB_FRESNEL}" != "1" && "${ATMTURB_F
     echo "[ao3k-scexao] Invalid --atmturb-fresnel '${ATMTURB_FRESNEL}' (expected 0, 1, or 2)" >&2
     exit 2
 fi
-if (( ATMTURB_FRESNEL > 0 )); then
-    # Multi-wavelength chrom_lambdas forces geometric extrusion in milkatmturb;
-    # disable chrom_turb so CUDA/CPU Fresnel/Rytov generates physical outarrayamp scintillation.
-    CHROM_TURB="0"
-fi
 BS1_PRESET="ao188_bs_scexao"
 BS1_ENABLED="1"
 case "${AO188_BS1}" in
@@ -731,8 +728,12 @@ awk -v nv="${EFF_PSF_NAVG}" -v skew="${CLOCK_SKEW_US}" \
     -v ltao_en="${LTAO_PICKOFF}" -v nirwfs_pk="${NIRWFS_PICKOFF}" \
     -v dmwin_en="${SCEXAO_DM_WIN}" -v opt_subref="${OPTIC_SUBREF}" '
     /^\[/ { sec = $0 }
-    sec == "[bench]" && afres + 0 > 0 && /^in_wf[ \t]*=/ {
-        print; print "in_amp               = \"outarrayamp\""; next
+    sec == "[bench]" && /^in_amp[ \t]*=/ {
+        if (afres + 0 > 0) print;
+        next
+    }
+    sec == "[bench]" && /^in_wf[ \t]*=/ {
+        print; next
     }
     sec == "[bench]" && smag != "" && /^star_mag[ \t]*=/ {
         printf "star_mag             = %s\n", smag; next
@@ -754,6 +755,9 @@ awk -v nv="${EFF_PSF_NAVG}" -v skew="${CLOCK_SKEW_US}" \
     }
     sec == "[bench]" && /^chrom_lambdas[ \t]*=/ {
         printf "chrom_lambdas        = \"%s\"\n", clams; next
+    }
+    sec == "[bench]" && /^atmturb_fresnel[ \t]*=/ {
+        printf "atmturb_fresnel      = %s\n", afres; next
     }
     sec == "[optic.ao188_hwp]" && /^enabled[ \t]*=/ {
         printf "enabled       = %s\n", hwp_en
@@ -1152,7 +1156,7 @@ echo "   Perturb.    : wind_var=${WIND_VAR}(x${WIND_VAR_SCALE}) |" \
      "vib=${VIB_ENABLE}(${VIB_RMS_NM}nm) |" \
      "petal=${PETAL_ENABLE}(${PETAL_RMS_NM}nm,tau=${PETAL_TAU_S}s)"
 echo "   Atm & ADC   : zenith=${ZENITH_DEG} deg, PA=${DISP_PA_DEG} deg (IMR=${IMR_MODE})," \
-     "chrom_turb=${CHROM_TURB} | AO188 ADC=${ADC_PRESET}/${ADC_MODE}(band=${ADC_OPT_BAND}," \
+     "chrom_turb=${CHROM_TURB}(${CHROM_LAMBDAS} um), fresnel=${ATMTURB_FRESNEL} | AO188 ADC=${ADC_PRESET}/${ADC_MODE}(band=${ADC_OPT_BAND}," \
      "mech=${ADC_MECH}${ADC_LUT_ERR:+, lut_err=${ADC_LUT_ERR}}) | NIR-TTM=${NIR_TTM_MODE} | Vis-TTM=${VIS_TTM_MODE}/${VIS_TTM_SOURCE}(g=${VIS_TTM_GAIN_EFF}, dt=${VIS_TTM_PERIOD}s)"
 if (( PETAL_CTRL )); then
     echo "   Petal Ctrl  : Stage-1 passive JIT (petal-1 -> dm01disp06, sign=${PETAL_USE_SIGN}," \
@@ -1971,7 +1975,8 @@ ATMTURB_AMP_ARG="0"
 if (( ATMTURB_FRESNEL > 0 )); then
     ATMTURB_AMP_ARG="1"
     milk-stream-rm -q --ignore-missing outarrayamp >/dev/null 2>&1 || true
-elif (( CHROM_TURB )); then
+fi
+if (( CHROM_TURB )); then
     CHROM_LAM_SET_ARGS=("csim_atmturb.chrom_lambdas=${CHROM_LAMBDAS}")
     CHROM_OPD_ARG="1"
 fi
@@ -2013,6 +2018,9 @@ milk-fps-set -q \
 milk-fps-runstart -q "${MASTER_UNIT}"
 milk-fps-runstart -q csim_atmturb
 milk-stream-wait -q -t 30 "outarraypha+5" "csim_wfs_vis+20"
+if (( ATMTURB_FRESNEL > 0 )); then
+    milk-stream-wait -q -t 30 "outarrayamp+1"
+fi
 
 echo "[ao3k-scexao] Step 6/7: Closing Stg1 (1kHz) -> Stg2 (2kHz) -> Stg3 LLOWFS (${PHYS_TIME} s)..."
 CACAO_LOOPROOTDIR="${STG1_ROOT}" "${LOOP_CTRL}" --stage 1 close "${GAIN1}"
@@ -2339,8 +2347,8 @@ if (( WINDLAYERS1 )); then
     fi
     WL1_BG_ARG="${WFS_DARK_ADU:-100.0}"
     WL1_LAM="1.22"
-    if (( ATMTURB_FRESNEL > 0 )); then
-        # milkatmturb Rytov/Fresnel propagates outarrayamp at ref_lambda = 0.50 um
+    if (( ATMTURB_FRESNEL > 0 && ! CHROM_TURB )); then
+        # Single-wavelength milkatmturb Rytov/Fresnel propagates outarrayamp at ref_lambda = 0.50 um
         WL1_LAM="0.50"
     fi
     # Extract Stage-1 force-driven plate DM stiffness (k2, k4) from active bench [dm.ao3k]

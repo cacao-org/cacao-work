@@ -23,12 +23,16 @@ star_teff  = 5778.0
 tput_tel   = 0.75
 master_hz  = 1000.0
 oversample = 4
-in_wf      = "outarraypha"
-in_pup     = "csim_pup"
-out_beam   = "b_tel"
-wf_unit    = 1
-ref_lambda = 0.50
-turb_gain  = 1.0
+in_wf           = "outarraypha"
+in_amp          = "outarrayamp"
+in_pup          = "csim_pup"
+out_beam        = "b_tel"
+wf_unit         = 1
+ref_lambda      = 0.50
+turb_gain       = 1.0
+chrom_turb      = 1
+chrom_lambdas   = "0.65,0.75,1.22,1.65,1.85"
+atmturb_fresnel = 2
 
 [dm.dm0]
 in           = "b_tel"
