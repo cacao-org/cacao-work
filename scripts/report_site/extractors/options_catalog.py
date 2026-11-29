@@ -100,6 +100,20 @@ def make_runner_opt_anchor(flag: str) -> str:
 
 RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
     {
+        "flag": "--preset",
+        "key": "preset",
+        "arg": "<DEFAULT|STAGE1>",
+        "type": "str",
+        "default": "",
+        "group": "Atmosphere & Timing",
+        "tier": "advanced",
+        "label": "Standard Simulation Preset",
+        "description": (
+            "Apply maintained standard simulation preset before explicit CLI flags: "
+            "DEFAULT (2-stage AO3k+SCExAO) or STAGE1 (Stage 1 AO3k only)"
+        ),
+    },
+    {
         "flag": "--seeing",
         "key": "seeing",
         "arg": "<arcsec>",
@@ -1042,6 +1056,17 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "tier": "advanced",
         "label": "Stg1 Active DM Mask Rmax",
         "description": "Optional Stage-1 active DM mask outer radius [act] for outer-rim slaving",
+    },
+    {
+        "flag": "--dmmask-rmax2",
+        "key": "dmmask_rmax2",
+        "arg": "<float>",
+        "type": "float",
+        "default": "",
+        "group": "Calibration",
+        "tier": "advanced",
+        "label": "Stg2 Active DM Mask Rmax",
+        "description": "Optional Stage-2 active DM mask outer radius [act] for outer-rim slaving",
     },
     {
         "flag": "--dmmask-rmin",

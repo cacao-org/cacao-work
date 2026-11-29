@@ -10,6 +10,7 @@
 
 set -euo pipefail
 
+SIM_PRESET=""
 SEEING="0.8"
 STAR_MAG=""
 PHYS_TIME="10.0"
@@ -40,6 +41,7 @@ MULT_TT=""
 MMULT_FLOOR=""
 MMULT_ALPHA="1.0"
 DMMASK_RMAX=""
+DMMASK_RMAX2=""
 DMMASK_RMIN=""
 DMMASK_COBS_SLAVE="1"
 WFSMASK_DILATE="2"
@@ -183,6 +185,8 @@ usage() {
 Usage: $(basename "$0") [options]
 
 Options:
+  --preset <name>     Apply maintained standard simulation preset before flags:
+                      DEFAULT (2-stage AO3k+SCExAO) or STAGE1 (Stage 1 AO3k only)
   --seeing <arcsec>   Seeing FWHM at 0.50 um (default: ${SEEING})
   --star-mag <mag>    Override guide/science star Vega mag mV=mH (default: bench = 6.0)
   --phys-time <sec>   Physical closed-loop integration time [s] (default: ${PHYS_TIME})
@@ -270,6 +274,7 @@ Options:
   --mmult-floor <f>   Stage-1 highest-mode leak multiplier floor (unset = flat --mult1)
   --mmult-alpha <f>   Stage-1 per-mode leak rolloff exponent (def: ${MMULT_ALPHA})
   --dmmask-rmax <f>   Stage-1 active DM mask outer radius [act] for rim slaving (unset = auto)
+  --dmmask-rmax2 <f>  Stage-2 active DM mask outer radius [act] for rim slaving (unset = auto)
   --dmmask-rmin <f>   Stage-1 active DM mask inner CO radius [act] for CO rim slaving (unset = auto)
   --no-dmmask-cobs-slave Disable harmonic central-obstruction & rim DM actuator slaving (default: ON)
   --wfsmask-dilate <r> Stage-1 PyWFS mask dilation radius [pix] (default: ${WFSMASK_DILATE}, 0 = off)
@@ -362,8 +367,135 @@ Options:
 EOF
 }
 
+apply_sim_preset() {
+    local pname_upper
+    pname_upper="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
+    case "${pname_upper}" in
+        DEFAULT|STAGE1)
+            SIM_PRESET="${pname_upper}"
+            SEEING="0.8"
+            PHYS_TIME="10.0"
+            BENCH_MODE="fused"
+            OVERSAMPLE="4"
+            WFS1_MOD_RAD="0"
+            WFS2_MOD_RAD="0"
+            WFS1_RATE="1000"
+            WFS_DARK_ADU="100.0"
+            local _def_presh="${CACAO_WORK_ROOT:-.}/_work/ao3k_phases1to5_calib/dm01_preshaper_m32.fits"
+            [[ -f "${_def_presh}" ]] && DM1_PRESHAPER="${_def_presh}"
+            GAIN1="0.45"
+            GAIN2="0.20"
+            MULT1="0.99"
+            MULT2="0.985"
+            MULT_TT="0.999"
+            MMULT_FLOOR="0.96"
+            MMULT_ALPHA="0.35"
+            DMMASK_RMAX="29.0"
+            DMMASK_RMAX2="21.8"
+            DMMASK_COBS_SLAVE="1"
+            WFSMASK_DILATE="2"
+            WFSMASK_DILATE2="2"
+            MGAIN_ALPHA="0.60"
+            MGAIN_FLOOR="0.22"
+            MGAIN_TT="1.05"
+            SVDLIM1="0.0001"
+            SVDLIM2="0.015"
+            ENABLE_LOWFS="0"
+            PSOL_OG1="0.70"
+            ZPO_OG="0.75"
+            PREDICTIVE="1"
+            PF_MODE="eof"
+            PF_BLOCKSIZE="32"
+            PF_MIX="0.75"
+            PF_MIX2="0.35"
+            PF_MIX_TT="0.90"
+            PF_LO_NMODE="2"
+            PF_ORDER="24"
+            PF_REG="0.04"
+            PF_REG2="0.12"
+            PF_MAXNORM2="1.5"
+            PF_DIFF_NMODE="16"
+            PF_DIFF_ORDER="48"
+            PF_DIFF_REG="0.08"
+            PF_DIFF_MAXNORM2="4.0"
+            PF_DIFF_MAXDCGAIN="0.9995"
+            PF_NBTRAIN1="12000"
+            PF_NBTRAIN2="24000"
+            PF_MINSAMPLES1="5000"
+            PF_MINSAMPLES2="10000"
+            PF_WARMUP_SEC="10.0"
+            PF_MGAIN_EXP="2.5"
+            PF_MGAIN_EXP2="3.0"
+            RUN_SELFRM="1"
+            SELFRM_MODES="128"
+            SELFLEARN="1"
+            SELFLEARN_MODES="128"
+            SELFLEARN_KMAX="16"
+            WINDLAYERS1="1"
+            RUN_MODALWHITE="1"
+            PYRWFS_TLM="1"
+            PETAL_CTRL="1"
+            PETAL_USE_SIGN="1"
+            PETAL_ALPHA="0.0018"
+            PETAL_WARMUP="900"
+            PETAL_TH_EVEN="0.62"
+            PETAL_TH_SIGN="0.65"
+            PETAL_BASE_ALPHA="0.0008"
+            PETAL_V2_TH="0.50"
+            PETAL_V2_EV_TH="0.30"
+            PETAL_V2_DWELL="20"
+            PETAL_LWE_OFFLOAD="1"
+            PETAL_OFF_GAIN="0.0025"
+            PETAL_ENABLE_AT="warmup"
+            PETAL_TEST_INJECT="3:1@3.0"
+            NIR_TTM_MODE="align"
+            SAVE_TELEMETRY="standard"
+            SKIP_MICROBENCH="1"
+            if [[ "${pname_upper}" == "DEFAULT" ]]; then
+                ENABLE_STAGE2="1"
+                PETAL_VERNIER="1"
+                VIS_TTM_MODE="stage2"
+                VIS_TTM_GAIN="0.06"
+                VIS_TTM_PERIOD="1.0"
+                OUT_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_scexao_2stage_opt_ttm1hz"
+                SAVE_RM_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_scexao_rm"
+            else
+                ENABLE_STAGE2="0"
+                PETAL_VERNIER="0"
+                PETAL_WARMUP="1500"
+                PETAL_TH_EVEN="0.33"
+                PETAL_TH_SIGN="1.30"
+                PETAL_BASE_ALPHA="0.0005"
+                VIS_TTM_MODE="off"
+                VIS_TTM_GAIN=""
+                OUT_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_stage1"
+                SAVE_RM_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_stage1_rm"
+            fi
+            ;;
+        *)
+            echo "[ao3k-scexao] Unknown --preset '${1}' (expected DEFAULT or STAGE1)" >&2
+            exit 2
+            ;;
+    esac
+}
+
+# Pre-scan for --preset so explicit CLI flags always override preset defaults in any order
+_scan_args=("$@")
+for (( _i = 0; _i < ${#_scan_args[@]}; _i++ )); do
+    if [[ "${_scan_args[_i]}" == "--preset" ]]; then
+        if (( _i + 1 >= ${#_scan_args[@]} )); then
+            echo "[ao3k-scexao] --preset requires a value (DEFAULT or STAGE1)" >&2
+            exit 2
+        fi
+        apply_sim_preset "${_scan_args[_i+1]}"
+        (( _i += 1 ))
+    fi
+done
+unset _scan_args _i
+
 while (( $# > 0 )); do
     case "$1" in
+        --preset)          shift 2 ;;
         --seeing)          SEEING="$2"; shift 2 ;;
         --star-mag)        STAR_MAG="$2"; shift 2 ;;
         --phys-time)       PHYS_TIME="$2"; shift 2 ;;
@@ -455,6 +587,7 @@ while (( $# > 0 )); do
         --mmult-floor)        MMULT_FLOOR="$2"; shift 2 ;;
         --mmult-alpha)        MMULT_ALPHA="$2"; shift 2 ;;
         --dmmask-rmax)        DMMASK_RMAX="$2"; shift 2 ;;
+        --dmmask-rmax2)       DMMASK_RMAX2="$2"; shift 2 ;;
         --dmmask-rmin)        DMMASK_RMIN="$2"; shift 2 ;;
         --no-dmmask-cobs-slave) DMMASK_COBS_SLAVE="0"; shift ;;
         --wfsmask-dilate)     WFSMASK_DILATE="$2"; shift 2 ;;
@@ -1080,6 +1213,7 @@ cleanup_sim() {
 
 echo "================================================================================"
 echo " Subaru 7.95m AO3k + SCExAO + Lyot Coronagraph + LLOWFS Simulation (milk-script)"
+[[ -n "${SIM_PRESET}" ]] && echo "   Preset      : ${SIM_PRESET}"
 echo "   Sandbox SHM : ${MILK_SHM_DIR:-/milk/shm}"
 echo "   Bench Mode  : ${BENCH_MODE} (${MASTER_UNIT}) | Pupil: Subaru Nasmyth-IR | Tput: 20%"
 STAR_MAG_EFF="${STAR_MAG:-6.0}"
@@ -1337,6 +1471,12 @@ CACAO_LOOPROOTDIR="${STG2_ROOT}" \
 CACAO_WFSFRATE="${CAL_RATE}" \
 CACAO_LOOPGAIN="${GAIN2}" \
 CACAO_LOOPMULT="${MULT2}" \
+CACAO_LOOPMULT_TT="${MULT_TT}" \
+CACAO_MMULT_FLOOR="${MMULT_FLOOR}" \
+CACAO_MMULT_ALPHA="${MMULT_ALPHA}" \
+CACAO_DMMASK_RMAX="${DMMASK_RMAX2}" \
+CACAO_DMMASK_COBS_SLAVE="${DMMASK_COBS_SLAVE}" \
+CACAO_WFSMASK_DILATE="${WFSMASK_DILATE2}" \
 CACAO_PF_MODE="${PF_MODE}" \
 CACAO_PF_BLOCKSIZE="${PF_BLOCKSIZE}" \
 CACAO_PF_ORDER="${PF_ORDER}" \
@@ -1493,6 +1633,11 @@ echo "[ao3k-scexao]   -> Stage 2 (SCExAO, 50x50 DM D=46, 120x120 Vis PyWFS + ZPO
 CACAO_LOOPROOTDIR="${STG2_ROOT}" \
 CACAO_WFSFRATE="${CAL_RATE}" \
 CACAO_FAST_CALIB="${USE_FAST_CALIB}" \
+CACAO_LOOPMULT="${MULT2}" \
+CACAO_LOOPMULT_TT="${MULT_TT}" \
+CACAO_MMULT_FLOOR="${MMULT_FLOOR}" \
+CACAO_MMULT_ALPHA="${MMULT_ALPHA}" \
+CACAO_DMMASK_RMAX="${DMMASK_RMAX2}" \
 CACAO_DMMASK_COBS_SLAVE="${DMMASK_COBS_SLAVE}" \
 CACAO_WFSMASK_DILATE="${WFSMASK_DILATE2}" \
 CACAO_MGAIN_ALPHA="${MGAIN_ALPHA}" \
@@ -3937,6 +4082,7 @@ fi
 sysmon.mark "ao_report" "Compile AO optical report & figures (cacaosim-ao-report)"
 cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
 "${PYTHON_BIN:-python3}" - "${OUT_DIR}/run_options.json" \
+    "preset=${SIM_PRESET}" \
     "seeing=${SEEING}" \
     "star_mag=${STAR_MAG}" \
     "phys_time=${PHYS_TIME}" \
@@ -3967,6 +4113,7 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "mmult_floor=${MMULT_FLOOR}" \
     "mmult_alpha=${MMULT_ALPHA}" \
     "dmmask_rmax=${DMMASK_RMAX}" \
+    "dmmask_rmax2=${DMMASK_RMAX2}" \
     "dmmask_rmin=${DMMASK_RMIN}" \
     "dmmask_cobs_slave=${DMMASK_COBS_SLAVE}" \
     "wfsmask_dilate=${WFSMASK_DILATE}" \
@@ -3979,6 +4126,7 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "svdlim3=${SVDLIM3}" \
     "enable_lowfs=${ENABLE_LOWFS}" \
     "psol_og1=${PSOL_OG1}" \
+    "zpo_og=${ZPO_OG}" \
     "predictive=${PREDICTIVE}" \
     "pf_mode=${PF_MODE}" \
     "pf_blocksize=${PF_BLOCKSIZE}" \

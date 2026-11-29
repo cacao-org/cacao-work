@@ -291,6 +291,7 @@ ncam          = 120
 lambda_um     = 0.75
 bw_frac       = 0.20
 nlambda       = 5
+align_center_lam = 1
 qe            = 0.85
 use_beam_flux = 1
 rate_hz       = 2000.0
