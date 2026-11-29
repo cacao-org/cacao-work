@@ -325,13 +325,16 @@ class PolyPyWFSModel:
         self.norm0 = float(np.sum(raw0))
         self.ref_unit = raw0 / max(self.norm0, 1e-30)
 
-    def _propagate_unnorm(self, opd_um: np.ndarray) -> np.ndarray:
+    def _propagate_unnorm(
+        self, opd_um: np.ndarray, pup_amp: np.ndarray | None = None
+    ) -> np.ndarray:
         nlam = len(self.lams)
         pad, nwf = self.pad, self.nwf
         buf = np.zeros((nlam, self.nfft, self.nfft), dtype=np.complex128)
+        amp = self.pup_amp if pup_amp is None else pup_amp
         opd_3d = opd_um[None, :, :] if opd_um.ndim == 2 else opd_um
         phi = (2.0 * math.pi / self.lams_3d) * opd_3d
-        buf[:, pad : pad + nwf, pad : pad + nwf] = self.pup_amp[None, :, :] * np.exp(1j * phi)
+        buf[:, pad : pad + nwf, pad : pad + nwf] = amp[None, :, :] * np.exp(1j * phi)
         foc = spfft.fft2(buf, axes=(-2, -1), workers=-1)  # (nlam, nfft, nfft)
         if self.npts == 1:
             det_f = spfft.ifft2(foc * self.masks[:, 0], axes=(-2, -1), workers=-1) * float(self.nfft * self.nfft)
@@ -345,9 +348,11 @@ class PolyPyWFSModel:
                 det += float(self.weights[ci]) * np.sum(det_c.real * det_c.real + det_c.imag * det_c.imag, axis=0)
         return self.bin_m @ det @ self.bin_m.T
 
-    def forward_unit(self, opd_um: np.ndarray) -> np.ndarray:
+    def forward_unit(
+        self, opd_um: np.ndarray, pup_amp: np.ndarray | None = None
+    ) -> np.ndarray:
         """Noise-free WFS image normalized to flat-WF unit total flux."""
-        return self._propagate_unnorm(opd_um) / max(self.norm0, 1e-30)
+        return self._propagate_unnorm(opd_um, pup_amp=pup_amp) / max(self.norm0, 1e-30)
 
 
 def get_subaru_petals(pup_amp: np.ndarray) -> tuple[list[np.ndarray], list[np.ndarray]]:
@@ -775,14 +780,16 @@ def build_filter_matrix(
     near_sp = (dist_to_sp <= 10.0) & pup_pos
 
     # Localized spider-corner / spider-strip modes (inner cobs corner, outer rim corner, mid-spider)
-    # Plus individual 8 inner spider-root corners up to 2*lambda_J (0.6..2.4 um) to reject localized
-    # unmodulated-PyWFS actuator windup where each spider meets the central obscuration.
+    # Plus individual 8 inner spider-root and 8 outer spider-tip corners up to 2*lambda_J
+    # (0.6..2.4 um) to reject localized unmodulated-PyWFS actuator windup at both spider ends.
     r_inner_cut = r_in + 0.30 * (r_out - r_in)
     r_outer_cut = r_out - 0.22 * (r_out - r_in)
     cn_ev_list = []
     cn_od_list = []
     cn_hi_ev_list = []
     cn_hi_od_list = []
+    cn_out_ev_list = []
+    cn_out_od_list = []
     for p in range(4):
         for ri, rmask in enumerate(
             (
@@ -800,8 +807,10 @@ def build_filter_matrix(
                     im = dsig(-amp * patch)
                     cn_ev_list.append((0.5 * (ip + im)).ravel())
                     cn_od_list.append((0.5 * (ip - im)).ravel())
-                if ri == 0:
+                if ri in (0, 1):
                     halves = (xx_w >= 0.0, xx_w < 0.0) if p in (1, 3) else (yy_w >= 0.0, yy_w < 0.0)
+                    ev_dst = cn_hi_ev_list if ri == 0 else cn_out_ev_list
+                    od_dst = cn_hi_od_list if ri == 0 else cn_out_od_list
                     for hmask in halves:
                         hp = patch * hmask
                         hpmax = float(hp.max())
@@ -810,8 +819,8 @@ def build_filter_matrix(
                             for amp in (0.60, 1.20, 1.80, 2.40):
                                 ip = dsig(+amp * hp)
                                 im = dsig(-amp * hp)
-                                cn_hi_ev_list.append((0.5 * (ip + im)).ravel())
-                                cn_hi_od_list.append((0.5 * (ip - im)).ravel())
+                                ev_dst.append((0.5 * (ip + im)).ravel())
+                                od_dst.append((0.5 * (ip - im)).ravel())
 
     u_cne, s_cne, _ = np.linalg.svd(np.array(cn_ev_list).T, full_matrices=False)
     u_cno, s_cno, _ = np.linalg.svd(np.array(cn_od_list).T, full_matrices=False)
@@ -824,6 +833,11 @@ def build_filter_matrix(
     u_h8o, s_h8o, _ = np.linalg.svd(np.array(cn_hi_od_list).T, full_matrices=False)
     k_h8e = min(12, int(np.sum(s_h8e > 1e-8 * s_h8e[0])))
     k_h8o = min(12, int(np.sum(s_h8o > 1e-8 * s_h8o[0])))
+
+    u_o8e, s_o8e, _ = np.linalg.svd(np.array(cn_out_ev_list).T, full_matrices=False)
+    u_o8o, s_o8o, _ = np.linalg.svd(np.array(cn_out_od_list).T, full_matrices=False)
+    k_o8e = min(12, int(np.sum(s_o8e > 1e-8 * s_o8e[0])))
+    k_o8o = min(12, int(np.sum(s_o8o > 1e-8 * s_o8o[0])))
 
     # Continuous-facesheet DM1 spider-bridge residual modes (Gaussian + ALPAO static plate PDE)
     # When AO3k tracks large incoming thermal petaling on a continuous facesheet, the island
@@ -957,6 +971,26 @@ def build_filter_matrix(
     k_che = min(10, int(np.sum(s_che > 1e-6 * s_che[0])))
     k_cho = min(8, int(np.sum(s_cho > 1e-6 * s_cho[0])))
 
+    # Atmospheric Fresnel/Rytov scintillation pupil-amplitude nuisance modes:
+    # 4 petal-level amplitude steps + low-order pupil polynomials (radial orders 1..4).
+    # Without these in qn_ev/qn_od, a +5% single-petal amplitude perturbation with zero phase
+    # couples ~-1.1 waves into ev_sn and ~-1.7 waves into sg_s.
+    zero_opd = np.zeros_like(wfs.pup_amp)
+    amp_eps = 0.02
+    amp_maps = [full_petals[p].astype(np.float64) for p in range(4)]
+    for deg in range(1, 5):
+        for j in range(deg + 1):
+            amp_maps.append((xn_w ** (deg - j)) * (yn_w ** j) * pup_pos)
+    amp_resps = []
+    for a_map in amp_maps:
+        rp_raw = (beta + wfs.forward_unit(zero_opd, pup_amp=wfs.pup_amp * (1.0 + amp_eps * a_map))) * msk
+        rm_raw = (beta + wfs.forward_unit(zero_opd, pup_amp=wfs.pup_amp * (1.0 - amp_eps * a_map))) * msk
+        rp_n = rp_raw / max(float(np.sum(rp_raw)), 1e-30)
+        rm_n = rm_raw / max(float(np.sum(rm_raw)), 1e-30)
+        amp_resps.append(((0.5 * (rp_n - rm_n) / amp_eps) * msk).ravel())
+    u_amp, s_amp, _ = np.linalg.svd(np.array(amp_resps).T, full_matrices=False)
+    k_amp = min(18, int(np.sum(s_amp > 1e-4 * s_amp[0])))
+
     # 4. Symmetry-clean 3-row Even matrix [ev_sn, ev_ew, ev_adj]
     t_sn = ev_p[3] - ev_p[1]
     t_ew = ev_p[0] - ev_p[2]
@@ -974,12 +1008,15 @@ def build_filter_matrix(
             u_cno[:, :k_cno_ev].T,
             u_h8e[:, :k_h8e].T,
             u_h8o[:, :k_h8o].T,
+            u_o8e[:, :k_o8e].T,
+            u_o8o[:, :k_o8o].T,
             u_be[:, :k_be].T,
             u_bo[:, :k_bo_ev].T,
             u_vke[:, :k_vke].T,
             u_vko[:, :k_vko].T,
             u_che[:, :k_che].T,
             u_cho[:, :k_cho].T,
+            u_amp[:, :k_amp].T,
             msk.ravel(),
             (wfsref * msk).ravel(),
         ]
@@ -1004,10 +1041,13 @@ def build_filter_matrix(
             u_cno[:, :k_cno_od].T,
             u_h8e[:, :k_h8e].T,
             u_h8o[:, :k_h8o].T,
+            u_o8e[:, :k_o8e].T,
+            u_o8o[:, :k_o8o].T,
             u_vke[:, :k_vke].T,
             u_vko[:, :k_vko].T,
             u_che[:, :k_che].T,
             u_cho[:, :k_cho].T,
+            u_amp[:, :k_amp].T,
             msk.ravel(),
             (wfsref * msk).ravel(),
         ],
@@ -1054,6 +1094,8 @@ def build_filter_matrix(
         "bridge_od_ev_rank": k_bo_ev,
         "bridge_od_od_rank": k_bo_od,
         "inner_corner_hi_rank": [k_h8e, k_h8o],
+        "outer_corner_hi_rank": [k_o8e, k_o8o],
+        "amp_scint_rank": k_amp,
         "voronoi_kl_rank": [k_vke, k_vko],
         "chrom_disp_z_rank": [k_che, k_cho],
         "g_opt_scale": round(g_opt_eff, 4),

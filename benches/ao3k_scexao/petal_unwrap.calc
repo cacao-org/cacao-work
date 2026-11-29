@@ -39,7 +39,7 @@
 #   dm01disp07          (64x64 f32)   : smooth continuous-DM slow LWE offload DM1 channel
 
 # Internal safety & timescale constants
-local base_max = 0.40
+local base_max = 0.45
 local base_guard = 0.35
 local alpha_v2 = 0.025
 local v2_warmup = 80
@@ -148,6 +148,49 @@ if v2_an > v2_max { v2_max = v2_an }
 if v2_aw > v2_max { v2_max = v2_aw }
 if v2_as > v2_max { v2_max = v2_as }
 
+# Chromatic sign peak magnitude, contrast & opposite-sign summary (for Stage-1-only guards)
+local sg_ae = abs(sg_e)
+local sg_an = abs(sg_n)
+local sg_aw = abs(sg_w)
+local sg_as = abs(sg_s)
+local sg_pk_val = sg_e
+local sg_pk_abs = sg_ae
+local sg_o1 = sg_n
+local sg_o2 = sg_w
+local sg_o3 = sg_s
+if sg_an > sg_pk_abs {
+    sg_pk_val = sg_n
+    sg_pk_abs = sg_an
+    sg_o1 = sg_e
+    sg_o2 = sg_w
+    sg_o3 = sg_s
+}
+if sg_aw > sg_pk_abs {
+    sg_pk_val = sg_w
+    sg_pk_abs = sg_aw
+    sg_o1 = sg_e
+    sg_o2 = sg_n
+    sg_o3 = sg_s
+}
+if sg_as > sg_pk_abs {
+    sg_pk_val = sg_s
+    sg_pk_abs = sg_as
+    sg_o1 = sg_e
+    sg_o2 = sg_n
+    sg_o3 = sg_w
+}
+local sg_pk_dir = 1.0
+if sg_pk_val < 0.0 { sg_pk_dir = -1.0 }
+local sg_pk_con = sg_pk_dir * (sg_pk_val - 0.33333333 * (sg_o1 + sg_o2 + sg_o3))
+local sg_pk_allopp = 0
+if sg_pk_dir * sg_o1 < 0.0 {
+    if sg_pk_dir * sg_o2 < 0.0 {
+        if sg_pk_dir * sg_o3 < 0.0 {
+            sg_pk_allopp = 1
+        }
+    }
+}
+
 # 3. Online quiescent baseline tracker (clamped & strictly frozen during wraps / verification)
 local eff_now = age_fr - settle_fr
 local dev_sn  = 0.0
@@ -165,12 +208,26 @@ if enable != 0 {
             if eff_now >= 150 {
                 local quiet_ok = 1
                 local bg_lim = base_guard
+                local init_n = 200
                 if use_v2 != 0 {
                     if v2_max > 0.25 {
                         quiet_ok = 0
                     } elif v2_max < 0.20 {
                         # Stage-2 Vernier independently confirms no wrap; allow wide re-centering
                         bg_lim = 0.65
+                    }
+                } else {
+                    # Stage-1-only mode: wide initial lock onto static ADC/plate bias (400 fr),
+                    # then 0.45 guard (tracks slow LWE bridge drift) + chromatic wrap freeze
+                    # (sg_pk_con > 1.40) so baseline never chases 1w wraps.
+                    init_n = 400
+                    if base_n < 400 {
+                        bg_lim = 0.65
+                    } else {
+                        bg_lim = 0.45
+                        if sg_pk_con > 1.40 {
+                            quiet_ok = 0
+                        }
                     }
                 }
                 if abs(dev_sn) > bg_lim { quiet_ok = 0 }
@@ -180,7 +237,7 @@ if enable != 0 {
                     # Cap warmup rate to 0.005 so a single noisy frame can never slam ev_base
                     # into +-base_max and permanently latch quiet_ok=0.
                     local ab = base_alpha
-                    if base_n < 200 {
+                    if base_n < init_n {
                         if ab < 0.005 {
                             ab = 0.005
                         }
@@ -319,7 +376,9 @@ if enable != 0 {
                     }
                 }
                 local early_ok = 0
-                if ev_chk < 0.35 {
+                local early_ev_lim = 0.35
+                if use_v2 == 0 { early_ev_lim = 0.25 }
+                if ev_chk < early_ev_lim {
                     if use_sign == 0 {
                         early_ok = 1
                     } elif opp_sg < 0.45 {
@@ -339,7 +398,10 @@ if enable != 0 {
                     trial_ev0 = 0.0
                 } elif eff_n >= verify_win {
                     local do_rb = 0
-                    if ev_chk > trial_ev0 + 0.05 {
+                    if ev_chk > trial_ev0 + 0.65 {
+                        # Huge Even increase proves trial jump created a new wrap; rollback unconditionally.
+                        do_rb = 1
+                    } elif ev_chk > trial_ev0 + 0.05 {
                         if use_sign == 0 {
                             do_rb = 1
                         } elif opp_sg > 0.50 {
@@ -594,26 +656,146 @@ if enable != 0 {
                 local cand_sg = 0.0
                 local is_adj = 0
 
-                if a_sn >= a_ew {
-                    if a_sn > th_even {
-                        cand_ev = a_sn
-                        if ev_sn > 0.0 {
-                            cand_p = 3
-                            cand_sg = sg_s
-                        } else {
-                            cand_p = 1
-                            cand_sg = sg_n
+                if use_v2 == 0 {
+                    if use_sign != 0 {
+                        # Stage-1-only mode (no Vernier veto): validate BOTH S/N and E/W axes
+                        # against chromatic-sign petal dominance + 3-other-petal contrast so
+                        # spider-edge cross-talk on one axis can never preempt a real wrap on
+                        # the orthogonal axis.
+                        local sn_ok = 0
+                        local sn_p = -1
+                        local sn_sg = 0.0
+                        local sn_dir = 0
+                        if a_sn > th_even {
+                            local sn_o1 = sg_e
+                            local sn_o2 = sg_w
+                            local sn_o3 = sg_n
+                            if ev_sn > 0.0 {
+                                sn_p = 3
+                                sn_sg = sg_s
+                                sn_o3 = sg_n
+                            } else {
+                                sn_p = 1
+                                sn_sg = sg_n
+                                sn_o3 = sg_s
+                            }
+                            if sn_sg >= 0.0 { sn_dir = 1 } else { sn_dir = -1 }
+                            local sn_asg = sn_dir * sn_sg
+                            local sn_maxo = abs(sn_o1)
+                            if abs(sn_o2) > sn_maxo { sn_maxo = abs(sn_o2) }
+                            if abs(sn_o3) > sn_maxo { sn_maxo = abs(sn_o3) }
+                            local sn_con = sn_dir * (sn_sg - 0.33333333 * (sn_o1 + sn_o2 + sn_o3))
+                            if sn_asg > th_sign {
+                                if sn_asg >= sn_maxo + 0.35 {
+                                    if sn_con > 2.10 {
+                                        sn_ok = 1
+                                    }
+                                }
+                            } elif a_sn > 2.20 {
+                                sn_ok = 1
+                            }
+                        }
+
+                        local ew_ok = 0
+                        local ew_p = -1
+                        local ew_sg = 0.0
+                        local ew_dir = 0
+                        if a_ew > th_even {
+                            local ew_o1 = sg_n
+                            local ew_o2 = sg_s
+                            local ew_o3 = sg_w
+                            if ev_ew > 0.0 {
+                                ew_p = 0
+                                ew_sg = sg_e
+                                ew_o3 = sg_w
+                            } else {
+                                ew_p = 2
+                                ew_sg = sg_w
+                                ew_o3 = sg_e
+                            }
+                            if ew_sg >= 0.0 { ew_dir = 1 } else { ew_dir = -1 }
+                            local ew_asg = ew_dir * ew_sg
+                            local ew_maxo = abs(ew_o1)
+                            if abs(ew_o2) > ew_maxo { ew_maxo = abs(ew_o2) }
+                            if abs(ew_o3) > ew_maxo { ew_maxo = abs(ew_o3) }
+                            local ew_con = ew_dir * (ew_sg - 0.33333333 * (ew_o1 + ew_o2 + ew_o3))
+                            if ew_asg > th_sign {
+                                if ew_asg >= ew_maxo + 0.35 {
+                                    if ew_con > 2.10 {
+                                        ew_ok = 1
+                                    }
+                                }
+                            } elif a_ew > 2.20 {
+                                ew_ok = 1
+                            }
+                        }
+
+                        if sn_ok != 0 {
+                            if ew_ok != 0 {
+                                if a_sn >= a_ew {
+                                    cand_p = sn_p
+                                    cand_ev = a_sn
+                                    cand_sg = sn_sg
+                                } else {
+                                    cand_p = ew_p
+                                    cand_ev = a_ew
+                                    cand_sg = ew_sg
+                                }
+                            } else {
+                                cand_p = sn_p
+                                cand_ev = a_sn
+                                cand_sg = sn_sg
+                            }
+                        } elif ew_ok != 0 {
+                            cand_p = ew_p
+                            cand_ev = a_ew
+                            cand_sg = ew_sg
+                        }
+                    } else {
+                        if a_sn >= a_ew {
+                            if a_sn > th_even {
+                                cand_ev = a_sn
+                                if ev_sn > 0.0 {
+                                    cand_p = 3
+                                    cand_sg = sg_s
+                                } else {
+                                    cand_p = 1
+                                    cand_sg = sg_n
+                                }
+                            }
+                        } elif a_ew > th_even {
+                            cand_ev = a_ew
+                            if ev_ew > 0.0 {
+                                cand_p = 0
+                                cand_sg = sg_e
+                            } else {
+                                cand_p = 2
+                                cand_sg = sg_w
+                            }
                         }
                     }
                 } else {
-                    if a_ew > th_even {
-                        cand_ev = a_ew
-                        if ev_ew > 0.0 {
-                            cand_p = 0
-                            cand_sg = sg_e
-                        } else {
-                            cand_p = 2
-                            cand_sg = sg_w
+                    if a_sn >= a_ew {
+                        if a_sn > th_even {
+                            cand_ev = a_sn
+                            if ev_sn > 0.0 {
+                                cand_p = 3
+                                cand_sg = sg_s
+                            } else {
+                                cand_p = 1
+                                cand_sg = sg_n
+                            }
+                        }
+                    } else {
+                        if a_ew > th_even {
+                            cand_ev = a_ew
+                            if ev_ew > 0.0 {
+                                cand_p = 0
+                                cand_sg = sg_e
+                            } else {
+                                cand_p = 2
+                                cand_sg = sg_w
+                            }
                         }
                     }
                 }
@@ -686,11 +868,17 @@ if enable != 0 {
                 } elif use_sign != 0 {
                     if a_sn < 0.35 {
                         if a_ew < 0.35 {
-                            if sg_waf > th_waf {
-                                if sg_n > 0.55 {
-                                    if sg_s > 0.55 {
-                                        if sg_e < -0.55 {
-                                            if sg_w < -0.55 {
+                            local waf_sg_th = 0.55
+                            local waf_tot_th = th_waf
+                            if use_v2 == 0 {
+                                waf_sg_th = 1.25
+                                if waf_tot_th < 2.60 { waf_tot_th = 2.60 }
+                            }
+                            if sg_waf > waf_tot_th {
+                                if sg_n > waf_sg_th {
+                                    if sg_s > waf_sg_th {
+                                        if sg_e < -waf_sg_th {
+                                            if sg_w < -waf_sg_th {
                                                 jpet = 4
                                                 jdir = 1
                                                 next_verify_p = 4
@@ -700,11 +888,11 @@ if enable != 0 {
                                         }
                                     }
                                 }
-                            } elif sg_waf < -th_waf {
-                                if sg_e > 0.55 {
-                                    if sg_w > 0.55 {
-                                        if sg_n < -0.55 {
-                                            if sg_s < -0.55 {
+                            } elif sg_waf < -waf_tot_th {
+                                if sg_e > waf_sg_th {
+                                    if sg_w > waf_sg_th {
+                                        if sg_n < -waf_sg_th {
+                                            if sg_s < -waf_sg_th {
                                                 jpet = 4
                                                 jdir = -1
                                                 next_verify_p = 4
@@ -833,11 +1021,17 @@ if enable != 0 {
             if trial_p < 0 {
                 if eff_n >= 100 {
                     local off_ok = 1
-                    if abs(ev_sn) > 0.35 { off_ok = 0 }
-                    if abs(ev_ew) > 0.35 { off_ok = 0 }
-                    if use_v2 != 0 {
+                    local off_ev_lim = 0.35
+                    if use_v2 == 0 {
+                        off_ev_lim = 0.30
+                        if sg_pk_con > 2.00 {
+                            off_ok = 0
+                        }
+                    } else {
                         if v2_max > 0.28 { off_ok = 0 }
                     }
+                    if abs(ev_sn) > off_ev_lim { off_ok = 0 }
+                    if abs(ev_ew) > off_ev_lim { off_ok = 0 }
                     if off_ok != 0 {
                         local de = off_gain * aol1_petal_off1_raw[0]
                         local dn = off_gain * aol1_petal_off1_raw[1]
