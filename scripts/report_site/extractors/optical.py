@@ -242,7 +242,7 @@ def extract_optical_explorer_data(
             "rms_final_in_nm",
             "rms_final_out_nm",
         ],
-        max_pts=200,
+        max_pts=320,
     )
     if wf_ts:
         _attach_wf_ctrl_breakdown(wf_ts, out_slug_dir, metrics_data)
@@ -259,10 +259,67 @@ def extract_optical_explorer_data(
             "nir_final_inst",
             "nir_final_long",
         ],
-        max_pts=200,
+        max_pts=320,
     )
     if sr_ts:
         payload["strehl_timeseries"] = sr_ts
+
+    pert_ts = _read_csv_downsampled(
+        out_slug_dir / "perturb_timeseries.csv",
+        [
+            "t_phys_s",
+            "wind_scale",
+            "wind_deg",
+            "burst_env",
+            "cn2_scale",
+            "vib_rms_nm",
+            "petal_rms_nm",
+            "petal_ptv_nm",
+        ],
+        max_pts=320,
+    )
+    if pert_ts and pert_ts.get("t_phys_s"):
+        payload["perturb_timeseries"] = pert_ts
+
+    lowfs_ts = _read_csv_downsampled(
+        out_slug_dir / "lowfs_light_timeseries.csv",
+        [
+            "t_phys_s",
+            "frac_lowfs_inst",
+            "frac_lowfs_long",
+            "frac_pre_lyot_inst",
+            "frac_lyot_trans_inst",
+            "frac_fpm_abs_inst",
+        ],
+        max_pts=320,
+    )
+    if lowfs_ts and lowfs_ts.get("t_phys_s"):
+        payload["lowfs_timeseries"] = lowfs_ts
+
+    events: list[dict[str, object]] = []
+    petal_stats = load_json_safe(out_slug_dir / "petal_stats.json")
+    inj = str(petal_stats.get("test_inject") or "").strip() if isinstance(petal_stats, dict) else ""
+    if "@" in inj:
+        try:
+            t_inj = float(inj.rsplit("@", 1)[1])
+            events.append({"t": round(t_inj, 3), "label": f"Petal inject ({inj})", "kind": "petal"})
+        except ValueError:
+            pass
+    if pert_ts and pert_ts.get("burst_env") and pert_ts.get("t_phys_s"):
+        b_arr = pert_ts["burst_env"]
+        t_arr = pert_ts["t_phys_s"]
+        peak_v = max(b_arr)
+        if peak_v >= 0.35:
+            peak_i = b_arr.index(peak_v)
+            events.append(
+                {
+                    "t": round(float(t_arr[peak_i]), 3),
+                    "label": f"Peak wind gust ({peak_v:.2f})",
+                    "kind": "gust",
+                }
+            )
+    if events:
+        payload["events"] = events
 
     loops = metrics_data.get("loops")
     if isinstance(loops, dict):

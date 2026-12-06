@@ -34,10 +34,12 @@ def build_sim_runtime_html(
     ctx: RenderContext,
     has_compute_report: bool,
     has_pyrwfs_report: bool = False,
+    has_eof_report: bool = False,
     updated_utc: str,
 ) -> str:
     """Build the simulation Runtime Performance sub-page (runtime.html)."""
     ctx.has_mermaid = False
+    ctx.has_dynamic_charts = False
     if has_compute_report:
         compute_body, det_title = convert_markdown_to_html(
             compute_md_path.read_text(encoding="utf-8"), ctx, {}
@@ -57,6 +59,31 @@ def build_sim_runtime_html(
             '<h2 id="interactive-runtime-diagnostics">Interactive Runtime Diagnostics</h2>',
             render_category_legend_html(compact=True),
         ]
+        if runtime_data.get("timeseries"):
+            parts.append(
+                '<div class="explorer-panel" id="rt-timeline-panel">'
+                '<div class="toolbar" style="margin-top:0;">'
+                '<div class="toolbar-group">'
+                "<strong>Interactive Compute &amp; Power Timeline</strong>"
+                '<button type="button" class="chip-btn active" data-rt-ts="gpu_util_pct">GPU SM %</button>'
+                '<button type="button" class="chip-btn active" data-rt-ts="sim_cores">Sim CPU Cores</button>'
+                '<button type="button" class="chip-btn" data-rt-ts="gpu_power_w">GPU Power [W]</button>'
+                '<button type="button" class="chip-btn" data-rt-ts="shm_bw_mb_s">SHM BW [MB/s]</button>'
+                '<button type="button" class="chip-btn" data-rt-ts="gpu_vram_mib">VRAM [GiB]</button>'
+                "</div>"
+                '<div class="toolbar-group">'
+                '<label class="eof-pf-ctrl-label"><input type="checkbox" id="rt-ts-phases" checked> Phase Bands</label>'
+                '<button type="button" class="btn-sm hidden" id="rt-ts-reset">Reset Zoom</button>'
+                '<button type="button" class="btn-sm" id="rt-ts-png">PNG</button>'
+                '<button type="button" class="btn-sm" id="rt-ts-csv">CSV</button>'
+                "</div></div>"
+                '<div class="canvas-wrap">'
+                '<canvas id="rt-ts-canvas" class="chart-canvas"></canvas>'
+                '<div id="rt-ts-tooltip" class="canvas-tooltip"></div>'
+                "</div>"
+                '<div id="rt-ts-legend" class="opt-legend"></div>'
+                "</div>"
+            )
         if runtime_data.get("phases"):
             parts.append(
                 '<div class="explorer-panel">'
@@ -188,6 +215,11 @@ def build_sim_runtime_html(
         raw_body = raw_body[:h1_end] + "\n\n" + toc + "\n\n" + raw_body[h1_end:]
     toc_items = extract_toc_items(raw_body)
 
+    rt_scripts: list[str] = []
+    if runtime_data:
+        rt_scripts.append("runtime_explorer.js")
+    if ctx.has_dynamic_charts:
+        rt_scripts.append("dynamic_charts.js")
     return render_sim_page_shell(
         title=page_title,
         slug=slug,
@@ -196,9 +228,10 @@ def build_sim_runtime_html(
         active_tab="runtime",
         has_compute_report=has_compute_report,
         has_pyrwfs_report=has_pyrwfs_report,
+        has_eof_report=has_eof_report,
         body_html=raw_body,
         toc_items=toc_items,
-        page_scripts=("runtime_explorer.js",) if runtime_data else (),
+        page_scripts=tuple(rt_scripts),
         has_mermaid=has_mermaid,
         updated_utc=updated_utc,
     )

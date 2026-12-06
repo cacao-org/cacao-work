@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import html
 
+from ..markdown.parser import render_dynamic_pivot_card
 from ..markdown.sim_split import extract_toc_html, extract_toc_items
 from .fragments import render_domain_badge
 from .shell import render_page_shell
@@ -25,6 +26,8 @@ def build_tech_report_html(
     has_repro_section: bool,
     has_mermaid: bool,
     updated_utc: str,
+    has_dynamic_charts: bool = False,
+    pivot_spec: dict[str, object] | None = None,
 ) -> str:
     """Build a standalone Technical Report page (public/<slug>/index.html)."""
     slug_esc = html.escape(slug, quote=False)
@@ -54,6 +57,15 @@ def build_tech_report_html(
         '<p class="muted">Simulation links are populated across the site index.</p>\n'
         "<!-- REF_SIMS_TABLE_END -->"
     )
+    pivot_html = (
+        render_dynamic_pivot_card(
+            "Interactive Report Dataset Explorer",
+            pivot_spec,
+            section_id="interactive-dataset-explorer",
+        )
+        if pivot_spec
+        else ""
+    )
     raw_body = "\n\n".join(
         p
         for p in (
@@ -62,6 +74,7 @@ def build_tech_report_html(
             ref_sims_slot,
             report_body_html,
             extra_figs_html,
+            pivot_html,
             data_files_html,
         )
         if p
@@ -86,6 +99,7 @@ def build_tech_report_html(
         "</div></div>"
     )
 
+    page_scripts = ("dynamic_charts.js",) if (has_dynamic_charts or pivot_spec) else ()
     return render_page_shell(
         title=title,
         rel_root="..",
@@ -104,6 +118,7 @@ def build_tech_report_html(
         show_sidebar=True,
         subnav_html=extra_bar,
         toc_items=toc_items,
+        page_scripts=page_scripts,
         has_mermaid=has_mermaid,
         footer_left=f"Technical Report <code>{slug_esc}</code>",
         footer_right=f"Updated {html.escape(updated_utc, quote=False)}",

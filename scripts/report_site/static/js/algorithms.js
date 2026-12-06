@@ -770,6 +770,24 @@
       }
 
       const notes = [];
+      const launchLink = document.getElementById("algo-pipe-launch-runner");
+      if (launchLink) {
+        const rp = { preset: "DEFAULT", phys_time: 10.0 };
+        if (hasEof) { rp.predictive = true; rp.pf_mode = "eof"; }
+        else if (hasAr) { rp.predictive = true; rp.pf_mode = "ar"; }
+        if (hasSlGlob || hasSlClust) rp.selflearn = true;
+        if (selectedCodes.has("PETAL") || selectedCodes.has("PETAL/UNWRAP")) rp.petal_ctrl = true;
+        if (hasMr) rp.mr_dm1 = true;
+        if (matchesStage1Config() || (!activeStages.has("stg2") && !activeStages.has("stg3"))) {
+          rp.preset = "STAGE1";
+          rp.no_stage2 = true;
+          rp.no_lowfs = true;
+        }
+        const lbl = ("Algorithms: " + coreTier).slice(0, 80);
+        launchLink.href =
+          "../run/index.html?params=" + encodeURIComponent(JSON.stringify(rp)) +
+          "&label=" + encodeURIComponent(lbl);
+      }
       if (hasSlGlob || hasSlClust) {
         notes.push(
           "Cascaded on Fixed-Basis Block-EOF: Stein gates hold pure white-noise leakage to 1.43 nm (1.000x vs 18.35 nm standalone)."
@@ -877,10 +895,16 @@
           ? " &middot; Exclusive: <strong>" + Array.from(exclSet).join(", ") + "</strong>"
           : "";
         const reqStr =
-          (node.req_clauses || []).map((cl) => cl.join(" | ")).join(" + ") || "none";
+          scopeDepth === "full"
+            ? (upReq.size ? Array.from(upReq).join(", ") : "none")
+            : ((node.req_clauses || []).map((cl) => cl.join(" | ")).join(" + ") || "none");
         const enStr = Array.from(new Set([...downSet, ...fbSet])).join(", ") || "none";
+        const scopeTag =
+          scopeDepth === "full"
+            ? ` &middot; Full Chain (${upReq.size} up &rarr; ${downSet.size + fbSet.size} down)`
+            : "";
         pipeStatus.innerHTML =
-          `<span><strong>${focus} &mdash; ${node.name}</strong>${stateStr}${exclStr}` +
+          `<span><strong>${focus} &mdash; ${node.name}</strong>${stateStr}${scopeTag}${exclStr}` +
           ` &middot; Req: <strong>${reqStr}</strong>` +
           ` &middot; Enables: <strong>${enStr}</strong></span>`;
       }

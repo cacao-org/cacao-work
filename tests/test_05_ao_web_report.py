@@ -277,9 +277,10 @@ def test_build_ao_web_report_markdown_and_staging(
     assert 'src="compute_timeline_4x1.png"' in compute_html
     assert 'src="compute_timeline_4x1.png"' not in optical_html
     assert 'src="cacaosim_gui_builder.png"' not in optical_html
-    assert "<video controls loop autoplay muted playsinline" in optical_html
+    assert '<video id="vs-video" controls loop autoplay muted playsinline' in optical_html
+    assert optical_html.count("<video ") == 1
     assert 'poster="wfs_psf_short_evolution_poster.png"' in optical_html
-    assert '<source src="wfs_psf_short_evolution.mp4" type="video/mp4">' in optical_html
+    assert 'src="wfs_psf_short_evolution.mp4" type="video/mp4"' in optical_html
     assert 'src="wfs_psf_short_evolution_poster.png"' not in optical_html
     assert (slug_out / "wfs_psf_short_evolution.mp4").is_file()
     assert 'href="wfs_psf_short_evolution_meta.json"' not in index_html
@@ -560,6 +561,10 @@ def test_cacaosim_telemetry_video_renderer(
     vmeta = json.loads(meta_out.read_text(encoding="utf-8"))
     assert vmeta["n_frames"] >= 10
     assert vmeta["oversample"] == 4
+    assert 99.5 <= vmeta["wfs1_raw_vmin"] <= 102.0
+    assert 135.0 <= vmeta["wfs1_raw_vmax"] <= 140.5
+    assert 99.5 <= vmeta["wfs2_raw_vmin"] <= 102.0
+    assert 135.0 <= vmeta["wfs2_raw_vmax"] <= 140.5
 
     # Verify Incoming WF, DM1/DM2 shapes, and Residual WF row when wf_clip_* cubes are present.
     pup = np.ones((32, 32), dtype=np.float32)
@@ -617,7 +622,10 @@ def test_cacaosim_telemetry_video_renderer(
     assert vmeta2["wf_in_source"] == "wf_clip"
     assert vmeta2["dm1_source"] == "dm_clip"
     assert vmeta2["dm2_source"] == "dm_clip"
-    assert vmeta2["height_px"] == 1280
+    assert vmeta2["width_px"] == 1760
+    assert vmeta2["height_px"] == 1240
+    assert vmeta2["has_wind_panel"] is True
+    assert vmeta2["has_nonatm_panel"] is True
 
     # Verify 5-panel Row 0 (Incoming WF + PSOL + Diff + DM1 + DM2) when aol1_modevalOL exists.
     calib1_dir = tlm_dir / "calib_stg1"
@@ -768,6 +776,41 @@ def test_cacaosim_telemetry_video_renderer(
     assert vmeta5["psol_source"] == "aol1_modevalOL+petal"
     assert vmeta5["psol_rms_mean_nm"] > 500.0
     assert vmeta5["wf_psol_diff_rms_mean_nm"] < 0.60 * vmeta5["wf_in_rms_mean_nm"]
+
+    # Verify faint-star raw PyWFS cubes (100..107 ADU) autoscale tightly instead of [95, 150].
+    write_stream("csim_wfs_nir", 10, 40, 40, 100.0, 7.0)
+    write_stream("csim_wfs_vis", 20, 32, 32, 100.0, 7.0)
+    out_mp4_faint = rep_dir / "wfs_psf_faint.mp4"
+    meta_out_faint = rep_dir / "wfs_psf_faint_meta.json"
+    res6 = subprocess.run(
+        [
+            "cacaosim-telemetry-video",
+            "--telemetry-dir",
+            str(tlm_dir),
+            "--report-dir",
+            str(rep_dir),
+            "--out",
+            str(out_mp4_faint),
+            "--meta-out",
+            str(meta_out_faint),
+            "--duration-ms",
+            "8.0",
+            "--fps",
+            "10",
+        ],
+        env=stack_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res6.returncode == 0, res6.stderr + res6.stdout
+    vmeta6 = json.loads(meta_out_faint.read_text(encoding="utf-8"))
+    assert vmeta6["wfs1_raw_vmin"] > 99.0
+    assert vmeta6["wfs1_raw_vmax"] < 110.0
+    assert vmeta6["wfs1_raw_vmax"] > vmeta6["wfs1_raw_vmin"]
+    assert vmeta6["wfs2_raw_vmin"] > 99.0
+    assert vmeta6["wfs2_raw_vmax"] < 110.0
+    assert vmeta6["wfs2_raw_vmax"] > vmeta6["wfs2_raw_vmin"]
 
 
 def test_all_matrix_imshow_use_lower_origin(repo_root: Path) -> None:
@@ -1012,7 +1055,24 @@ def test_topic_hierarchy_crossrefs_and_link_integrity(
         ),
         encoding="utf-8",
     )
-    for tdir, tslug in ((tr1, "tr_calib_override"), (tr2, "tr_pred_kw")):
+    tr3 = tmp_path / "tr_chrom_kw"
+    tr3.mkdir(parents=True)
+    (tr3 / "REPORT.md").write_text("# Atmospheric Chromaticity Study\n\nBody.\n", encoding="utf-8")
+    (tr3 / "study_meta.json").write_text(
+        json.dumps(
+            {
+                "report_type": "tech_report",
+                "title": "Atmospheric Dispersion & Chromaticity Error Budget",
+                "referenced_simulations": ["ao3k_scexao"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    for tdir, tslug in (
+        (tr1, "tr_calib_override"),
+        (tr2, "tr_pred_kw"),
+        (tr3, "tr_chrom_kw"),
+    ):
         res = subprocess.run(
             [
                 sys.executable,
@@ -1036,6 +1096,7 @@ def test_topic_hierarchy_crossrefs_and_link_integrity(
         "wavefront-control",
         "calibration-sysid",
         "coronagraphy-lowfs",
+        "atmosphere-optics",
         "bench-runtime",
         "hardware-dynamics",
     ):
@@ -1047,6 +1108,11 @@ def test_topic_hierarchy_crossrefs_and_link_integrity(
     assert "Custom Calib Report" in cal_hub_html
     assert "ao3k_scexao_lowfs_closed" in cal_hub_html
     assert "Cross-ref" in cal_hub_html
+    atm_hub_html = (pub_dir / "topics" / "atmosphere-optics" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert "Atmospheric Chromaticity Study" in atm_hub_html
+    assert "Default Turbulence" in atm_hub_html
     bench_hub_html = (pub_dir / "topics" / "bench-runtime" / "index.html").read_text(
         encoding="utf-8"
     )
@@ -1056,7 +1122,9 @@ def test_topic_hierarchy_crossrefs_and_link_integrity(
     assert search_js.startswith("window.CACAO_SEARCH_INDEX=")
     search_items = json.loads(search_js.removeprefix("window.CACAO_SEARCH_INDEX=").rstrip(";\n"))
     assert any(item["path"] == "topics/wavefront-control/index.html" for item in search_items)
+    assert any(item["path"] == "topics/atmosphere-optics/index.html" for item in search_items)
     assert any(item["path"] == "tr_calib_override/index.html" for item in search_items)
+    assert any(item["path"] == "tr_chrom_kw/index.html" for item in search_items)
 
     class LinkCollector(HTMLParser):
         def __init__(self) -> None:
@@ -1090,6 +1158,7 @@ def test_topic_hierarchy_crossrefs_and_link_integrity(
         "build-ao-web-report.py",
         "build-calib-2wfs1dm-report.py",
         "build-predictive-control-report.py",
+        "build-chromaticity-report.py",
     ):
         res_help = subprocess.run(
             [sys.executable, str(repo_root / "scripts" / cli_name), "--help"],
@@ -1198,17 +1267,22 @@ def test_eof_pf_extractor_and_optical_page(
     assert res.returncode == 0, res.stderr + res.stdout
     slug_out = site_dir / "public" / "eof_synth"
     assert (slug_out / "eof_pf_data.js").is_file()
+    eof_html = (slug_out / "eof.html").read_text(encoding="utf-8")
+    assert 'id="eof-pf-panel"' in eof_html
+    assert 'id="eof-pf-vis-grid"' in eof_html
+    assert 'id="eof-pf-slice-canvas"' in eof_html
+    assert 'id="eof-pf-slice-pill"' in eof_html
+    assert 'id="eof-pf-slice-autoscale"' in eof_html
+    assert 'id="eof-pf-lag-prev"' in eof_html
+    assert 'id="eof-pf-lag-next"' in eof_html
+    assert "&amp;middot;" not in eof_html
+    assert "eof_pf_viewer.js" in eof_html
+    assert 'src="eof_pf_data.js"' in eof_html
+    # optical.html links to eof.html instead of duplicating the 3D PF panel
     opt_html = (slug_out / "optical.html").read_text(encoding="utf-8")
-    assert 'id="eof-pf-panel"' in opt_html
-    assert 'id="eof-pf-vis-grid"' in opt_html
-    assert 'id="eof-pf-slice-canvas"' in opt_html
-    assert 'id="eof-pf-slice-pill"' in opt_html
-    assert 'id="eof-pf-slice-autoscale"' in opt_html
-    assert 'id="eof-pf-lag-prev"' in opt_html
-    assert 'id="eof-pf-lag-next"' in opt_html
-    assert "&amp;middot;" not in opt_html
-    assert "eof_pf_viewer.js" in opt_html
-    assert 'src="eof_pf_data.js"' in opt_html
+    assert 'href="eof.html"' in opt_html
+    assert 'id="eof-pf-panel"' not in opt_html
+    assert "eof_pf_viewer.js" not in opt_html
     viewer_js = (site_dir / "public" / "assets" / "js" / "eof_pf_viewer.js").read_text(
         encoding="utf-8"
     )
@@ -3014,7 +3088,10 @@ def test_default_simulation_pinned_labeled_and_options_map_reset(
                 "simulation_utc": "2026-11-24T12:00:00Z",
                 "options": {
                     "seeing": 0.8,
-                    "phys_time": 10.0,
+                    "phys_time": 30.0,
+                    "pf_warmup_sec": 30.0,
+                    "regime_profile": "standard",
+                    "regime_ramp_s": 0.5,
                     "bench_mode": "fused",
                     "fast_calib": 0,
                     "wfs1_mod_rad": 0,
@@ -3030,10 +3107,16 @@ def test_default_simulation_pinned_labeled_and_options_map_reset(
                     "pf_mode": "eof",
                     "pf_blocksize": 32,
                     "pf_order": 24,
+                    "pf_zoh_ridge": "ON",
+                    "pf_zoh_ridge2": "OFF",
+                    "pf_gram_halflife": 60000,
+                    "pf_gram_halflife2": 120000,
+                    "pf_regime_kmax": 8,
                     "selflearn": 1,
                     "selflearn_modes": 128,
                     "selflearn_kmax": 16,
-                    "online_og1": 0,
+                    "selflearn_nl_mode": 1,
+                    "online_og1": 1,
                     "live_2wfs1dm_sec": 0,
                     "calib_2wfs1dm": 0,
                     "windlayers1": 1,
@@ -3401,7 +3484,10 @@ def test_stage1_simulation_pinned_labeled_and_options_map(
                 "options": {
                     "preset": "STAGE1",
                     "seeing": 0.8,
-                    "phys_time": 10.0,
+                    "phys_time": 30.0,
+                    "pf_warmup_sec": 30.0,
+                    "regime_profile": "standard",
+                    "regime_ramp_s": 0.5,
                     "bench_mode": "fused",
                     "fast_calib": 1,
                     "wfs1_mod_rad": 0,
@@ -3417,10 +3503,16 @@ def test_stage1_simulation_pinned_labeled_and_options_map(
                     "pf_mode": "eof",
                     "pf_blocksize": 32,
                     "pf_order": 24,
+                    "pf_zoh_ridge": "ON",
+                    "pf_zoh_ridge2": "OFF",
+                    "pf_gram_halflife": 60000,
+                    "pf_gram_halflife2": 120000,
+                    "pf_regime_kmax": 8,
                     "selflearn": 1,
                     "selflearn_modes": 128,
                     "selflearn_kmax": 16,
-                    "online_og1": 0,
+                    "selflearn_nl_mode": 1,
+                    "online_og1": 1,
                     "live_2wfs1dm_sec": 0,
                     "calib_2wfs1dm": 0,
                     "windlayers1": 1,
@@ -3628,5 +3720,1593 @@ def test_stage1_simulation_pinned_labeled_and_options_map(
                     assert (html_path.parent / rel).resolve().exists(), (
                         f"Broken {ref!r} in {html_path}"
                     )
+
+
+def test_eof_regime_analysis_and_dedicated_eof_page(
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify EOF/MEM + EOF/REG analysis, 3x2 plot, and dedicated <slug>/eof.html page."""
+    from html.parser import HTMLParser
+    import numpy as np
+    from astropy.io import fits
+
+    cacaosim_scripts = repo_root.parent / "cacaosim" / "scripts"
+    if str(cacaosim_scripts) not in sys.path:
+        sys.path.insert(0, str(cacaosim_scripts))
+    from ao_report.eof_regime import analyze_eof_regimes, plot_eof_mem_reg_summary
+
+    rep_dir = tmp_path / "eof_reg_full"
+    rep_dir.mkdir(parents=True)
+
+    # Synthetic 3-regime schedule: 30s warmup (R0/R1/R2) + 30s science (R0/R1/R2)
+    reg_sched = {
+        "schema_version": 1,
+        "profile": "standard",
+        "ramp_s": 0.5,
+        "base_seeing_arcsec": 0.8,
+        "warmup_sec": 30.0,
+        "science_sec": 30.0,
+        "warmup_segments": [
+            {"id": "R0", "label": "Nominal", "t_start_s": 0.0, "t_end_s": 10.0, "wind_spd_scale": 1.0, "wind_rot_deg": 0.0, "seeing_arcsec": 0.8},
+            {"id": "R1", "label": "Fast +55°", "t_start_s": 10.0, "t_end_s": 20.0, "wind_spd_scale": 1.35, "wind_rot_deg": 55.0, "seeing_arcsec": 0.92},
+            {"id": "R2", "label": "Slow -50°", "t_start_s": 20.0, "t_end_s": 30.0, "wind_spd_scale": 0.65, "wind_rot_deg": -50.0, "seeing_arcsec": 0.56},
+        ],
+        "science_segments": [
+            {"id": "R0", "label": "Nominal", "t_start_s": 0.0, "t_end_s": 10.0, "wind_spd_scale": 1.0, "wind_rot_deg": 0.0, "seeing_arcsec": 0.8, "wfe_stg1_rms_nm": 122.0, "wfe_final_rms_nm": 85.0, "nir_final_sr_mean": 0.91, "vis_final_sr_mean": 0.64},
+            {"id": "R1", "label": "Fast +55°", "t_start_s": 10.0, "t_end_s": 20.0, "wind_spd_scale": 1.35, "wind_rot_deg": 55.0, "seeing_arcsec": 0.92, "wfe_stg1_rms_nm": 148.0, "wfe_final_rms_nm": 102.0, "nir_final_sr_mean": 0.87, "vis_final_sr_mean": 0.54},
+            {"id": "R2", "label": "Slow -50°", "t_start_s": 20.0, "t_end_s": 30.0, "wind_spd_scale": 0.65, "wind_rot_deg": -50.0, "seeing_arcsec": 0.56, "wfe_stg1_rms_nm": 96.0, "wfe_final_rms_nm": 66.0, "nir_final_sr_mean": 0.94, "vis_final_sr_mean": 0.74},
+        ],
+    }
+    (rep_dir / "regime_schedule.json").write_text(json.dumps(reg_sched, indent=2) + "\n", encoding="utf-8")
+
+    centroids = [
+        (10.0, 0.0, 2.5, -1.2),   # k=0 -> R0
+        (7.7, 11.1, 3.3, -1.0),   # k=1 -> R1
+        (4.2, -5.0, 1.6, -1.6),   # k=2 -> R2
+    ]
+    for stg_i, rate_hz, nbt in ((1, 1000.0, 12000), (2, 2000.0, 24000)):
+        regtbl = np.zeros((16, 13), dtype=np.float32)
+        for k, (vx, vy, vst, lrm) in enumerate(centroids):
+            regtbl[k, 0] = 1.0
+            regtbl[k, 1:5] = [vx, vy, vst, lrm]
+            regtbl[k, 5] = 16000.0 * (rate_hz / 1000.0)
+            regtbl[k, 6] = 20000.0 * (rate_hz / 1000.0)
+            regtbl[k, 7] = 1.0 if k == 2 else 0.05
+            regtbl[k, 8] = 0.90 if k == 2 else 0.05
+            regtbl[k, 9] = 1.4
+            regtbl[k, 10] = 0.65
+            regtbl[k, 11] = 20.0
+            regtbl[k, 12] = float((k * 10.0 + 0.5) * rate_hz)
+        fits.writeto(rep_dir / f"aol{stg_i}_eofPFmat_regtbl.fits", regtbl, overwrite=True)
+
+        reghist = np.zeros((2048, 48), dtype=np.float32)
+        n_rows = 60
+        weff = [0.0, 0.0, 0.0]
+        sw = 0
+        for ri in range(n_rows):
+            t_s = -29.5 + ri * 1.0  # -29.5 .. +29.5
+            tot_fr = (t_s + 30.0) * rate_hz
+            reg_k = int(((t_s + 30.0) % 30.0) // 10.0)
+            k_used = min(3, max(1, int((t_s + 30.0) // 10.0) + 1)) if t_s < 0 else 3
+            if ri in (10, 20, 30, 40, 50):
+                sw += 1
+            weff[reg_k] += 1000.0 * (rate_hz / 1000.0)
+            shares = [0.0, 0.0, 0.0]
+            if k_used == 1:
+                shares[0] = 1.0
+            else:
+                for kk in range(k_used):
+                    shares[kk] = 0.90 if kk == reg_k else 0.10 / max(1, k_used - 1)
+            reghist[ri, 0] = tot_fr
+            reghist[ri, 1] = 2.0
+            reghist[ri, 2] = float(k_used)
+            reghist[ri, 3] = float(reg_k)
+            reghist[ri, 4:8] = centroids[reg_k]
+            reghist[ri, 8] = 1.0  # wind mode
+            reghist[ri, 9] = weff[reg_k]
+            reghist[ri, 10] = 800.0 if stg_i == 1 else 0.0
+            reghist[ri, 11] = sum(weff)
+            reghist[ri, 12] = 22.0 + reg_k * 2.0
+            reghist[ri, 13] = 36.0 + reg_k * 3.0
+            reghist[ri, 14] = 0.85
+            reghist[ri, 15] = float(sw)
+            for kk in range(3):
+                reghist[ri, 16 + kk] = shares[kk]
+                reghist[ri, 32 + kk] = weff[kk]
+        fits.writeto(rep_dir / f"aol{stg_i}_eofPFmat_reghist.fits", reghist, overwrite=True)
+
+        # Small valid EOF PF matrix so 3D viewer renders on eof.html too
+        mat = np.zeros((16, 4 * 16), dtype=np.float32)
+        for m in range(16):
+            mat[m, m] = 0.7
+        fits.writeto(rep_dir / f"aol{stg_i}_eofPFmat.fits", mat, overwrite=True)
+
+    pred_info = {
+        "enabled": True,
+        "pf_mode": "eof",
+        "pf_blocksize": 16,
+        "pf_order": 4,
+        "pf_mix": 0.75,
+        "pf_mix2": 0.45,
+        "pf_reg": 0.04,
+        "pf_reg2": 0.10,
+        "pf_warmup_sec": 30.0,
+        "pf_gram_halflife": 60000,
+        "pf_gram_halflife2": 120000,
+        "pf_regime_kmax": 8,
+        "pf_regime_kappa": 0.03,
+        "pf_regime_bw": 3.5,
+        "pf_regime_rlim": 4.5,
+        "pf_n_prior": 800.0,
+        "pf_wl_switch_decay": 0.20,
+        "stage1": {
+            "frate_hz": 1000.0, "nbtrain": 12000, "pflatency_fr": 2.5, "pflatency_ms": 2.5,
+            "wfsfact": 1.0, "n_updates": 60, "n_eof_updates": 58, "eof_active": 2,
+            "n_samples": 12000, "eff_samples": 24000.0, "total_frames": 60000,
+            "science_start_frames": 30000, "reghist_rows": 60, "phys_active": 1,
+            "regime_k": 3, "regime_cur_k": 2, "wl_switches": 5, "var_red_pct": 24.0,
+            "rms_pred_oos": 0.51, "var_red_oos_pct": 39.0, "overfit_ratio": 0.85,
+            "offdiag_frac": 0.05, "timeout_cnt": 0,
+        },
+        "stage2": {
+            "frate_hz": 2000.0, "nbtrain": 24000, "pflatency_fr": 2.3, "pflatency_ms": 1.15,
+            "wfsfact": 1.4, "n_updates": 60, "n_eof_updates": 55, "eof_active": 2,
+            "n_samples": 24000, "eff_samples": 45000.0, "total_frames": 120000,
+            "science_start_frames": 60000, "reghist_rows": 60, "phys_active": 0,
+            "regime_k": 3, "regime_cur_k": 2, "wl_switches": 5, "var_red_pct": 21.0,
+            "rms_pred_oos": 0.03, "var_red_oos_pct": 42.0, "overfit_ratio": 0.86,
+            "offdiag_frac": 0.11, "timeout_cnt": 0,
+        },
+    }
+    eof_reg = analyze_eof_regimes(
+        str(rep_dir), pred_info, ts_metrics={"regimes": reg_sched}, phys_time=30.0
+    )
+    assert eof_reg is not None
+    assert (rep_dir / "eof_regime_summary.json").is_file()
+    assert (rep_dir / "eof_regime_trace_stg1.csv").is_file()
+    assert (rep_dir / "eof_regime_trace_stg2.csv").is_file()
+    assert plot_eof_mem_reg_summary(str(rep_dir), {"eof_regime": eof_reg}) is True
+    assert (rep_dir / "eof_mem_reg_summary_3x2.png").is_file()
+
+    st1_er = eof_reg["stages"]["stage1"]
+    assert len(st1_er["anchors"]) == 3
+    assert [a["mapped_regime"] for a in st1_er["anchors"]] == ["R0", "R1", "R2"]
+    assert all(a["mapped_purity_pct"] > 80.0 for a in st1_er["anchors"])
+    assert st1_er["memory"]["warmup_recall_share_pct"] == 100.0
+    assert st1_er["memory"]["mem_gain_vs_nbtrain_total"] > 3.0
+
+    metrics = {
+        "configuration": "Subaru AO3k + SCExAO EOF/MEM + EOF/REG Synthetic",
+        "predictive_control": pred_info,
+        "eof_regime": eof_reg,
+        "timeseries_metrics": {"regimes": reg_sched},
+        "psf_metrics": {"vis": {"final": {"strehl_peak": 0.64}}, "nir": {"final": {"strehl_peak": 0.91}}},
+        "wavefront_metrics": {"locations": {"final": {"quad_total_rms_nm": 85.0}}},
+    }
+    (rep_dir / "ao3k_scexao_metrics.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+    (rep_dir / "pf_stats.json").write_text(json.dumps(pred_info, indent=2) + "\n", encoding="utf-8")
+    (rep_dir / "REPORT.md").write_text("# EOF/MEM & EOF/REG Synthetic Run\n\n## Summary\n\nBody.\n", encoding="utf-8")
+
+    # Legacy EOF run (no eof_regime_summary.json)
+    leg_dir = tmp_path / "eof_legacy"
+    leg_dir.mkdir(parents=True)
+    (leg_dir / "REPORT.md").write_text("# Legacy EOF Run\n\nBody.\n", encoding="utf-8")
+    (leg_dir / "ao3k_scexao_metrics.json").write_text(
+        json.dumps({"predictive_control": {"enabled": True, "pf_mode": "eof", "pf_blocksize": 32, "pf_order": 24, "stage1": {"var_red_pct": 25.0}}}),
+        encoding="utf-8",
+    )
+
+    # Non-EOF AR run
+    ar_dir = tmp_path / "ar_only"
+    ar_dir.mkdir(parents=True)
+    (ar_dir / "REPORT.md").write_text("# AR Run\n\nBody.\n", encoding="utf-8")
+    (ar_dir / "ao3k_scexao_metrics.json").write_text(
+        json.dumps({"predictive_control": {"enabled": True, "pf_mode": "ar", "pf_order": 8}}),
+        encoding="utf-8",
+    )
+
+    site_dir = tmp_path / "web_site_eof"
+    script = repo_root / "scripts" / "build-ao-web-report.py"
+    for rdir, slug in ((rep_dir, "eof_reg_full"), (leg_dir, "eof_legacy"), (ar_dir, "ar_only")):
+        res = subprocess.run(
+            [sys.executable, str(script), "--report-dir", str(rdir), "--site-dir", str(site_dir), "--slug", slug],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, res.stderr + res.stdout
+
+    pub = site_dir / "public"
+    assert (pub / "assets" / "js" / "eof_regime_explorer.js").is_file()
+
+    # Full telemetry EOF page checks
+    full_eof = pub / "eof_reg_full" / "eof.html"
+    assert full_eof.is_file()
+    eof_html = full_eof.read_text(encoding="utf-8")
+    assert 'id="eof-regime-explorer"' in eof_html
+    assert 'id="eof-reg-canvas"' in eof_html
+    assert 'id="eof-regime-explorer-data"' in eof_html
+    assert "eof_regime_explorer.js" in eof_html
+    assert 'id="eof-reg-clusters"' in eof_html
+    assert 'id="eof-regime-recall"' in eof_html
+    assert 'id="eof-pf-panel"' in eof_html
+    assert "eof_pf_viewer.js" in eof_html
+    assert "eof_mem_reg_summary_3x2.png" in eof_html
+    assert 'href="eof.html"' in (pub / "eof_reg_full" / "index.html").read_text(encoding="utf-8")
+    assert 'href="eof.html"' in (pub / "eof_reg_full" / "optical.html").read_text(encoding="utf-8")
+
+    # Legacy EOF page degrades gracefully
+    leg_eof = pub / "eof_legacy" / "eof.html"
+    assert leg_eof.is_file()
+    leg_html = leg_eof.read_text(encoding="utf-8")
+    assert 'id="eof-config-summary"' in leg_html
+    assert "eof_regime_explorer.js" not in leg_html
+
+    # Non-EOF run omits eof.html & tab
+    assert not (pub / "ar_only" / "eof.html").exists()
+    assert 'href="eof.html"' not in (pub / "ar_only" / "index.html").read_text(encoding="utf-8")
+
+    # Zero broken local links & zero inline <style> across all generated HTML pages
+    class _LinkCheck2(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.has_style = False
+            self.refs: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag == "style":
+                self.has_style = True
+            for k, v in attrs:
+                if k in ("href", "src") and v:
+                    self.refs.append(v)
+
+    for html_path in sorted(pub.rglob("*.html")):
+        lc = _LinkCheck2()
+        lc.feed(html_path.read_text(encoding="utf-8"))
+        assert not lc.has_style, f"Inline <style> in {html_path}"
+        for ref in lc.refs:
+            if ref.startswith(("http://", "https://", "#", "data:", "javascript:", "mailto:")):
+                continue
+            rel = ref.split("#", 1)[0].split("?", 1)[0]
+            if rel:
+                assert (html_path.parent / rel).resolve().exists(), f"Broken {ref!r} in {html_path}"
+
+
+def test_phase1_visual_polish_theme_lightbox_and_command_palette(
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify Phase 1 visual polish, dark-mode Mermaid/canvas sync, Lightbox v2, and lazy search."""
+    report_dir = tmp_path / "demo_p1"
+    site_dir = tmp_path / "web_site_p1"
+    _create_synthetic_report(report_dir)
+
+    script = repo_root / "scripts" / "build-ao-web-report.py"
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--report-dir",
+            str(report_dir),
+            "--site-dir",
+            str(site_dir),
+            "--slug",
+            "demo_p1",
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr + res.stdout
+
+    pub = site_dir / "public"
+    home_html = (pub / "index.html").read_text(encoding="utf-8")
+    opt_html = (pub / "demo_p1" / "optical.html").read_text(encoding="utf-8")
+    tokens_css = (pub / "assets" / "css" / "tokens.css").read_text(encoding="utf-8")
+    layout_css = (pub / "assets" / "css" / "layout.css").read_text(encoding="utf-8")
+    tables_css = (pub / "assets" / "css" / "tables.css").read_text(encoding="utf-8")
+    comp_css = (pub / "assets" / "css" / "components.css").read_text(encoding="utf-8")
+    common_js = (pub / "assets" / "js" / "common.js").read_text(encoding="utf-8")
+    nav_js = (pub / "assets" / "js" / "nav.js").read_text(encoding="utf-8")
+
+    # Anti-FOUC theme script, reading progress bar, dark-plots toggle, and Command Palette shell
+    for page_html in (home_html, opt_html):
+        assert 'localStorage.getItem("cacao_theme")' in page_html
+        assert 'id="reading-progress"' in page_html
+        assert 'id="dark-plots-toggle"' in page_html
+        assert 'id="theme-toggle-icon"' in page_html
+        assert 'id="global-search-filters"' in page_html
+        assert 'id="global-search-status"' in page_html
+        # Lazy-loaded search-index.js must NOT be eagerly embedded in page HTML
+        assert 'assets/js/search-index.js"' not in page_html
+
+    # search-index.js is still generated on disk for on-demand script injection
+    assert (pub / "assets" / "js" / "search-index.js").is_file()
+    assert "search-index.js" in nav_js
+    assert "ensureSearchIndex" in nav_js
+    assert "ArrowDown" in nav_js
+    assert "search-mark" in nav_js
+
+    # Theme-aware Mermaid re-rendering on cacao:themechange
+    assert "data-mermaid-src" in opt_html or "mermaidSrc" in opt_html
+    assert "cacao:themechange" in opt_html
+    assert "theme: dark ? 'dark' : 'default'" in opt_html
+
+    # CSS refinements: tabular numerals, scoped prose width, sticky tall tables, dark Mermaid
+    assert "color-scheme: dark;" in tokens_css
+    assert "--header-h:" in tokens_css
+    assert "max-width: 82ch;" in layout_css
+    assert ".reading-progress" in layout_css
+    assert ".heading-anchor" in layout_css
+    assert "font-variant-numeric: tabular-nums;" in tables_css
+    assert ".table-wrap.is-tall thead th" in tables_css
+    assert "background: var(--surface-alt);" in comp_css
+    assert ".lightbox-filmstrip" in comp_css
+    assert ".lightbox-stage.is-compare" in comp_css
+
+    # Lightbox v2, theme event emitter, heading anchor copy, and canvas listeners
+    assert "cacao:themechange" in common_js
+    assert "lb-compare" in common_js
+    assert "lb-filmstrip" in common_js
+    assert "heading-anchor" in common_js
+    assert "is-tall" in common_js
+    for js_name in (
+        "optical_explorer.js",
+        "eof_pf_viewer.js",
+        "live_dashboard.js",
+        "pyrwfs_explorer.js",
+        "eof_regime_explorer.js",
+    ):
+        txt = (pub / "assets" / "js" / js_name).read_text(encoding="utf-8")
+        assert "cacao:themechange" in txt, f"Missing themechange hook in {js_name}"
+
+
+def test_phase2_hero_explorers_and_comparison_studio(
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify Phase 2 hero showcase, Optical/Runtime explorers v2, baseline refs, and Comparison Studio."""
+    def_dir = tmp_path / "ao3k_scexao_default_m8"
+    s1_dir = tmp_path / "ao3k_stage1"
+    _create_synthetic_report(def_dir)
+    _create_synthetic_report(s1_dir)
+
+    # Add perturbation, LLOWFS, and compute timeseries to DEFAULT run
+    (def_dir / "perturb_timeseries.csv").write_text(
+        "frame,t_phys_s,wind_scale,wind_deg,burst_env,cn2_scale,vib_rms_nm,petal_rms_nm,petal_ptv_nm\n"
+        + "\n".join(
+            f"{i},{i * 0.1:.2f},{1.0 + 0.05 * i:.3f},12.0,{0.45 if i == 5 else 0.05:.2f},1.0,45.0,320.0,640.0"
+            for i in range(16)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (def_dir / "lowfs_light_timeseries.csv").write_text(
+        "sample,frame,t_phys_s,frac_lowfs_inst,frac_lowfs_long,frac_pre_lyot_inst,frac_lyot_trans_inst,frac_fpm_abs_inst\n"
+        + "\n".join(
+            f"{i},{i * 20},{i * 0.1:.2f},0.72,0.71,0.95,0.23,0.05"
+            for i in range(16)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (def_dir / "compute_timeseries.csv").write_text(
+        "t_rel_s,phase,sim_cores,total_cores,gpu_util_pct,gpu_power_w,gpu_vram_mib,shm_bw_mb_s,gpu_temp_c\n"
+        + "\n".join(
+            f"{i * 2.0:.1f},{'calib_stg1' if i < 4 else 'closed_loop_10s'},6.2,8.1,72.0,210.0,6144.0,380.0,64.0"
+            for i in range(10)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    # Differentiate Stage 1 metrics so DEFAULT vs STAGE 1 deltas render clearly
+    s1_metrics = json.loads((s1_dir / "ao3k_scexao_metrics.json").read_text(encoding="utf-8"))
+    s1_metrics["psf_metrics"]["vis"]["final"]["strehl_peak"] = 0.25
+    s1_metrics["psf_metrics"]["nir"]["final"]["strehl_peak"] = 0.72
+    s1_metrics["wavefront_metrics"]["locations"]["final"]["quad_total_rms_nm"] = 140.0
+    (s1_dir / "ao3k_scexao_metrics.json").write_text(json.dumps(s1_metrics) + "\n", encoding="utf-8")
+
+    site_dir = tmp_path / "web_site_p2"
+    script = repo_root / "scripts" / "build-ao-web-report.py"
+    for rdir, slug, flag in (
+        (def_dir, "ao3k_scexao_default_m8", "--default"),
+        (s1_dir, "ao3k_stage1", "--stage1"),
+    ):
+        res = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "--report-dir",
+                str(rdir),
+                "--site-dir",
+                str(site_dir),
+                "--slug",
+                slug,
+                flag,
+            ],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, res.stderr + res.stdout
+
+    pub = site_dir / "public"
+    home_html = (pub / "index.html").read_text(encoding="utf-8")
+    sims_html = (pub / "simulations" / "index.html").read_text(encoding="utf-8")
+    opt_html = (pub / "ao3k_scexao_default_m8" / "optical.html").read_text(encoding="utf-8")
+    rt_html = (pub / "ao3k_scexao_default_m8" / "runtime.html").read_text(encoding="utf-8")
+    base_js = (pub / "assets" / "js" / "baseline-refs.js").read_text(encoding="utf-8")
+
+    # 1. Front-page Hero Showcase + DEFAULT vs STAGE 1 delta chips + deep link
+    assert 'class="hero-banner hero-split"' in home_html
+    assert 'class="hero-showcase"' in home_html
+    assert "wfs_psf_short_evolution.mp4" in home_html
+    assert "vs S1" in home_html
+    assert "?cmp=ao3k_scexao_default_m8,ao3k_stage1&amp;tab=visual" in home_html
+
+    # 2. Optical Explorer v2: Perturbations, LLOWFS, Linked Strip, Smooth, FFT, Baseline, Export
+    assert 'data-opt-tab="perturb"' in opt_html
+    assert 'data-opt-tab="lowfs"' in opt_html
+    assert 'data-opt-tab="strip"' in opt_html
+    assert 'id="opt-smooth-sel"' in opt_html
+    assert 'data-opt-domain="fft"' in opt_html
+    assert 'id="opt-baseline-sel"' in opt_html
+    assert 'id="opt-export-png"' in opt_html
+    assert 'id="opt-export-csv"' in opt_html
+    assert "perturb_timeseries" in opt_html
+    assert "lowfs_timeseries" in opt_html
+    assert "Peak wind gust" in opt_html
+
+    # 3. Shared baseline-refs.js contains both DEFAULT and STAGE 1
+    assert "window.CACAO_BASELINE_REFS=" in base_js
+    assert '"default"' in base_js
+    assert '"stage1"' in base_js
+
+    # 4. Runtime Explorer v2: Interactive Compute Timeline
+    assert 'id="rt-timeline-panel"' in rt_html
+    assert 'id="rt-ts-canvas"' in rt_html
+    assert "phase_spans" in rt_html
+
+    # 5. Comparison Studio: Delta mode, Scatter, Visual A/B Curtain, Param Diff Matrix, Share link
+    assert 'id="sim-delta-grp"' in sims_html
+    assert 'data-delta-mode="default"' in sims_html
+    assert 'data-delta-mode="stage1"' in sims_html
+    assert 'data-cmp-tab="scatter"' in sims_html
+    assert 'data-cmp-tab="visual"' in sims_html
+    assert 'data-cmp-tab="diff"' in sims_html
+    assert 'id="cmp-share-btn"' in sims_html
+    assert 'data-metric="nir_sr_pct"' in sims_html
+    assert '"figures":[' in sims_html
+    assert "psf_comparison_2x3.png" in sims_html
+
+
+def test_phase3_flagship_studios_and_live_runner_upgrades(
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify Phase 3 Video Studio, Interactive Bench SVG, Turbulence Sandbox, Live Flow & Runner."""
+    rep_dir = tmp_path / "p3_sim"
+    _create_synthetic_report(rep_dir)
+    # Multi-component .bench so Interactive SVG Optical Train renders
+    (rep_dir / "ao3k_scexao.bench").write_text(
+        "\n".join(
+            [
+                '[bench]',
+                'name = "subaru_ao3k_scexao"',
+                'out_beam = "b_pup"',
+                '',
+                '[dm.ao3k]',
+                'in = "b_pup"',
+                'out = "b_post_stg1"',
+                '',
+                '[splitter.dichroic_stg1]',
+                'in = "b_post_stg1"',
+                'out_refl = "b_nir_wfs"',
+                'out_trans = "b_stg2_in"',
+                '',
+                '[pyrwfs.wfs_nir]',
+                'in = "b_nir_wfs"',
+                'out = "csim_wfs_nir"',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    site_dir = tmp_path / "web_site_p3"
+    script = repo_root / "scripts" / "build-ao-web-report.py"
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--report-dir",
+            str(rep_dir),
+            "--site-dir",
+            str(site_dir),
+            "--slug",
+            "p3_sim",
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr + res.stdout
+
+    pub = site_dir / "public"
+    opt_html = (pub / "p3_sim" / "optical.html").read_text(encoding="utf-8")
+    cfg_html = (pub / "p3_sim" / "config.html").read_text(encoding="utf-8")
+    turb_html = (pub / "turbulence" / "index.html").read_text(encoding="utf-8")
+    algo_html = (pub / "algorithms" / "index.html").read_text(encoding="utf-8")
+    live_html = (pub / "live" / "index.html").read_text(encoding="utf-8")
+    run_html = (pub / "run" / "index.html").read_text(encoding="utf-8")
+
+    # 1. Synchronized WFS/PSF Telemetry Video Studio
+    assert 'id="telemetry-video-studio"' in opt_html
+    assert 'id="vs-video"' in opt_html
+    assert 'id="vs-scrubber-canvas"' in opt_html
+    assert 'id="video-studio-data"' in opt_html
+    assert "video_studio.js" in opt_html
+    assert (pub / "assets" / "js" / "video_studio.js").is_file()
+
+    # 2. Interactive SVG Optical Bench Diagram
+    assert 'id="bench-svg-panel"' in cfg_html
+    assert 'id="bench-svg-stage"' in cfg_html
+    assert 'id="bench-inspector"' in cfg_html
+    assert 'id="bench-topology-data"' in cfg_html
+    assert '"header":"dm.ao3k"' in cfg_html
+
+    # 3. Live Turbulence Profile & Subaru 4-Petal Pupil Sandbox + Runner Bridges
+    assert 'id="tc-sandbox"' in turb_html
+    assert 'id="tc-profile-canvas"' in turb_html
+    assert 'id="tc-pupil-canvas"' in turb_html
+    assert 'id="tc-launch-runner"' in turb_html
+    assert '"layers":[' in turb_html
+    assert 'id="algo-pipe-launch-runner"' in algo_html
+    algo_js = (pub / "assets" / "js" / "algorithms.js").read_text(encoding="utf-8")
+    assert "matchesPresetCodes" not in algo_js
+    assert "matchesStage1Config()" in algo_js
+    assert "collectPipeTransitive" in algo_js
+
+    # 4. Live Monitor & Simulation Runner Upgrades
+    assert 'id="live-pause-btn"' in live_html
+    assert 'id="live-notify-btn"' in live_html
+    assert 'id="live-flow-svg"' in live_html
+    assert 'id="live-chart-strehl-tip"' in live_html
+    assert 'id="run-scenario-grid"' in run_html
+    assert 'id="run-physics-strip"' in run_html
+    assert 'id="rp-r0"' in run_html
+
+
+def test_dynamic_figure_cards_sim_turbulence_and_tech_report(
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify in-place Dynamic Figure Cards, Static PNG download/toggle, heatmaps, and CSV pivot."""
+    import re
+
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf"
+        b"\xc0\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    site_dir = tmp_path / "web_site_dyn"
+    script = repo_root / "scripts" / "build-ao-web-report.py"
+
+    # 1. Synthetic simulation with CSV/DAT/JSON-backed figures
+    sim_dir = tmp_path / "dyn_sim"
+    sim_dir.mkdir(parents=True)
+    for fn in (
+        "wf_strehl_timeseries_4x1.png",
+        "mlat_latency_1x2.png",
+        "modal_gains_1x2.png",
+        "psf_radial_profiles.png",
+        "adc_dispersion_summary.png",
+        "perturb_summary_2x2.png",
+        "chromatic_passbands_2x1.png",
+        "psf_comparison_2x3.png",
+    ):
+        (sim_dir / fn).write_bytes(png_bytes)
+
+    (sim_dir / "REPORT.md").write_text(
+        "\n".join(
+            [
+                "# Dynamic Graphs Test Simulation",
+                "",
+                "## Polychromatic Passbands",
+                "",
+                "![Chromatic Passbands](chromatic_passbands_2x1.png)",
+                "",
+                "## Optical Performance",
+                "",
+                "![WFE & Strehl](wf_strehl_timeseries_4x1.png)",
+                "",
+                "![Latency](mlat_latency_1x2.png)",
+                "",
+                "![Modal Gains](modal_gains_1x2.png)",
+                "",
+                "![Radial PSF](psf_radial_profiles.png)",
+                "",
+                "![ADC Dispersion](adc_dispersion_summary.png)",
+                "",
+                "![Perturbations](perturb_summary_2x2.png)",
+                "",
+                "![PSF Raster](psf_comparison_2x3.png)",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (sim_dir / "wf_timeseries.csv").write_text(
+        "t_phys_s,raw_nm,stg1_nm,final_nm,final_in_ctrl_nm,final_out_ctrl_nm\n"
+        + "\n".join(
+            f"{i*0.05:.3f},{600+i},{120-i*0.5:.2f},{45-i*0.2:.2f},{30-i*0.1:.2f},32.0"
+            for i in range(40)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (sim_dir / "strehl_timeseries.csv").write_text(
+        "t_phys_s,vis_final_sr,nir_final_sr\n"
+        + "\n".join(f"{i*0.05:.3f},{0.60+i*0.002:.4f},{0.91+i*0.001:.4f}" for i in range(40))
+        + "\n",
+        encoding="utf-8",
+    )
+    (sim_dir / "perturb_timeseries.csv").write_text(
+        "t_s,wind_scale,wind_deg,burst_env,cn2_scale,vib_rms_nm,vib_tip_nm,vib_tilt_nm,vib_foc_nm,petal_rms_nm,petal_ptv_nm\n"
+        + "\n".join(
+            f"{i*0.1:.2f},{1.0+0.1*(i%3):.2f},{5.0*(i%4):.1f},0.2,1.1,44.0,30.0,28.0,8.0,500.0,1100.0"
+            for i in range(30)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (sim_dir / "ao3k_scexao_metrics.json").write_text(
+        json.dumps(
+            {
+                "loops": {
+                    "stage1_ao3k": {
+                        "mgain_curve": [0.45, 0.42, 0.38, 0.30, 0.20, 0.10],
+                        "mlat": {
+                            "phys_frame_ms": 1.0,
+                            "latency_fr": 2.15,
+                            "latency_phys_ms": 2.15,
+                            "dt_raw_fr": [-1.0, 0.0, 1.0, 2.0, 2.5, 3.0],
+                            "val_raw": [0.00012, 0.00015, 0.00045, 0.00420, 0.00310, 0.00060],
+                            "dt_med_fr": [-1.0, 0.0, 1.0, 2.15, 3.0],
+                            "val_med": [0.00012, 0.00016, 0.00050, 0.00435, 0.00058],
+                            "fit": {
+                                "base_fit": 0.00012,
+                                "amp_fit": 0.0042,
+                                "tau_fit_fr": 2.15,
+                                "sigma_fit_fr": 0.42,
+                                "r2": 0.98,
+                            },
+                        },
+                    },
+                    "stage2_scexao": {
+                        "mgain_curve": [0.35, 0.32, 0.28, 0.22],
+                        "mlat": {
+                            "phys_frame_ms": 0.5,
+                            "latency_fr": 1.85,
+                            "latency_phys_ms": 0.925,
+                            "dt_raw_fr": [-1.0, 1.0, 1.85, 3.0],
+                            "val_raw": [0.0001, 0.0005, 0.0038, 0.0004],
+                            "dt_med_fr": [-1.0, 1.0, 1.85, 3.0],
+                            "val_med": [0.0001, 0.0005, 0.0039, 0.0004],
+                        },
+                    },
+                },
+                "psf_metrics": {
+                    "vis": {
+                        "ld_mas": 19.4,
+                        "dl": {
+                            "rad_mas": [0.0, 10.0, 20.0, 40.0, 80.0],
+                            "rad_ld": [0.0, 0.52, 1.03, 2.06, 4.12],
+                            "rad_prof": [1.0, 0.35, 0.02, 0.005, 0.0008],
+                            "ee_grid_mas": [0.0, 10.0, 20.0, 40.0, 80.0],
+                            "ee_grid_val": [0.0, 0.42, 0.78, 0.89, 0.96],
+                            "strehl_peak": 1.0,
+                            "ee50_radius_mas": 12.1,
+                        },
+                        "final": {
+                            "rad_mas": [0.0, 10.0, 20.0, 40.0, 80.0],
+                            "rad_ld": [0.0, 0.52, 1.03, 2.06, 4.12],
+                            "rad_prof": [0.68, 0.24, 0.018, 0.007, 0.002],
+                            "ee_grid_mas": [0.0, 10.0, 20.0, 40.0, 80.0],
+                            "ee_grid_val": [0.0, 0.30, 0.58, 0.74, 0.86],
+                            "strehl_peak": 0.68,
+                            "ee50_radius_mas": 17.4,
+                        },
+                    },
+                    "nir": {
+                        "ld_mas": 42.8,
+                        "dl": {
+                            "rad_mas": [0.0, 20.0, 40.0, 80.0, 160.0],
+                            "rad_ld": [0.0, 0.47, 0.93, 1.87, 3.74],
+                            "rad_prof": [1.0, 0.38, 0.025, 0.006, 0.001],
+                            "ee_grid_mas": [0.0, 20.0, 40.0, 80.0, 160.0],
+                            "ee_grid_val": [0.0, 0.44, 0.80, 0.91, 0.97],
+                            "strehl_peak": 1.0,
+                            "ee50_radius_mas": 24.5,
+                        },
+                        "final": {
+                            "rad_mas": [0.0, 20.0, 40.0, 80.0, 160.0],
+                            "rad_ld": [0.0, 0.47, 0.93, 1.87, 3.74],
+                            "rad_prof": [0.92, 0.34, 0.023, 0.007, 0.0015],
+                            "ee_grid_mas": [0.0, 20.0, 40.0, 80.0, 160.0],
+                            "ee_grid_val": [0.0, 0.40, 0.74, 0.86, 0.94],
+                            "strehl_peak": 0.92,
+                            "ee50_radius_mas": 26.8,
+                        },
+                    },
+                },
+                "adc_dispersion": {
+                    "config": {"zenith_deg": 45.0, "lam_ref_um": 1.25},
+                    "curves": {
+                        "lambda_um": [0.60, 0.80, 1.25, 1.65, 2.20],
+                        "atm_mas": [180.0, 75.0, 0.0, -25.0, -40.0],
+                        "adc_mas": [-174.0, -72.0, 0.0, 24.0, 38.0],
+                        "res_par_mas": [6.0, 3.0, 0.0, -1.0, -2.0],
+                    },
+                    "bands": {
+                        "vis": {"atm_mas": 95.0, "res_mas": 4.2, "ld_mas": 19.4},
+                        "h": {"atm_mas": 28.0, "res_mas": 1.5, "ld_mas": 42.8},
+                    },
+                },
+                "chromaticity": {
+                    "lambda_bins_um": [0.60, 0.80, 1.20, 1.65],
+                    "beams": {"b_pup": {"ph_s_per_um": [4e9, 3e9, 2e9, 1e9]}},
+                    "sensors": [
+                        {
+                            "id": "vis_sci",
+                            "chan_lam_um": [0.70, 0.75, 0.80],
+                            "chan_weight": [0.3, 0.4, 0.3],
+                        }
+                    ],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    res_sim = subprocess.run(
+        [sys.executable, str(script), "--report-dir", str(sim_dir), "--site-dir", str(site_dir), "--slug", "dyn_sim"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_sim.returncode == 0, res_sim.stderr + res_sim.stdout
+
+    # 2. Synthetic technical report with 2D heatmap CSV + generic CSV match
+    tr_dir = tmp_path / "dyn_tr"
+    tr_dir.mkdir(parents=True)
+    for fn in ("fig5_2d_maps_el_az_vis_i.png", "fig_custom.png"):
+        (tr_dir / fn).write_bytes(png_bytes)
+    (tr_dir / "study_meta.json").write_text(
+        json.dumps({"report_type": "tech_report", "domain": "atmosphere-optics", "title": "Dynamic Tech Study"}),
+        encoding="utf-8",
+    )
+    (tr_dir / "REPORT.md").write_text(
+        "# Dynamic Tech Study\n\n![El-Az Map](fig5_2d_maps_el_az_vis_i.png)\n\n![Custom Curve](fig_custom.png)\n",
+        encoding="utf-8",
+    )
+    hm_rows = ["band_key,el_deg,zenith_deg,az_phi_deg,def_pv_mas,opt_pv_mas,gain_pv,opt_pup_pv_pct,opt_sat"]
+    for el in (30.0, 60.0, 90.0):
+        for az in (0.0, 90.0, 180.0):
+            hm_rows.append(f"VIS_600_800,{el},{90-el},{az},15.0,{1.0+el/100:.2f},10.0,0.05,{1 if el < 35 else 0}")
+    (tr_dir / "fig5_2d_maps_el_az_vis_i.csv").write_text("\n".join(hm_rows) + "\n", encoding="utf-8")
+    (tr_dir / "fig_custom.csv").write_text("x_hz,y_nm,z_nm\n10,12.5,4.1\n20,8.2,3.0\n40,5.1,2.2\n", encoding="utf-8")
+
+    res_tr = subprocess.run(
+        [sys.executable, str(script), "--report-dir", str(tr_dir), "--site-dir", str(site_dir), "--slug", "dyn_tr"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_tr.returncode == 0, res_tr.stderr + res_tr.stdout
+
+    pub = site_dir / "public"
+    opt_html = (pub / "dyn_sim" / "optical.html").read_text(encoding="utf-8")
+    cfg_html = (pub / "dyn_sim" / "config.html").read_text(encoding="utf-8")
+    turb_html = (pub / "turbulence" / "index.html").read_text(encoding="utf-8")
+    tr_html = (pub / "dyn_tr" / "index.html").read_text(encoding="utf-8")
+
+    # Simulation non-redundant dynamic cards (mlat, modal_gains, psf_radial, adc_dispersion)
+    # Redundant explorer duplicates (wf_strehl, perturb) and rasters (psf_comparison) stay static!
+    assert opt_html.count("dyn-fig-card") == 4
+    assert 'data-dyn-view="dynamic"' in opt_html
+    assert 'data-dyn-view="static"' in opt_html
+    assert 'class="btn-sm dyn-dl-static" href="mlat_latency_1x2.png" download' in opt_html
+    assert 'class="btn-sm dyn-dl-static" href="psf_radial_profiles.png" download' in opt_html
+    assert 'class="btn-sm dyn-dl-static" href="adc_dispersion_summary.png" download' in opt_html
+    assert 'href="wf_strehl_timeseries_4x1.png" download' not in opt_html
+    assert 'href="perturb_summary_2x2.png" download' not in opt_html
+    assert 'src="wf_strehl_timeseries_4x1.png"' in opt_html
+    assert 'src="psf_comparison_2x3.png"' in opt_html
+    assert "dynamic_charts.js" in opt_html
+    assert "dyn-fig-card" in cfg_html and 'src="chromatic_passbands_2x1.png"' in cfg_html
+    assert "dynamic_charts.js" in cfg_html
+
+    # Turbulence page: 2 curated dynamic charts (profile+3D wind column, vibrations); wind_dynamics & petaling stay static
+    assert turb_html.count("dyn-fig-card") == 2
+    assert 'href="turb_profile_and_spectrum_2x2.png" download' in turb_html
+    assert 'href="turb_vibrations_2x2.png" download' in turb_html
+    assert 'href="turb_petaling_lwe_2x2.png" download' not in turb_html
+    assert '"type":"wind3d"' in turb_html
+    assert "dynamic_charts.js" in turb_html
+
+    # Tech report: 3D polar sky dome + log-color heatmap + generic fallback + CSV Pivot Explorer
+    assert tr_html.count("dyn-fig-card") >= 3  # fig5 + fig_custom + pivot card
+    assert '"type":"surface3d"' in tr_html
+    assert '"type":"heatmap"' in tr_html
+    assert '"log_z":true' in tr_html
+    assert '"type":"pivot"' in tr_html
+    assert 'id="interactive-dataset-explorer"' in tr_html
+    assert 'href="fig5_2d_maps_el_az_vis_i.png" download' in tr_html
+    assert "dynamic_charts.js" in tr_html
+
+    # Validate every embedded dyn-chart-spec JSON across all generated pages
+    for page_txt in (opt_html, cfg_html, turb_html, tr_html):
+        assert "<style" not in page_txt.lower()
+        specs = re.findall(
+            r'<script type="application/json" class="dyn-chart-spec">(.*?)</script>',
+            page_txt,
+            flags=re.DOTALL,
+        )
+        assert specs, "Expected embedded dynamic chart specs"
+        for raw in specs:
+            parsed = json.loads(raw.replace("<\\/", "</"))
+            assert isinstance(parsed, dict)
+
+    # Verify engine JS capabilities staged in public/assets/js/dynamic_charts.js
+    dyn_js = (pub / "assets" / "js" / "dynamic_charts.js").read_text(encoding="utf-8")
+    for token in (
+        "Measure Δ",
+        "PSD (FFT)",
+        "Log X",
+        "Log Y",
+        "exportSnapshotPNG",
+        "exportCSV",
+        "openFullscreen",
+        "_drawHeatmapSlices",
+        "computeHannPSD",
+        "cacao:themechange",
+        "adaptColor",
+        "_drawSurface3DPanel",
+        "_drawWind3DPanel",
+        "_drawCurve3DPanel",
+        "_drawTensor3DPanel",
+        "log_z",
+        "reverse_x",
+        "y2_scale",
+        "sat_mask",
+        "swim_bands",
+    ):
+        assert token in dyn_js, f"Missing interactive feature token {token!r} in dynamic_charts.js"
+
+
+def test_dynamic_figure_static_parity_and_3d_views(
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Wave 4 regression suite: verify static-vs-dynamic parity, 3D views, and non-redundancy."""
+    import struct
+
+    sys.path.insert(0, str(repo_root / "scripts"))
+    from report_site.extractors.chart_specs import (
+        extract_sim_dynamic_charts,
+        extract_tech_report_dynamic_charts,
+        extract_turbulence_dynamic_charts,
+    )
+    from report_site.markdown.parser import render_dynamic_figure_card
+
+    # 1. Turbulence parity checks
+    turb = extract_turbulence_dynamic_charts()
+    assert set(turb.keys()) == {"turb_profile_and_spectrum_2x2.png", "turb_vibrations_2x2.png"}
+
+    prof = turb["turb_profile_and_spectrum_2x2.png"]
+    assert len(prof["views"]) == 2
+    p2x2 = prof["views"][0]["panels"]
+    assert len(p2x2) == 4
+    # Panel 1: BL/FA per-bar colors
+    assert len(p2x2[0]["series"][0]["colors"]) == len(p2x2[0]["categories"])
+    # Panel 2: speed reference circles + Cn2-scaled marker sizes
+    assert len(p2x2[1]["circles"]) >= 3
+    assert len(p2x2[1]["series"][0]["marker_sizes"]) == len(p2x2[1]["series"][0]["x"])
+    # Panel 3: structure function sqrt(D_OPD) in nm (not spatial PSD k^-11/3)
+    assert "D_OPD" in p2x2[2]["title"] and p2x2[2]["y_unit"] == "nm"
+    # Panel 4: dual Y-axis with Pupil OPD RMS on y_axis=2 and r0 @ 1.65 um
+    assert any(s.get("y_axis") == 2 for s in p2x2[3]["series"])
+    assert any("1.65" in s["name"] for s in p2x2[3]["series"])
+    # View 2: 3D wind column
+    assert prof["views"][1]["type"] == "wind3d"
+
+    vib = turb["turb_vibrations_2x2.png"]
+    assert len(vib["panels"]) == 4
+    # Panel 1: Z2-Z6 AR(2) PSD (5 Zernike series)
+    assert len(vib["panels"][0]["series"]) == 5
+    # Panel 2: Reverse-cumulative RMS (>= f) decreases monotonically with frequency
+    rcum_y = vib["panels"][1]["series"][0]["y"]
+    assert rcum_y[0] > rcum_y[-1] and rcum_y[0] > 40.0 and rcum_y[-1] < 5.0
+    # Panel 3: 0.5 s stochastic beating realization
+    assert vib["panels"][2]["x"][-1] >= 490.0 and len(vib["panels"][2]["series"]) == 4
+    # Panel 4: Per-line RMS bar chart
+    assert vib["panels"][3]["type"] == "bar"
+
+    # 2. Pure-stdlib 3D tensor .npy reader for dm64_dyn_rm_calib (runs even without _work/)
+    dm_dir = tmp_path / "dm64_dyn_rm_calib"
+    (dm_dir / "raw_calib").mkdir(parents=True)
+    n_tau, n_m = 24, 28
+    hdr = f"{{'descr': '<f4', 'fortran_order': False, 'shape': ({n_tau}, {n_m}, {n_m}), }}".encode("ascii")
+    pad_len = (16 - (10 + len(hdr) + 1) % 16) % 16
+    hdr_padded = hdr + b" " * pad_len + b"\n"
+    vals = []
+    for k in range(n_tau):
+        env = 0.0 if k < 8 else (1.0 - 0.5 ** (k - 7))
+        for i in range(n_m):
+            for j in range(n_m):
+                vals.append(env if i == j else (0.04 * env if abs(i - j) == 1 else 0.0))
+    npy_bytes = b"\x93NUMPY\x01\x00" + struct.pack("<H", len(hdr_padded)) + hdr_padded + struct.pack(f"<{len(vals)}f", *vals)
+    (dm_dir / "raw_calib" / "modal28_m3_norm.npy").write_bytes(npy_bytes)
+    (dm_dir / "dm64_dyn_rm_metrics.json").write_text(
+        json.dumps({"dt_us": 125.0, "q0_bin": 8, "n_modes": 28, "n_bins": n_tau}),
+        encoding="utf-8",
+    )
+    dm_charts, _ = extract_tech_report_dynamic_charts(dm_dir, "dm64_dyn_rm_calib", src_dir=dm_dir)
+    assert "dm64_3drm_modal_28x28_2x2.png" in dm_charts
+    dm_sp = dm_charts["dm64_3drm_modal_28x28_2x2.png"]
+    assert dm_sp["views"][0]["type"] == "tensor3d"
+    assert len(dm_sp["views"][0]["lags_ms"]) == len(dm_sp["views"][0]["slices"])
+    assert len(dm_sp["views"][0]["slices"][0]) == 28
+    assert dm_sp["views"][1]["type"] == "multi" and len(dm_sp["views"][1]["panels"]) == 2
+
+    # 3. default_view="static" + 3D badge HTML rendering check
+    wl_dir = tmp_path / "sim_wl"
+    wl_dir.mkdir()
+    (wl_dir / "windlayers_summary.json").write_text(
+        json.dumps(
+            {
+                "layers": [
+                    {"index": 0, "vx_mps": 6.5, "vy_mps": -2.1, "speed_mps": 6.8, "z_m": 2500.0, "zerr_m": 400.0, "coh": 0.15, "frac_k": 0.36},
+                    {"index": 1, "vx_mps": 14.0, "vy_mps": -4.0, "speed_mps": 14.6, "z_m": 8000.0, "zerr_m": 300.0, "coh": 0.85, "frac_k": 0.04},
+                ],
+                "ground_truth_layers": [
+                    {"index": 0, "vx_mps": 6.2, "vy_mps": -2.0, "z_los_m": 2400.0, "cn2_frac": 0.36, "regime": "BL"},
+                    {"index": 1, "vx_mps": 15.0, "vy_mps": -3.0, "z_los_m": 8500.0, "cn2_frac": 0.04, "regime": "Free Atm"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    sim_charts = extract_sim_dynamic_charts(wl_dir, {})
+    assert list(sim_charts.keys()) == ["pyrwfs_windlayers_2x2.png"]
+    wl_sp = sim_charts["pyrwfs_windlayers_2x2.png"]
+    assert wl_sp["default_view"] == "static"
+    assert wl_sp["views"][0]["type"] == "wind3d"
+    # Symbol size scales strictly with WFE amplitude (sqrt(frac_k) & sqrt(cn2_frac)), NOT coherence
+    rec_pts = wl_sp["views"][0]["series"][0]["points"]
+    gt_pts = wl_sp["views"][0]["series"][1]["points"]
+    assert rec_pts[0]["r"] > rec_pts[1]["r"] * 2.0  # sqrt(0.36)=0.6 vs sqrt(0.04)=0.2 (3x WFE amp)
+    assert abs(rec_pts[0]["r"] - gt_pts[0]["r"]) < 0.2  # same common WFE-amp scale for rec & truth
+    alt_panels = wl_sp["views"][1]["panels"]
+    assert len(alt_panels[0]["series"][0]["marker_sizes"]) == 2
+    assert len(alt_panels[1]["series"][0]["marker_sizes"]) == 2
+    card_html = render_dynamic_figure_card("Wind Layers", "pyrwfs_windlayers_2x2.png", wl_sp)
+    assert 'data-dyn-state="static"' in card_html
+    assert "Static + 3D" in card_html
+    assert 'class="dyn-fig-live hidden"' in card_html
+
+    # 4. Real _work/ parity assertions (when workspace reports are present on disk)
+    work = repo_root / "_work"
+    if (work / "chromatic_dispersion_report" / "fig1_instrument_dispersion_and_aberrations.csv").is_file():
+        cd_dir = work / "chromatic_dispersion_report"
+        cd_charts, _ = extract_tech_report_dynamic_charts(cd_dir, "chromatic_dispersion_report", src_dir=cd_dir)
+        assert len(cd_charts) == 8
+        assert len(cd_charts["fig1_instrument_dispersion_and_aberrations.png"]["panels"]) == 4
+        assert len(cd_charts["fig2_instrument_band_budget_summary.png"]["panels"]) == 4
+        # fig3/fig4: phi defaults to 90 deg, non-flat X=dAz, 1 l/D circle, curve3d view
+        f3 = cd_charts["fig3_2d_dispersion_trajectories_vis_i.png"]
+        phi_grp = next(g for g in f3["view_groups"] if g["key"] == "phi")
+        assert str(phi_grp.get("default", phi_grp["options"][0]["val"])) == "90"
+        v2d = next(v for v in f3["views"] if v["id"] == "VIS_600_800|90|2d")
+        assert "Az" in v2d["x_label"] and "El" in v2d["y_label"]
+        assert v2d["circles"] and any(s.get("hidden_by_default") for s in v2d["series"])
+        opt_s = next(s for s in v2d["series"] if not s.get("hidden_by_default"))
+        assert max(opt_s["x"]) - min(opt_s["x"]) > 0.0
+        assert any(v.get("type") == "curve3d" for v in f3["views"])
+        # fig5/fig6: log_z, sat_mask, polar surface3d
+        f5 = cd_charts["fig5_2d_maps_el_az_vis_i.png"]
+        s3d = next(v for v in f5["views"] if v.get("type") == "surface3d")
+        hm = next(v for v in f5["views"] if v.get("type") == "heatmap")
+        assert s3d["polar"] is True and s3d["log_z"] is True and hm["log_z"] is True
+        assert hm.get("sat_mask") is not None
+        # fig7: log_y, reverse_x, all 3 azimuths
+        f7 = cd_charts["fig7_elevation_azimuth_curves_all_bands.png"]
+        assert f7["views"][0]["log_y"] is True and f7["views"][0]["reverse_x"] is True
+        assert len(f7["views"][0]["series"]) >= 6
+        # fig8: 4 panels incl. hardware_swap
+        f8 = cd_charts["fig8_adc_angles_pupil_shear_and_configs.png"]
+        assert len(f8["panels"]) == 4
+
+    if (work / "chromaticity_report" / "chromaticity_report_data.json").is_file():
+        ch_dir = work / "chromaticity_report"
+        ch_charts, _ = extract_tech_report_dynamic_charts(ch_dir, "chromaticity_report", src_dir=ch_dir)
+        assert "fig1_atmospheric_model_and_phase_scaling.png" not in ch_charts
+        assert ch_charts["fig2_chromatic_wfe_vs_zenith.png"]["views"][0]["panels"][0]["log_y"] is True
+        f4 = ch_charts["fig4_dual_wavelength_extrapolation_performance.png"]
+        assert f4["views"][0]["panels"][1]["log_x"] is True and f4["views"][0]["panels"][1]["log_y"] is True
+        assert sum(1 for v in f4["views"] if v.get("type") == "surface3d") == 2
+        assert ch_charts["fig5_engineering_trades_and_baselines.png"]["default_view"] == "static"
+
+    if (work / "framerate_report" / "framerate_metrics.json").is_file():
+        fr_dir = work / "framerate_report"
+        fr_charts, _ = extract_tech_report_dynamic_charts(fr_dir, "framerate_report", src_dir=fr_dir)
+        assert len(fr_charts["fig2_master_wfe_vs_framerate_2x2.png"]["panels"]) == 4
+        assert len(fr_charts["fig3_spatial_resolution_and_dm_cutoff_2x2.png"]["panels"]) == 4
+
+    if (work / "predictive_control_report" / "predictive_control_comparison.json").is_file():
+        pr_dir = work / "predictive_control_report"
+        pr_charts, _ = extract_tech_report_dynamic_charts(pr_dir, "predictive_control_report", src_dir=pr_dir)
+        assert "ar_order_psf_and_compute_2x3.png" not in pr_charts
+        ar_sp = pr_charts["ar_order_optical_coro_summary_2x3.png"]
+        assert len(ar_sp["panels"]) == 6
+        assert len(ar_sp["panels"][0]["categories"]) == 8
+
+    if (work / "unmod_pyrwfs_bias_report" / "unmod_pyrwfs_bias_data.json").is_file():
+        ub_dir = work / "unmod_pyrwfs_bias_report"
+        ub_charts, _ = extract_tech_report_dynamic_charts(ub_dir, "unmod_pyrwfs_bias_report", src_dir=ub_dir)
+        assert set(ub_charts.keys()) == {"fig2_unmod_bias_modulation_scaling.png"}
+        ub2 = ub_charts["fig2_unmod_bias_modulation_scaling.png"]
+        assert ub2["default_view"] == "static"
+        assert any(v.get("type") == "surface3d" for v in ub2["views"])
+
+    for static_slug in ("calib_2wfs1dm_report", "dm_dynamics_report", "dm_preshaper_demo"):
+        sd = work / static_slug
+        if sd.is_dir():
+            sc, _ = extract_tech_report_dynamic_charts(sd, static_slug, src_dir=sd)
+            assert sc == {}, f"Expected static-only figures for {static_slug}, got {list(sc.keys())}"
+
+
+def test_optical_page_deduplication_and_subpage_routing(
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify optical.html removes duplicated EOF/video/calib/perturbation blocks & routes cleanly."""
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf"
+        b"\xc0\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    sim_dir = tmp_path / "dedup_sim"
+    sim_dir.mkdir(parents=True)
+    for fn in (
+        "psf_comparison_2x3.png",
+        "psf_radial_profiles.png",
+        "wf_stats_2x3.png",
+        "wf_strehl_timeseries_4x1.png",
+        "perturb_summary_2x2.png",
+        "psf_inst_vis_5x3.png",
+        "dm_samples_5x4.png",
+        "wfs_samples_5x4.png",
+        "modal_gains_1x2.png",
+        "mlat_latency_1x2.png",
+        "selfrm_summary_2x4.png",
+        "predictive_control_summary_2x2.png",
+        "eof_pf_matrix_3d.png",
+        "eof_pf_lag_slices.png",
+        "pyrwfs_flux_strehl_2x2.png",
+    ):
+        (sim_dir / fn).write_bytes(png_bytes)
+    for mp4 in ("wfs_psf_short_evolution.mp4", "wfs_psf_full_evolution.mp4"):
+        (sim_dir / mp4).write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom")
+
+    (sim_dir / "pyrwfs_tlm_summary.json").write_text(
+        json.dumps(
+            {
+                "stages": {
+                    "stage1": {
+                        "label": "Stage 1",
+                        "rate_hz": 1000.0,
+                        "f_pup_mean": 0.78,
+                        "strehl_proxy_mean": 0.62,
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (sim_dir / "ao3k_scexao_metrics.json").write_text(
+        json.dumps(
+            {
+                "predictive_control": {
+                    "enabled": True,
+                    "pf_mode": "eof",
+                    "pf_blocksize": 32,
+                    "pf_order": 24,
+                    "stage1": {"pflatency_fr": 2.4, "var_red_pct": 52.0},
+                },
+                "loops": {
+                    "stage1_ao3k": {
+                        "mgain_curve": [0.45, 0.40, 0.32, 0.20],
+                        "mlat": {
+                            "phys_frame_ms": 1.0,
+                            "latency_fr": 2.1,
+                            "latency_phys_ms": 2.1,
+                            "dt_med_fr": [-1.0, 0.0, 2.1, 4.0],
+                            "val_med": [0.0001, 0.0002, 0.0041, 0.0003],
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (sim_dir / "REPORT.md").write_text(
+        "\n".join(
+            [
+                "# Deduplication Test Run",
+                "",
+                "## Long-Exposure PSF Summary",
+                "",
+                "| Band | Strehl |",
+                "| :--- | ---: |",
+                "| H | 83.0% |",
+                "",
+                "## Wavefront OPD Statistics (20000 frames, 10.00 s)",
+                "",
+                "| Plane | RMS [nm] |",
+                "| :--- | ---: |",
+                "| Final | 110.0 |",
+                "",
+                "## PSOL Predictive Control Performance (`Block-EOF(B=32, P=24)`)",
+                "",
+                "![Pred Summary](predictive_control_summary_2x2.png)",
+                "",
+                "![3D PF](eof_pf_matrix_3d.png)",
+                "",
+                "### Closed-Loop Modal Whiteness Audit (`cacao-fpsexec-modalwhite`)",
+                "",
+                "| Stage | `Q_vw_b0` |",
+                "| :--- | ---: |",
+                "| Stage 1 | `80.51` |",
+                "",
+                "## Temporal Evolution Summary",
+                "",
+                "### Pupil RMS Wavefront Error vs Time",
+                "",
+                "| Plane | Mean [nm] |",
+                "| :--- | ---: |",
+                "| Final | 106.9 |",
+                "",
+                "### Short-Timescale WFS & PSF Evolution (Video)",
+                "",
+                "![Short](wfs_psf_short_evolution.mp4)",
+                "",
+                "### Full-Duration Real-Time WFS & PSF Evolution (Video)",
+                "",
+                "![Full](wfs_psf_full_evolution.mp4)",
+                "",
+                "## Figures",
+                "",
+                "### Long-Exposure PSF & Wavefront Summary",
+                "",
+                "- ![PSF Comp](psf_comparison_2x3.png)",
+                "- ![PSF Rad](psf_radial_profiles.png)",
+                "- ![WF Stats](wf_stats_2x3.png)",
+                "",
+                "### Time-Series & Sampled Instant Snapshots (S1-S5)",
+                "",
+                "- ![TS](wf_strehl_timeseries_4x1.png)",
+                "- ![Perturb](perturb_summary_2x2.png)",
+                "- ![Vis Inst](psf_inst_vis_5x3.png)",
+                "- ![DM Inst](dm_samples_5x4.png)",
+                "- ![WFS Inst](wfs_samples_5x4.png)",
+                "",
+                "### Loop Calibration, Latency & Modal Control",
+                "",
+                "- ![Modal Gains](modal_gains_1x2.png)",
+                "- ![Latency](mlat_latency_1x2.png)",
+                "- ![selfRM](selfrm_summary_2x4.png)",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    site_dir = tmp_path / "web_dedup"
+    script = repo_root / "scripts" / "build-ao-web-report.py"
+    res = subprocess.run(
+        [sys.executable, str(script), "--report-dir", str(sim_dir), "--site-dir", str(site_dir), "--slug", "dedup_sim"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr + res.stdout
+
+    pub = site_dir / "public" / "dedup_sim"
+    opt_html = (pub / "optical.html").read_text(encoding="utf-8")
+    eof_html = (pub / "eof.html").read_text(encoding="utf-8")
+    cfg_html = (pub / "config.html").read_text(encoding="utf-8")
+    pyr_html = (pub / "pyrwfs.html").read_text(encoding="utf-8")
+
+    # 1. optical.html has ZERO duplicated EOF, video, loop-calibration, perturbation, or PyWFS-snapshot blocks
+    assert opt_html.count("<video ") == 1
+    assert 'id="vs-video"' in opt_html
+    assert 'id="eof-pf-panel"' not in opt_html
+    assert "predictive_control_summary_2x2.png" not in opt_html
+    assert "eof_pf_matrix_3d.png" not in opt_html
+    assert "Closed-Loop Modal Whiteness Audit" not in opt_html
+    assert "perturb_summary_2x2.png" not in opt_html
+    assert "modal_gains_1x2.png" not in opt_html
+    assert "mlat_latency_1x2.png" not in opt_html
+    assert "selfrm_summary_2x4.png" not in opt_html
+    assert "wfs_samples_5x4.png" not in opt_html
+    assert '<h2 id="figures"' not in opt_html
+    # Co-located PSF & WF figures + collapsible temporal/snapshots drawer
+    assert opt_html.index("psf_comparison_2x3.png") < opt_html.index('<h2 id="wavefront-opd-statistics')
+    assert opt_html.index("wf_stats_2x3.png") < opt_html.index('<details class="report-details" id="temporal-snapshots-details">')
+    assert '<details class="report-details" id="temporal-snapshots-details">' in opt_html
+    assert "psf_inst_vis_5x3.png" in opt_html
+
+    # 2. eof.html owns EOF figures + Modal Whiteness Audit table
+    assert "Closed-Loop Modal Whiteness Audit" in eof_html
+    assert "80.51" in eof_html
+    assert "predictive_control_summary_2x2.png" in eof_html
+    assert "eof_pf_matrix_3d.png" in eof_html
+
+    # 3. config.html owns Loop Calibration (interactive!) + Perturbations plot
+    assert 'id="loop-calibration-latency-modal-control"' in cfg_html
+    assert "modal_gains_1x2.png" in cfg_html
+    assert "mlat_latency_1x2.png" in cfg_html
+    assert "selfrm_summary_2x4.png" in cfg_html
+    assert "perturb_summary_2x2.png" in cfg_html
+    assert "dynamic_charts.js" in cfg_html
+
+    # 4. pyrwfs.html owns instantaneous PyWFS snapshots
+    assert "wfs_samples_5x4.png" in pyr_html
+
+
+def test_time_varying_windlayers_reconstruction_and_web_rendering(tmp_path):
+    """Verify time-varying truth alignment, wl1_history.csv, per-regime snapshots & pyrwfs.html."""
+    import math
+    import numpy as np
+    from astropy.io import fits
+
+    cacaosim_scripts = Path(__file__).resolve().parents[2] / "cacaosim" / "scripts"
+    if str(cacaosim_scripts) not in sys.path:
+        sys.path.insert(0, str(cacaosim_scripts))
+    from ao_report.tlm_loaders import load_windlayers_metrics
+
+    scripts_dir = Path(__file__).resolve().parents[1] / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    from report_site.builder import build_site
+    from report_site.extractors.chart_specs import extract_sim_dynamic_charts
+
+    rep_dir = tmp_path / "tv_wl_sim"
+    rep_dir.mkdir()
+    (rep_dir / "REPORT.md").write_text("# TV Windlayers Sim\n\n## Overview\n\nTest.\n", encoding="utf-8")
+    (rep_dir / "ao3k_scexao_metrics.json").write_text(
+        json.dumps({"schema_version": 1, "preset": "STAGE1", "phys_time_s": 30.0}),
+        encoding="utf-8",
+    )
+    (rep_dir / "run_options.json").write_text(
+        json.dumps(
+            {
+                "options": {
+                    "zenith_deg": 30.0,
+                    "disp_pa_deg": 0.0,
+                    "atmturb_fresnel": 2,
+                    "wind_var": 0,
+                    "wind_burst": 0,
+                    "regime_profile": "standard",
+                    "phys_time": 30.0,
+                    "wfs1_rate": 1000,
+                    "windlayers1": 1,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    reg_sched = {
+        "schema_version": 1,
+        "profile": "standard",
+        "ramp_s": 0.5,
+        "base_seeing_arcsec": 0.8,
+        "warmup_sec": 0.0,
+        "science_sec": 30.0,
+        "warmup_segments": [],
+        "science_segments": [
+            {"id": "R0", "label": "Nominal", "t_start_s": 0.0, "t_end_s": 10.0, "wind_spd_scale": 1.0, "wind_rot_deg": 0.0, "seeing_scale": 1.0, "seeing_arcsec": 0.8, "prev_id": "R0"},
+            {"id": "R1", "label": "Fast +55° / Degraded Seeing", "t_start_s": 10.0, "t_end_s": 20.0, "wind_spd_scale": 1.35, "wind_rot_deg": 55.0, "seeing_scale": 1.15, "seeing_arcsec": 0.92, "prev_id": "R0"},
+            {"id": "R2", "label": "Slow -50° / Good Seeing", "t_start_s": 20.0, "t_end_s": 30.0, "wind_spd_scale": 0.65, "wind_rot_deg": -50.0, "seeing_scale": 0.7, "seeing_arcsec": 0.56, "prev_id": "R1"},
+        ],
+    }
+    (rep_dir / "regime_schedule.json").write_text(json.dumps(reg_sched), encoding="utf-8")
+
+    # Build deterministic perturb_timeseries.csv following the 3 regimes exactly
+    p_lines = ["frame,t_phys_s,wind_scale,wind_deg,burst_env,cn2_scale"]
+    for i in range(61):
+        ts = 0.5 * i
+        if ts < 10.0:
+            ws, wd = 1.0, 0.0
+        elif ts < 20.0:
+            ws, wd = 1.35, 55.0
+        else:
+            ws, wd = 0.65, -50.0
+        p_lines.append(f"{i+1},{ts:.3f},{ws:.4f},{wd:.3f},0.0000,1.0000")
+    (rep_dir / "perturb_timeseries.csv").write_text("\n".join(p_lines) + "\n", encoding="utf-8")
+
+    # Helper to construct synthetic 2-layer FITS table (BL GT0 + Jet GT4) rotated/scaled for a regime
+    def _rot_vec(vx0, vy0, sc, deg):
+        rad = math.radians(deg)
+        vx = sc * (math.cos(rad) * vx0 - math.sin(rad) * vy0)
+        vy = sc * (math.sin(rad) * vx0 + math.cos(rad) * vy0)
+        return vx, vy, math.hypot(vx, vy), (math.degrees(math.atan2(vy, vx)) + 360.0) % 360.0
+
+    def _make_tbl(sc, deg):
+        arr = np.zeros((6, 16), dtype=np.float32)
+        # Nominal GT0=(-0.654,-5.601), GT4=(21.981,-0.792) at zenith=30 deg
+        for idx, (vx0, vy0, z_m, fk) in enumerate(((-0.654, -5.601, 20.0, 0.55), (21.981, -0.792, 9000.0, 0.25))):
+            vx, vy, spd, ang = _rot_vec(vx0, vy0, sc, deg)
+            arr[idx] = [vx, vy, spd, ang, 80.0, 0.2, 0.01, 0.01, fk, 0.01, z_m, 250.0, 0.45, z_m, z_m, 1.0]
+        return arr
+
+    fits.writeto(rep_dir / "wl1_layers_R0.fits", _make_tbl(1.00, 0.0), overwrite=True)
+    fits.writeto(rep_dir / "wl1_layers_R1.fits", _make_tbl(1.35, 55.0), overwrite=True)
+    fits.writeto(rep_dir / "wl1_layers_R2.fits", _make_tbl(0.65, -50.0), overwrite=True)
+    fits.writeto(rep_dir / "wl1_layers.fits", _make_tbl(0.65, -50.0), overwrite=True)
+    (rep_dir / "wl1_info.txt").write_text(
+        " --- frate FLOAT64 1000.0 2\n"
+        " --- tavg FLOAT64 1.8 2\n"
+        " --- tupdate FLOAT64 0.5 2\n"
+        " --- res.nframes INT64 30000 15000\n"
+        " --- res.nblocks INT64 20 60\n"
+        " --- res.nupdates INT64 60 60\n"
+        " --- res.tint FLOAT64 1.75 60\n"
+        " --- res.diampix FLOAT64 76.8 2\n"
+        " --- res.dx FLOAT64 0.1035 2\n"
+        " --- res.bg FLOAT64 100.0 2\n",
+        encoding="utf-8",
+    )
+    (rep_dir / "wl1_report.txt").write_text("# windlayers: 1800 frames, 1.8 s, 2 layers\n", encoding="utf-8")
+    (rep_dir / "wl1_meta.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "sci_start_wfs_cnt0": 10000,
+                "sci_end_wfs_cnt0": 40000,
+                "frate_hz": 1000.0,
+                "phys_time_s": 30.0,
+                "tavg_s": 1.8,
+                "tupdate_s": 0.5,
+                "history_csv": "wl1_history.csv",
+                "snapshots": [
+                    {"id": "R0", "t_phys_s": 10.0, "wfs_cnt0": 20000, "tint_s": 1.75, "nblocks": 15, "layers_fits": "wl1_layers_R0.fits"},
+                    {"id": "R1", "t_phys_s": 20.0, "wfs_cnt0": 30000, "tint_s": 1.75, "nblocks": 15, "layers_fits": "wl1_layers_R1.fits"},
+                    {"id": "R2", "t_phys_s": 30.0, "wfs_cnt0": 40000, "tint_s": 1.75, "nblocks": 15, "layers_fits": "wl1_layers_R2.fits"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    # Write synthetic per-update wl1_history.csv spanning all 3 regimes
+    h_lines = [
+        "update_idx,wfs_cnt0,nframes_cum,c_nframes,nblocks,tint_s,ksign,zvalid,"
+        "layer_idx,vx_mps,vy_mps,speed_mps,dir_deg,snr,pk_k,pk_i,pk_x,frac_k,frac_i,"
+        "z_m,zerr_m,coh,z_axis_m,z_diag_m"
+    ]
+    for uid in range(1, 31):
+        ts = float(uid)
+        wcnt = 10000 + uid * 1000
+        sc, deg = (1.0, 0.0) if ts <= 10.0 else ((1.35, 55.0) if ts <= 20.0 else (0.65, -50.0))
+        for lidx, (vx0, vy0, z_m, fk) in enumerate(((-0.654, -5.601, 20.0, 0.55), (21.981, -0.792, 9000.0, 0.25))):
+            vx, vy, spd, ang = _rot_vec(vx0, vy0, sc, deg)
+            h_lines.append(
+                f"{uid},{wcnt},{uid*1000},1800,15,1.7500,1,1,{lidx},"
+                f"{vx:.4f},{vy:.4f},{spd:.4f},{ang:.2f},80.00,0.20000,0.01000,0.01000,{fk:.5f},0.01000,"
+                f"{z_m:.1f},250.0,0.4500,{z_m:.1f},{z_m:.1f}"
+            )
+    (rep_dir / "wl1_history.csv").write_text("\n".join(h_lines) + "\n", encoding="utf-8")
+
+    # Stub PNGs so pyrwfs.html renders both figure cards
+    for png_name in ("pyrwfs_windlayers_2x2.png", "pyrwfs_windlayers_evolution.png"):
+        (rep_dir / png_name).write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    wl_res = load_windlayers_metrics(str(rep_dir), zenith_deg=30.0)
+    assert wl_res is not None
+    assert wl_res["is_time_varying"] is True
+    assert wl_res["snapshot_window"]["regime_id"] == "R2"
+    # Nominal base layers remain unrotated (for tlm_wind.c), while realized truth matches R2
+    assert abs(wl_res["ground_truth_nominal_layers"][4]["speed_mps"] - 22.0) < 0.1
+    assert abs(wl_res["ground_truth_layers"][4]["speed_mps"] - 14.3) < 0.2
+    assert wl_res["n_matched_gt"] == 2
+    assert all(l["dv_mps"] < 0.2 for l in wl_res["layers"])
+    assert len(wl_res["regime_snapshots"]) == 3
+    assert [s["id"] for s in wl_res["regime_snapshots"]] == ["R0", "R1", "R2"]
+    assert all(s["n_matched_gt"] == 2 for s in wl_res["regime_snapshots"])
+
+    evo = wl_res["evolution"]
+    assert evo["source"] == "wl1_history"
+    assert evo["has_per_layer_history"] is True
+    assert len(evo["layer_points"]) == 60
+    per_r = evo["tracking_metrics"]["per_regime"]
+    assert [r["id"] for r in per_r] == ["R0", "R1", "R2"]
+    assert all(r["jet_detect_pct"] == 100.0 and r["bl_detect_pct"] == 100.0 for r in per_r)
+
+    # Verify dynamic chart specs include both snapshot (with per-regime hodographs) and evolution
+    dyn = extract_sim_dynamic_charts(rep_dir, {})
+    assert "pyrwfs_windlayers_2x2.png" in dyn
+    assert "pyrwfs_windlayers_evolution.png" in dyn
+    wl_vids = [v["id"] for v in dyn["pyrwfs_windlayers_2x2.png"]["views"]]
+    assert wl_vids == ["wind3d", "panels2d", "regimes_hodo"]
+    ev_vids = [v["id"] for v in dyn["pyrwfs_windlayers_evolution.png"]["views"]]
+    assert ev_vids == ["time_tracking", "traj_2d"]
+    assert len(dyn["pyrwfs_windlayers_evolution.png"]["views"][0]["panels"]) == 4
+
+    # Verify full site build renders time-varying section cleanly on pyrwfs.html
+    site_dir = tmp_path / "site"
+    build_site(report_dir=rep_dir, site_dir=site_dir, slug="tv_wl_sim")
+    pyr_html = (site_dir / "public" / "tv_wl_sim" / "pyrwfs.html").read_text(encoding="utf-8")
+    assert "Time-Varying Wind Layers:" in pyr_html
+    assert 'id="wind-layers-evolution"' in pyr_html
+    assert "pyrwfs_windlayers_evolution.png" in pyr_html
+    assert "Matched Realized R2 Truth" in pyr_html
+    assert "wl1_history.csv" in pyr_html
+    assert "Jet Detect" in pyr_html
+    assert 'id="wl-anim-panel"' in pyr_html
+    assert 'id="wl-anim-legend"' in pyr_html
+    assert 'data-wl-scale="sqrt"' in pyr_html
+    assert 'data-wl-scale="asinh"' in pyr_html
+    assert 'data-wl-scale="linear"' in pyr_html
+    assert 'src="windlayers_anim_data.js"' in pyr_html
+    assert "windlayers_animator.js" in pyr_html
+    assert (site_dir / "public" / "tv_wl_sim" / "windlayers_anim_data.js").is_file()
+    assert (site_dir / "public" / "assets" / "js" / "windlayers_animator.js").is_file()
+    # Overview preview card links straight to the interactive animator
+    idx_html = (site_dir / "public" / "tv_wl_sim" / "index.html").read_text(encoding="utf-8")
+    assert "pyrwfs.html#wind-layers-animator" in idx_html
+    # /algorithms/wind/index.html embeds the featured animator wired to the staged simulation
+    wind_algo_html = (site_dir / "public" / "algorithms" / "wind" / "index.html").read_text(encoding="utf-8")
+    assert 'id="wl-anim-panel"' in wind_algo_html
+    assert 'id="wl-anim-legend"' in wind_algo_html
+    assert 'data-wl-scale="sqrt"' in wind_algo_html
+    assert 'src="../../tv_wl_sim/windlayers_anim_data.js"' in wind_algo_html
+    assert "windlayers_animator.js" in wind_algo_html
+
+
+def test_windlayers_anim_vmap_hist_filmstrip_and_tiers(tmp_path):
+    """Verify per-update WLVHIST1 filmstrip parsing (with ksign flip), Tier-2 bulk fallback & Tier-3 skip."""
+    import base64
+    import struct
+
+    from report_site.extractors.windlayers_anim import extract_windlayers_anim_data
+
+    # 1. Build a synthetic WLVHIST1 binary filmstrip with 3 frames (middle frame has flipped ksign=-1)
+    rep_dir = tmp_path / "rep_film"
+    rep_dir.mkdir()
+    gn = 16
+    n2 = gn * gn
+    vmax = 40.0
+    frames = []
+    for uid, wcnt, ks in ((1, 1000, 1), (2, 1500, -1), (3, 2000, 1)):
+        rec_hdr = struct.pack("<qQfi6f", uid, wcnt, 1.5, ks, 0.0, 0.05, 0.0, 0.001, -0.002, 0.002)
+        vk = bytes([(i + uid * 17) % 256 for i in range(n2)])
+        vi = bytes([40] * n2)
+        vx = bytes([200 if ks > 0 else 55] * n2)  # ks=-1 flipped -> should invert 55 -> 200
+        frames.append(rec_hdr + vk + vi + vx)
+    fhdr = struct.pack("<8sIIIIff", b"WLVHIST1", 1, gn, 3, 1, vmax, 0.75)
+    (rep_dir / "wl1_vmap_hist.bin").write_bytes(fhdr + b"".join(frames))
+    (rep_dir / "wl1_meta.json").write_text(
+        json.dumps(
+            {
+                "sci_start_wfs_cnt0": 0,
+                "sci_end_wfs_cnt0": 3000,
+                "frate_hz": 1000.0,
+                "phys_time_s": 3.0,
+                "history_csv": "wl1_history.csv",
+                "vmap_hist_bin": "wl1_vmap_hist.bin",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (rep_dir / "wl1_history.csv").write_text(
+        "update_idx,wfs_cnt0,nframes_cum,c_nframes,nblocks,tint_s,ksign,zvalid,"
+        "layer_idx,vx_mps,vy_mps,speed_mps,dir_deg,snr,pk_k,pk_i,pk_x,frac_k,frac_i,"
+        "z_m,zerr_m,coh,z_axis_m,z_diag_m\n"
+        "1,1000,1000,800,4,1.5,1,1,0,22.0,-0.8,22.01,357.9,80.0,0.05,0.001,0.002,0.4,0.3,9000.0,450.0,0.6,8900.0,9100.0\n"
+        "2,1500,1500,800,4,1.5,-1,1,0,22.1,-0.7,22.11,358.2,82.0,0.05,0.001,-0.002,0.4,0.3,-9000.0,450.0,-0.6,-8900.0,-9100.0\n"
+        "3,2000,2000,800,4,1.5,1,1,0,22.2,-0.6,22.21,358.5,85.0,0.05,0.001,0.002,0.4,0.3,9000.0,450.0,0.6,8900.0,9100.0\n"
+        "4,2500,2500,800,4,1.5,1,1,0,22.3,-0.5,22.31,358.7,85.0,0.05,0.001,0.002,0.4,0.3,9000.0,450.0,0.6,8900.0,9100.0\n"
+        "5,2900,2900,800,4,1.5,1,1,0,22.4,-0.4,22.41,359.0,85.0,0.05,0.001,0.002,0.4,0.3,9000.0,450.0,0.6,8900.0,9100.0\n",
+        encoding="utf-8",
+    )
+    wl_sum = {
+        "enabled": True,
+        "phys_time_s": 3.0,
+        "tavg_s": 1.8,
+        "tupdate_s": 0.5,
+        "zenith_deg": 30.0,
+        "airmass": 1.1547,
+        "wind_var": True,
+        "wind_burst": False,
+        "ground_truth_nominal_layers": [
+            {"index": 0, "regime": "Boundary Layer", "alt_agl_m": 10.0, "z_los_m": 11.5, "cn2_frac": 0.7, "vx_mps": -0.6, "vy_mps": -5.6},
+            {"index": 4, "regime": "Free Atm (Jet)", "alt_agl_m": 7795.0, "z_los_m": 9000.9, "cn2_frac": 0.3, "vx_mps": 22.0, "vy_mps": -0.8},
+        ],
+        "evolution": {
+            "source": "wl1_history",
+            "regime_segments": [{"id": "R0", "label": "Nominal", "t_start_s": 0.0, "t_end_s": 3.0, "wind_spd_scale": 1.0, "wind_rot_deg": 0.0}],
+            "ground_truth_trace": {
+                "t_s": [0.0, 1.0, 2.0, 3.0],
+                "wind_scale": [1.0, 1.0, 1.0, 1.0],
+                "wind_deg": [0.0, 0.0, 0.0, 0.0],
+                "burst_env": [0.0, 0.0, 0.0, 0.0],
+                "macro_spd_scale": [1.0, 1.0, 1.0, 1.0],
+                "macro_rot_deg": [0.0, 0.0, 0.0, 0.0],
+            },
+        },
+    }
+    (rep_dir / "windlayers_summary.json").write_text(json.dumps(wl_sum), encoding="utf-8")
+
+    anim = extract_windlayers_anim_data(rep_dir, rep_dir, wl_data=wl_sum)
+    assert anim is not None
+    assert anim["tier"] == "layers"
+    assert len(anim["updates"]) == 5
+    # Majority ksign=+1 reconciled frame 2's z_m (-9000 -> +9.0 km) and zerr_m (0.45 km)
+    assert anim["updates"][1]["layers"][0]["z"] == 9.0
+    assert anim["updates"][1]["layers"][0]["ze"] == 0.45
+    assert anim["vmaps"]["mode"] == "per_update"
+    assert anim["vmaps"]["grid_n"] == gn
+    assert anim["vmaps"]["t_s"] == [1.0, 1.5, 2.0]
+    vx_raw = base64.b64decode(anim["vmaps"]["maps_b64"]["x"])
+    # Frame 2 (offset n2) should have been polarity-inverted from 55 -> 200 to match frames 1 & 3
+    assert vx_raw[0] == 200 and vx_raw[n2] == 200 and vx_raw[2 * n2] == 200
+
+    # 2. Tier-2 bulk-only fallback (no wl1_history.csv, no layer_points)
+    bulk_dir = tmp_path / "rep_bulk"
+    bulk_dir.mkdir()
+    wl_bulk = {
+        **wl_sum,
+        "evolution": {
+            **wl_sum["evolution"],
+            "source": "eof_regime_trace",
+            "reconstructed_trace": {
+                "t_s": [0.5, 1.5, 2.5],
+                "phase": ["science", "science", "science"],
+                "vbar_x": [6.1, 6.2, 6.3],
+                "vbar_y": [-4.0, -4.1, -4.2],
+                "vbar_speed_mps": [7.3, 7.4, 7.5],
+                "vbar_dir_deg": [326.0, 326.5, 326.3],
+                "v_std": [10.0, 10.1, 10.2],
+            },
+        },
+    }
+    anim_bulk = extract_windlayers_anim_data(bulk_dir, bulk_dir, wl_data=wl_bulk)
+    assert anim_bulk is not None
+    assert anim_bulk["tier"] == "bulk"
+    assert len(anim_bulk["updates"]) == 3
+    assert anim_bulk["updates"][0]["layers"] == []
+
+    # 3. Tier-3 stationary run (no evolution block) -> None
+    wl_stat = {k: v for k, v in wl_sum.items() if k != "evolution"}
+    assert extract_windlayers_anim_data(bulk_dir, bulk_dir, wl_data=wl_stat) is None
+
+
+
+
+
+
+
+
 
 

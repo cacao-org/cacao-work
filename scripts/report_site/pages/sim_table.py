@@ -186,15 +186,28 @@ def render_simulations_section(
         f"{filter_panel_html}"
         '<div id="cmp-drawer" class="cmp-drawer hidden">\n'
         '<div class="toolbar" style="margin-top:0;">'
-        "<strong>Interactive Simulation Comparison</strong>"
+        '<div class="toolbar-group">'
+        "<strong>Comparison Studio</strong>"
+        '<button type="button" class="chip-btn active" data-cmp-tab="bars">Metric Bars</button>'
+        '<button type="button" class="chip-btn" data-cmp-tab="scatter">2D Tradeoff Scatter</button>'
+        '<button type="button" class="chip-btn" data-cmp-tab="visual">Visual A/B Curtain</button>'
+        '<button type="button" class="chip-btn" data-cmp-tab="diff">Param Diff Matrix</button>'
+        "</div>"
+        '<div class="toolbar-group">'
         '<select id="cmp-metric-select" class="select-input">'
         '<option value="vis_sr_pct">Visible 0.75 um Strehl [%]</option>'
         '<option value="nir_sr_pct">H-Band 1.65 um Strehl [%]</option>'
         '<option value="wfe_nm">Post-SCExAO WFE [nm]</option>'
         '<option value="stg1_wfe_nm">Post-AO3k WFE [nm]</option>'
         '<option value="planet_contrast_3_10ld">Coro Planet Contrast 3-10 l/D</option>'
-        "</select></div>\n"
-        '<div id="cmp-chart"></div>\n</div>\n'
+        "</select>"
+        '<button type="button" class="btn-sm" id="cmp-share-btn" title="Copy shareable comparison URL">Copy Link</button>'
+        "</div></div>\n"
+        '<div id="cmp-chart" data-cmp-panel="bars"></div>\n'
+        '<div id="cmp-scatter-panel" data-cmp-panel="scatter" class="hidden"></div>\n'
+        '<div id="cmp-visual-panel" data-cmp-panel="visual" class="hidden"></div>\n'
+        '<div id="cmp-diff-panel" data-cmp-panel="diff" class="hidden"></div>\n'
+        "</div>\n"
         '<div class="table-wrap" data-sortable="1">'
         '<table id="sim-reports-table">'
         f'<thead><tr>{"".join(hdr_cells)}</tr></thead>'

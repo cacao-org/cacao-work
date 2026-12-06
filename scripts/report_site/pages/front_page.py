@@ -26,10 +26,130 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
     domain_map: dict[str, dict[str, object]] = hierarchy.get("domain_map") or {}  # type: ignore[assignment]
     sim_slug_set = {str(m.get("slug", "")) for m in run_metas if isinstance(m, dict) and m.get("slug")}
 
+    default_sim = next(
+        (m for m in run_metas if isinstance(m, dict) and is_default_simulation_meta(m)),
+        None,
+    )
+    stage1_sim = next(
+        (m for m in run_metas if isinstance(m, dict) and is_stage1_simulation_meta(m)),
+        None,
+    )
+    featured_sim = default_sim or (
+        run_metas[0] if run_metas and isinstance(run_metas[0], dict) else None
+    )
+
+    showcase_html = ""
+    if isinstance(featured_sim, dict) and featured_sim.get("slug"):
+        fslug = str(featured_sim["slug"])
+        fslug_esc = html.escape(fslug, quote=True)
+        fcmp = featured_sim.get("comparison") if isinstance(featured_sim.get("comparison"), dict) else {}
+        s1cmp = stage1_sim.get("comparison") if isinstance(stage1_sim, dict) and isinstance(stage1_sim.get("comparison"), dict) else {}
+        is_f_def = is_default_simulation_meta(featured_sim)
+        fmedia = featured_sim.get("showcase_media") if isinstance(featured_sim.get("showcase_media"), dict) else {}
+
+        media_el = ""
+        if fmedia.get("video"):
+            vsrc = html.escape(f"./{fslug}/{fmedia['video']}", quote=True)
+            poster_val = str(fmedia.get("poster") or "")
+            pattr = (
+                f' poster="{html.escape(f"./{fslug}/{poster_val}", quote=True)}"'
+                if poster_val
+                else ""
+            )
+            vlbl = (
+                "200 ms Slow-Mo · Live WFS &amp; PSF Evolution"
+                if "short" in str(fmedia["video"])
+                else "10 s Closed-Loop · WFS &amp; PSF Evolution"
+            )
+            media_el = (
+                f'<a class="hero-media-frame" href="./{fslug_esc}/optical.html" '
+                'title="Open Optical Performance &amp; interactive telemetry">'
+                f'<video autoplay loop muted playsinline preload="metadata"{pattr}>'
+                f'<source src="{vsrc}" type="video/mp4"></video>'
+                f'<span class="hero-media-tag">{vlbl}</span></a>'
+            )
+        elif fmedia.get("img"):
+            isrc = html.escape(f"./{fslug}/{fmedia['img']}", quote=True)
+            media_el = (
+                f'<a class="hero-media-frame" href="./{fslug_esc}/optical.html" '
+                'title="Open Optical Performance report">'
+                f'<img src="{isrc}" alt="Featured simulation PSF preview">'
+                '<span class="hero-media-tag">Closed-Loop Optical PSF Summary</span></a>'
+            )
+
+        def _delta_chip(val: object, ref: object, unit: str, lower_better: bool = False) -> str:
+            if not isinstance(val, (int, float)) or not isinstance(ref, (int, float)):
+                return ""
+            diff = float(val) - float(ref)
+            good = (diff < -1e-6) if lower_better else (diff > 1e-6)
+            cls = "hero-delta hero-delta-good" if good else "hero-delta"
+            sign = "+" if diff > 0 else ""
+            return f'<span class="{cls}">{sign}{diff:.1f}{unit} vs S1</span>'
+
+        show_delta = bool(is_f_def and stage1_sim and stage1_sim.get("slug") != fslug)
+        m_items: list[str] = []
+        if fcmp.get("nir_sr_pct") is not None:
+            dc = _delta_chip(fcmp.get("nir_sr_pct"), s1cmp.get("nir_sr_pct"), "%") if show_delta else ""
+            m_items.append(
+                f'<div class="hero-stat"><span class="hero-stat-lbl">H-Band SR</span>'
+                f'<strong>{float(fcmp["nir_sr_pct"]):.1f}%</strong>{dc}</div>'
+            )
+        if fcmp.get("vis_sr_pct") is not None:
+            dc = _delta_chip(fcmp.get("vis_sr_pct"), s1cmp.get("vis_sr_pct"), "%") if show_delta else ""
+            m_items.append(
+                f'<div class="hero-stat"><span class="hero-stat-lbl">Vis 0.75 &mu;m SR</span>'
+                f'<strong>{float(fcmp["vis_sr_pct"]):.1f}%</strong>{dc}</div>'
+            )
+        if fcmp.get("wfe_nm") is not None:
+            dc = _delta_chip(fcmp.get("wfe_nm"), s1cmp.get("wfe_nm"), " nm", lower_better=True) if show_delta else ""
+            m_items.append(
+                f'<div class="hero-stat"><span class="hero-stat-lbl">Final WFE</span>'
+                f'<strong>{float(fcmp["wfe_nm"]):.1f} nm</strong>{dc}</div>'
+            )
+        if fcmp.get("planet_contrast_3_10ld") is not None:
+            m_items.append(
+                f'<div class="hero-stat"><span class="hero-stat-lbl">Coro 3&ndash;10 &lambda;/D</span>'
+                f'<strong>{float(fcmp["planet_contrast_3_10ld"]):.2e}</strong></div>'
+            )
+
+        cmp_link = ""
+        if show_delta and isinstance(stage1_sim, dict):
+            s1slug = html.escape(str(stage1_sim["slug"]), quote=True)
+            cmp_link = (
+                f'<a class="btn-sm" href="./simulations/index.html?cmp={fslug_esc},{s1slug}&amp;tab=visual">'
+                "Compare vs STAGE 1 &rarr;</a>"
+            )
+        f_badge = (
+            render_default_sim_badge(compact=True)
+            if is_f_def
+            else (
+                render_stage1_sim_badge(compact=True)
+                if is_stage1_simulation_meta(featured_sim)
+                else '<span class="metric-pill metric-pill-accent">Featured Run</span>'
+            )
+        )
+        showcase_html = (
+            '<aside class="hero-showcase" aria-label="Featured simulation benchmark">\n'
+            '  <div class="hero-showcase-hdr">\n'
+            f'    <div>{f_badge} <a href="./{fslug_esc}/index.html"><code>{html.escape(fslug, quote=False)}</code></a></div>\n'
+            f'    <a class="muted" href="./{fslug_esc}/optical.html">Optical &rarr;</a>\n'
+            "  </div>\n"
+            f"  {media_el}\n"
+            + (f'  <div class="hero-stat-row">{"".join(m_items)}</div>\n' if m_items else "")
+            + '  <div class="hero-showcase-foot">\n'
+            f'    <a class="btn-sm" href="./{fslug_esc}/index.html">Open Report</a>\n'
+            f"    {cmp_link}\n"
+            "  </div>\n"
+            "</aside>"
+        )
+
+    hero_cls = "hero-banner hero-split" if showcase_html else "hero-banner"
     hero_html = (
-        '<section class="hero-banner">\n'
-        "<h1>cacao-work &middot; Closed-Loop Adaptive Optics Knowledge Repository</h1>\n"
-        "<p>Open-source hardware-in-the-loop adaptive optics simulation, real-time control, "
+        f'<section class="{hero_cls}">\n'
+        '  <div class="hero-main">\n'
+        '    <div class="hero-eyebrow">Subaru 8 m &middot; AO3k + SCExAO + Lyot Coronagraph</div>\n'
+        "    <h1>cacao-work &middot; Closed-Loop Adaptive Optics Knowledge Repository</h1>\n"
+        "    <p>Open-source hardware-in-the-loop adaptive optics simulation, real-time control, "
         "system identification, and coronagraphic research coupling "
         '<a href="https://github.com/cacao-org/cacao" target="_blank" rel="noopener"><strong>cacao</strong></a>, '
         '<a href="https://github.com/milk-org/milk" target="_blank" rel="noopener"><strong>milk</strong></a> / '
@@ -37,20 +157,36 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
         '<a href="https://github.com/cacao-org/cacaosim" target="_blank" rel="noopener"><strong>cacaosim</strong></a>, '
         '<a href="https://github.com/oguyon/AtmosphericTurbulenceSimul" target="_blank" rel="noopener"><strong>milkatmturb</strong></a>, '
         'and <a href="https://github.com/milk-org/milk-mltools" target="_blank" rel="noopener"><strong>milk-mltools</strong></a>.</p>\n'
-        '<div class="kpi-grid">'
+        '    <div class="kpi-grid">'
         + kpi_card("AO Research Domains", str(len(domains)), "Single topic hierarchy")
         + kpi_card("Technical Reports", str(len(study_metas)), "In-depth physics & SysID")
-        + kpi_card("Simulation Suites", str(len(run_metas)), "5 views per simulation")
+        + kpi_card("Simulation Suites", str(len(run_metas)), "Multi-view reports")
         + kpi_card("Open-Source Stack", "9 Repos", "Relocatable CMake build")
         + "</div>\n"
-        '<div class="hero-actions">'
-        '<a class="btn" href="./simulations/index.html">Browse All Simulations &rarr;</a>'
-        '<a class="btn btn-secondary" href="./predictive-control/index.html">Predictive Control Guide</a>'
-        '<a class="btn btn-secondary" href="./turbulence/index.html">Turbulence &amp; Perturbation Model</a>'
-        '<a class="btn btn-secondary" href="./algorithms/index.html">Algorithms &amp; Matrix</a>'
-        '<a class="btn btn-secondary" href="./reference/index.html">Options Reference</a>'
-        '<a class="btn btn-secondary" href="./stack/index.html">Stack &amp; Reproduction Guide</a>'
+        '    <div class="hero-actions">'
+        '<a class="btn" href="./simulations/index.html">Browse &amp; Compare Simulations &rarr;</a>'
+        '<a class="btn btn-secondary" href="./run/index.html">Run Simulation</a>'
+        '<a class="btn btn-secondary" href="./live/index.html">Live Monitor</a>'
+        '<a class="btn btn-secondary" href="./algorithms/index.html">Algorithms Matrix</a>'
         "</div>\n"
+        "  </div>\n"
+        f"  {showcase_html}\n"
+        "</section>"
+    )
+
+    live_banner_html = (
+        '<section class="home-live-banner state-connecting" id="home-live-banner" '
+        'aria-label="Live simulation status" aria-live="polite">\n'
+        '  <div class="home-live-top">\n'
+        '    <div class="home-live-title-group">\n'
+        '      <span class="live-state-badge state-connecting">'
+        '<span class="live-dot"></span>CONNECTING</span>\n'
+        '      <span class="home-live-headline">'
+        "Connecting to near-realtime simulation telemetry stream&hellip;</span>\n"
+        "    </div>\n"
+        '    <a class="btn btn-secondary" href="./live/index.html">'
+        "Open Live Monitor &rarr;</a>\n"
+        "  </div>\n"
         "</section>"
     )
 
@@ -204,6 +340,7 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
     )
 
     quick_links_html = (
+        '<h2 id="guides-and-tools">Interactive Guides, Models &amp; Reference</h2>\n'
         '<div class="subpage-grid">'
         '<a class="subpage-card" href="./simulations/index.html">'
         '<div><h3>All Simulation Suites Matrix</h3>'
@@ -256,7 +393,7 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
         '      <p>Use <strong>Topics &#9662;</strong> or the '
         f'<a href="#research-domains">{len(domains)} domain cards</a> below for Wavefront Control, '
         "Calibration &amp; SysID, Coronagraphy &amp; LLOWFS, Optical Bench &amp; Runtime, "
-        "or Hardware &amp; DM Dynamics hubs.</p>\n"
+        "Hardware &amp; DM Dynamics, or Atmosphere &amp; Chromatic Optics hubs.</p>\n"
         "    </div>\n"
         '    <div class="guide-step">\n'
         '      <div class="guide-step-title"><span class="guide-num">2</span>'
@@ -284,7 +421,9 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
         "</section>"
     )
 
-    body = "\n\n".join([hero_html, guide_html, domains_html, tech_table_html, quick_links_html])
+    body = "\n\n".join(
+        [hero_html, live_banner_html, guide_html, domains_html, tech_table_html, quick_links_html]
+    )
     return render_page_shell(
         title="cacao-work · AO Knowledge Repository & Simulation Reports",
         rel_root=".",

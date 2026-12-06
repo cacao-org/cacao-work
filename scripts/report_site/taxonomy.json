@@ -151,6 +151,36 @@
         "mems",
         "hardware"
       ]
+    },
+    {
+      "id": "atmosphere-optics",
+      "title": "Atmosphere & Chromatic Optics",
+      "short_title": "Atmosphere & Optics",
+      "accent": "#0f766e",
+      "description": "Atmospheric propagation physics for extreme AO: Maunakea Cn2 turbulence profiles, curved-ray refractive dispersion, chromatic anisoplanatism, Fresnel diffraction & scintillation, and multi-wavelength wavefront extrapolation.",
+      "subgroups": [
+        {
+          "id": "chromaticity",
+          "label": "Chromaticity & Dispersion"
+        },
+        {
+          "id": "turbulence-scintillation",
+          "label": "Turbulence & Scintillation"
+        }
+      ],
+      "keywords": [
+        "chromatic",
+        "chromaticity",
+        "dispersion",
+        "refraction",
+        "scintillation",
+        "fresnel",
+        "atmosphere",
+        "turbulence",
+        "bouguer",
+        "zenith",
+        "adc"
+      ]
     }
   ]
 }

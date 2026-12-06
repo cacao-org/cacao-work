@@ -269,11 +269,42 @@ def build_sim_table_row(
     is_def = is_default_simulation_meta(m)
     is_s1 = is_stage1_simulation_meta(m)
     c = m.get("comparison") if isinstance(m.get("comparison"), dict) else {}
+    rt_s = m.get("runtime") if isinstance(m.get("runtime"), dict) else {}
+    tp = m.get("turbulence_profile") if isinstance(m.get("turbulence_profile"), dict) else {}
+    f_attrs = sim_filter_attrs(m, pd, rdom)
     cmp_payload: dict[str, object] = {
         k: c.get(k)
-        for k in ("stg1_wfe_nm", "wfe_nm", "vis_sr_pct", "nir_sr_pct", "planet_contrast_3_10ld")
+        for k in (
+            "stg1_wfe_nm",
+            "wfe_nm",
+            "vis_sr_pct",
+            "nir_sr_pct",
+            "coro_leak_pct",
+            "planet_contrast_3_10ld",
+            "speckle_5sig_5ld",
+        )
         if c.get(k) is not None
     }
+    if rt_s.get("wall_duration_s") is not None:
+        cmp_payload["wall_duration_s"] = rt_s["wall_duration_s"]
+    if rt_s.get("gpu_sm_pct") is not None:
+        cmp_payload["gpu_sm_pct"] = rt_s["gpu_sm_pct"]
+    see_raw = tp.get("seeing_arcsec") if isinstance(tp.get("seeing_arcsec"), (int, float)) else None
+    if see_raw is None and pd.get("seeing"):
+        sm = re.search(r"([0-9]+(?:\.[0-9]+)?)", str(pd["seeing"]))
+        if sm:
+            try:
+                see_raw = float(sm.group(1))
+            except ValueError:
+                see_raw = None
+    if see_raw is not None:
+        cmp_payload["seeing"] = round(float(see_raw), 3)
+    cmp_payload["domain"] = rdom
+    cmp_payload["ctrl"] = f_attrs["ctrl"]
+    cmp_payload["rel_root"] = base
+    cmp_payload["params"] = dict(pd)
+    if isinstance(m.get("staged_figures"), list) and m["staged_figures"]:
+        cmp_payload["figures"] = list(m["staged_figures"])
     if is_def:
         cmp_payload["is_default"] = True
     elif is_s1:
@@ -293,6 +324,11 @@ def build_sim_table_row(
     if mslug in cross_set:
         badge_line += '<span class="metric-pill">Cross-ref</span> '
     rt_lbl = "Runtime" if has_cmp else "Runtime (N/A)"
+    eof_link = (
+        f'<a href="{base}/{mslug_esc}/eof.html">EOF</a>'
+        if m.get("has_eof_report")
+        else ""
+    )
     pyrwfs_link = (
         f'<a href="{base}/{mslug_esc}/pyrwfs.html">PyWFS</a>'
         if m.get("has_pyrwfs_report")
@@ -303,6 +339,7 @@ def build_sim_table_row(
         f'<a href="{base}/{mslug_esc}/index.html">Overview</a>'
         f'<a href="{base}/{mslug_esc}/config.html">Config</a>'
         f'<a href="{base}/{mslug_esc}/optical.html">Optical</a>'
+        f"{eof_link}"
         f"{pyrwfs_link}"
         f'<a href="{base}/{mslug_esc}/runtime.html">{rt_lbl}</a>'
         f'<a href="{base}/{mslug_esc}/how_to_run.html">How to Run</a>'
@@ -322,7 +359,6 @@ def build_sim_table_row(
         is_stage1_sim=is_s1,
         has_default_sim=has_default_sim,
     )
-    f_attrs = sim_filter_attrs(m, pd, rdom)
 
     sim_utc = str(m.get("simulation_utc") or "")
     sim_iso = str(m.get("simulation_iso") or "")
@@ -346,55 +382,36 @@ def build_sim_table_row(
         f"<td>{render_domain_badge(rdom, domain_map, rel_root=base)}</td>",
         f'<td class="param-cell">{param_cell_html}</td>',
     ]
+    def _m_td(mkey: str, raw_val: object, formatted_html: str) -> str:
+        if raw_val is None:
+            return f'<td style="text-align: right;" data-metric="{mkey}">&mdash;</td>'
+        return (
+            f'<td style="text-align: right;" data-metric="{mkey}" '
+            f'data-val="{float(raw_val)}" data-sort-val="{float(raw_val)}">'
+            f"{formatted_html}</td>"
+        )
+
     if cols["s1wfe"]:
-        s1_s = (
-            f'<code>{float(c["stg1_wfe_nm"]):.1f} nm</code>'
-            if c.get("stg1_wfe_nm") is not None
-            else "&mdash;"
-        )
-        row_cells.append(f'<td style="text-align: right;">{s1_s}</td>')
+        v = c.get("stg1_wfe_nm")
+        row_cells.append(_m_td("stg1_wfe_nm", v, f"<code>{float(v):.1f} nm</code>" if v is not None else ""))
     if cols["wfe"]:
-        wfe_s = (
-            f'<code>{float(c["wfe_nm"]):.1f} nm</code>'
-            if c.get("wfe_nm") is not None
-            else "&mdash;"
-        )
-        row_cells.append(f'<td style="text-align: right;">{wfe_s}</td>')
+        v = c.get("wfe_nm")
+        row_cells.append(_m_td("wfe_nm", v, f"<code>{float(v):.1f} nm</code>" if v is not None else ""))
     if cols["vsr"]:
-        vsr_s = (
-            f'<code>{float(c["vis_sr_pct"]):.1f}%</code>'
-            if c.get("vis_sr_pct") is not None
-            else "&mdash;"
-        )
-        row_cells.append(f'<td style="text-align: right;">{vsr_s}</td>')
+        v = c.get("vis_sr_pct")
+        row_cells.append(_m_td("vis_sr_pct", v, f"<code>{float(v):.1f}%</code>" if v is not None else ""))
     if cols["nsr"]:
-        nsr_s = (
-            f'<strong><code>{float(c["nir_sr_pct"]):.1f}%</code></strong>'
-            if c.get("nir_sr_pct") is not None
-            else "&mdash;"
-        )
-        row_cells.append(f'<td style="text-align: right;">{nsr_s}</td>')
+        v = c.get("nir_sr_pct")
+        row_cells.append(_m_td("nir_sr_pct", v, f"<strong><code>{float(v):.1f}%</code></strong>" if v is not None else ""))
     if cols["coro"]:
-        leak_s = (
-            f'<code>{float(c["coro_leak_pct"]):.2f}%</code>'
-            if c.get("coro_leak_pct") is not None
-            else "&mdash;"
-        )
-        p310_s = (
-            f'<code>{float(c["planet_contrast_3_10ld"]):.2e}</code>'
-            if c.get("planet_contrast_3_10ld") is not None
-            else "&mdash;"
-        )
-        s5_s = (
-            f'<code>{float(c["speckle_5sig_5ld"]):.2e}</code>'
-            if c.get("speckle_5sig_5ld") is not None
-            else "&mdash;"
-        )
+        vl = c.get("coro_leak_pct")
+        vp = c.get("planet_contrast_3_10ld")
+        vs = c.get("speckle_5sig_5ld")
         row_cells.extend(
             [
-                f'<td style="text-align: right;">{leak_s}</td>',
-                f'<td style="text-align: right;">{p310_s}</td>',
-                f'<td style="text-align: right;">{s5_s}</td>',
+                _m_td("coro_leak_pct", vl, f"<code>{float(vl):.2f}%</code>" if vl is not None else ""),
+                _m_td("planet_contrast_3_10ld", vp, f"<code>{float(vp):.2e}</code>" if vp is not None else ""),
+                _m_td("speckle_5sig_5ld", vs, f"<code>{float(vs):.2e}</code>" if vs is not None else ""),
             ]
         )
     if cols["c2d"]:
@@ -435,7 +452,7 @@ def build_sim_table_row(
         )
     )
     tr_html = (
-        f'<tr{def_attrs} data-domain="{html.escape(rdom, quote=True)}" '
+        f'<tr{def_attrs} data-slug="{mslug_esc}" data-domain="{html.escape(rdom, quote=True)}" '
         f'data-ctrl="{f_attrs["ctrl"]}" '
         f'data-llowfs="{f_attrs["llowfs"]}" '
         f'data-calib2wfs="{f_attrs["calib2wfs"]}">'
@@ -463,7 +480,10 @@ def render_filter_panel(
     eof_matches = sum(
         1 for s in slugs_list if re.search(r"(ar16_w14s|ar16_matched_w14s|eof64_p8|eof128_p8)$", s)
     )
-    preset_btns = ['<button type="button" class="btn-sm" data-cmp-preset="all">Compare All</button>']
+    preset_btns = [
+        '<button type="button" class="btn-sm" data-cmp-preset="all">Compare All</button>',
+        '<button type="button" class="btn-sm" id="sim-open-scatter">2D Scatter</button>',
+    ]
     if ar_matches >= 2:
         preset_btns.append(
             '<button type="button" class="btn-sm" data-cmp-preset="ar-sweep">AR Sweep</button>'
@@ -534,6 +554,13 @@ def render_filter_panel(
         '<div class="toolbar-group">'
         '<span class="filter-inline-label">Compare:</span>'
         f"{preset_btns_html}"
+        '<span class="opt-ctrl-sep"></span>'
+        '<span class="filter-inline-label">Values:</span>'
+        '<div class="tristate" role="group" id="sim-delta-grp" aria-label="Metric display mode">'
+        '<button type="button" class="tristate-btn active" data-delta-mode="abs" aria-pressed="true">Absolute</button>'
+        '<button type="button" class="tristate-btn" data-delta-mode="default" aria-pressed="false">&Delta; vs DEFAULT</button>'
+        '<button type="button" class="tristate-btn" data-delta-mode="stage1" aria-pressed="false">&Delta; vs STAGE 1</button>'
+        "</div>"
         "</div>\n"
         '<div class="toolbar-group">'
         '<input type="search" id="sim-search" class="search-input" '

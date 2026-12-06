@@ -10,7 +10,12 @@ import json
 from pathlib import Path
 import shutil
 
-from .assets import stage_site_assets, stage_turbulence_visuals, write_search_index_js
+from .assets import (
+    stage_site_assets,
+    stage_turbulence_visuals,
+    write_baseline_refs_js,
+    write_search_index_js,
+)
 from .constants import ASSET_EXTS, DEFAULT_SIMULATION_SLUG, STAGE1_SIMULATION_SLUG
 from .cross_links import refresh_cross_links
 from .extractors import (
@@ -19,6 +24,7 @@ from .extractors import (
     build_compute_unit_catalog,
     build_options_catalog,
     extract_eof_pf_data,
+    extract_eof_regime_data,
     extract_metrics_highlights,
     extract_optical_explorer_data,
     extract_pipeline_selection_from_sim,
@@ -26,8 +32,11 @@ from .extractors import (
     extract_referenced_simulations,
     extract_runtime_explorer_data,
     extract_runtime_summary,
+    extract_sim_dynamic_charts,
     extract_simulation_timestamp,
+    extract_tech_report_dynamic_charts,
     extract_turbulence_profile,
+    extract_windlayers_anim_data,
     find_bench_path,
     find_metrics_path,
     is_default_simulation_meta,
@@ -44,13 +53,16 @@ from .pages import (
     build_algorithms_index_html,
     build_extra_figures_section,
     build_front_page_html,
+    build_live_status_html,
     build_options_reference_html,
     build_predictive_control_guide_html,
     build_sim_config_html,
+    build_sim_eof_html,
     build_sim_how_to_run_html,
     build_sim_optical_html,
     build_sim_overview_html,
     build_sim_pyrwfs_html,
+    build_sim_runner_html,
     build_sim_runtime_html,
     build_simulations_catalog_html,
     build_stack_guide_html,
@@ -122,6 +134,56 @@ def _load_staged_metas(public_dir: Path) -> list[dict[str, object]]:
                     loaded["is_default"] = True
                 elif is_stage1_simulation_meta(loaded):
                     loaded["is_stage1"] = True
+                if not is_tech_report_meta(loaded):
+                    sim_dir = meta_path.parent
+                    curated_figs = (
+                        "psf_comparison_2x3.png",
+                        "coro_before_after_psf.png",
+                        "wf_strehl_timeseries_4x1.png",
+                        "psf_radial_profiles.png",
+                        "perturb_summary_2x2.png",
+                        "petal_ctrl_summary_3x2.png",
+                        "adc_dispersion_summary.png",
+                        "pyrwfs_flux_strehl_2x2.png",
+                        "pyrwfs_pupil_maps_2x4.png",
+                        "pyrwfs_align_jitter_2x2.png",
+                        "pyrwfs_windlayers_evolution.png",
+                        "pyrwfs_windlayers_2x2.png",
+                        "pyrwfs_windlayers_regimes_1x3.png",
+                        "modal_gains_1x2.png",
+                        "mlat_latency_1x2.png",
+                        "predictive_control_summary_2x2.png",
+                        "eof_mem_reg_summary_3x2.png",
+                        "eof_pf_matrix_3d.png",
+                        "compute_timeline_4x1.png",
+                        "cacaosim_gui_schematic.png",
+                        "dm_samples_5x4.png",
+                        "wfs_samples_5x4.png",
+                        "wf_samples_5x3.png",
+                        "psf_inst_vis_5x3.png",
+                        "psf_inst_nir_5x3.png",
+                    )
+                    avail_figs = [fn for fn in curated_figs if (sim_dir / fn).is_file()]
+                    if avail_figs:
+                        loaded["staged_figures"] = avail_figs
+                    media: dict[str, str] = {}
+                    for vname in ("wfs_psf_short_evolution.mp4", "wfs_psf_full_evolution.mp4"):
+                        if (sim_dir / vname).is_file():
+                            media["video"] = vname
+                            pname = f"{Path(vname).stem}_poster.png"
+                            if (sim_dir / pname).is_file():
+                                media["poster"] = pname
+                            break
+                    for iname in (
+                        "psf_comparison_2x3.png",
+                        "coro_before_after_psf.png",
+                        "wf_strehl_timeseries_4x1.png",
+                    ):
+                        if (sim_dir / iname).is_file():
+                            media["img"] = iname
+                            break
+                    if media:
+                        loaded["showcase_media"] = media
                 metas.append(loaded)
         except (OSError, json.JSONDecodeError):
             continue
@@ -149,6 +211,7 @@ def write_root_indices_and_firebase(
         options_catalog=options_catalog,
         algo_catalog=algo_catalog,
     )
+    write_baseline_refs_js(public_dir, hierarchy)
 
     front_html = build_front_page_html(hierarchy)
     (public_dir / "reports.html").write_text(front_html, encoding="utf-8")
@@ -158,6 +221,18 @@ def write_root_indices_and_firebase(
     sims_dir.mkdir(parents=True, exist_ok=True)
     (sims_dir / "index.html").write_text(
         build_simulations_catalog_html(hierarchy), encoding="utf-8"
+    )
+
+    live_dir = public_dir / "live"
+    live_dir.mkdir(parents=True, exist_ok=True)
+    (live_dir / "index.html").write_text(
+        build_live_status_html(hierarchy), encoding="utf-8"
+    )
+
+    run_dir = public_dir / "run"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "index.html").write_text(
+        build_sim_runner_html(hierarchy, public_dir), encoding="utf-8"
     )
 
     turb_dir = public_dir / "turbulence"
@@ -220,11 +295,58 @@ def write_root_indices_and_firebase(
         ),
         encoding="utf-8",
     )
+    # Locate Default Simulation's windlayers animation payload for /algorithms/wind/
+    featured_wind_anim: dict[str, object] | None = None
+    cand_wl_metas: list[dict[str, object]] = []
+    if isinstance(default_sim_meta, dict):
+        cand_wl_metas.append(default_sim_meta)
+    for rm in hierarchy.get("run_metas") or []:
+        if isinstance(rm, dict) and rm is not default_sim_meta:
+            cand_wl_metas.append(rm)
+    for cm in cand_wl_metas:
+        cslug = str(cm.get("slug") or "")
+        if not cslug:
+            continue
+        cdir = public_dir / cslug
+        anim_js = cdir / "windlayers_anim_data.js"
+        if not anim_js.is_file():
+            continue
+        wsum = load_json_safe(cdir / "windlayers_summary.json")
+        evo = wsum.get("evolution") if isinstance(wsum, dict) and isinstance(wsum.get("evolution"), dict) else {}
+        is_bulk = evo.get("source") != "wl1_history" and not (evo.get("layer_points") or [])
+        has_vm = bool(wsum.get("has_vmaps")) or bool(wsum.get("regime_snapshots")) if isinstance(wsum, dict) else False
+        vmm = ""
+        try:
+            head_txt = anim_js.read_text(encoding="utf-8", errors="ignore")
+            if '"mode":"per_update"' in head_txt:
+                vmm = "per_update"
+                has_vm = True
+            elif '"mode":"regime_snapshots"' in head_txt:
+                vmm = "regime_snapshots"
+                has_vm = True
+        except OSError:
+            pass
+        featured_wind_anim = {
+            "slug": cslug,
+            "title": str(cm.get("title") or cslug),
+            "data_script": f"../../{cslug}/windlayers_anim_data.js",
+            "has_vmaps": has_vm,
+            "vmap_mode": vmm,
+            "is_bulk_only": is_bulk,
+        }
+        break
+
     for algo_entry in algo_entries:
         adir = algos_dir / str(algo_entry["slug"])
         adir.mkdir(parents=True, exist_ok=True)
         (adir / "index.html").write_text(
-            build_algorithm_detail_html(algo_entry, hierarchy, algo_catalog, options_catalog),
+            build_algorithm_detail_html(
+                algo_entry,
+                hierarchy,
+                algo_catalog,
+                options_catalog,
+                featured_wind_anim=featured_wind_anim if algo_entry.get("code") == "WIND" else None,
+            ),
             encoding="utf-8",
         )
 
@@ -274,8 +396,103 @@ def write_root_indices_and_firebase(
     if site_id:
         hosting_cfg["site"] = site_id
 
+    access_req_validate = (
+        "newData.hasChildren(['email', 'name', 'requested_utc']) && "
+        "newData.child('email').isString() && newData.child('email').val().length <= 160 && "
+        "newData.child('name').isString() && newData.child('name').val().length <= 120 && "
+        "(!newData.child('affiliation').exists() || "
+        "(newData.child('affiliation').isString() && "
+        "newData.child('affiliation').val().length <= 160)) && "
+        "(!newData.child('note').exists() || "
+        "(newData.child('note').isString() && newData.child('note').val().length <= 400))"
+    )
+    job_req_write = (
+        "auth != null && auth.uid === $uid && !data.exists() && "
+        "root.child('users').child($uid).child('approved').val() === true && "
+        "(root.child('users').child($uid).child('tier').val() === 'admin' || "
+        "root.child('users').child($uid).child('active_job_count').val() < "
+        "root.child('users').child($uid).child('max_queued').val())"
+    )
+    job_req_validate = (
+        "newData.hasChildren(['label', 'params', 'submitted_utc']) && "
+        "newData.child('label').isString() && "
+        "newData.child('label').val().length >= 1 && "
+        "newData.child('label').val().length <= 80 && "
+        "(!newData.child('notes').exists() || "
+        "(newData.child('notes').isString() && newData.child('notes').val().length <= 280))"
+    )
+    cancel_req_write = (
+        "auth != null && auth.uid === $uid && "
+        "root.child('users').child($uid).child('approved').val() === true && "
+        "(root.child('jobs').child($job_id).child('uid').val() === $uid || "
+        "root.child('users').child($uid).child('tier').val() === 'admin')"
+    )
+    db_rules = {
+        "rules": {
+            ".read": False,
+            ".write": False,
+            "live_status": {
+                ".read": True,
+                ".write": False,
+            },
+            "worker_status": {
+                ".read": True,
+                ".write": False,
+            },
+            "users": {
+                "$uid": {
+                    ".read": "auth != null && auth.uid === $uid",
+                    ".write": False,
+                }
+            },
+            "access_requests": {
+                "$uid": {
+                    ".read": "auth != null && auth.uid === $uid",
+                    ".write": "auth != null && auth.uid === $uid && !data.exists()",
+                    ".validate": access_req_validate,
+                }
+            },
+            "job_requests": {
+                "$uid": {
+                    ".read": "auth != null && auth.uid === $uid",
+                    "$req_id": {
+                        ".write": job_req_write,
+                        ".validate": job_req_validate,
+                    },
+                }
+            },
+            "cancel_requests": {
+                "$uid": {
+                    "$job_id": {
+                        ".read": "auth != null && auth.uid === $uid",
+                        ".write": cancel_req_write,
+                        ".validate": "newData.hasChildren(['requested_utc'])",
+                    }
+                }
+            },
+            "jobs": {
+                ".read": (
+                    "auth != null && "
+                    "root.child('users').child(auth.uid).child('approved').val() === true"
+                ),
+                ".write": False,
+            },
+        }
+    }
+    (site_dir / "database.rules.json").write_text(
+        json.dumps(db_rules, indent=2) + "\n", encoding="utf-8"
+    )
+
     (site_dir / "firebase.json").write_text(
-        json.dumps({"hosting": hosting_cfg}, indent=2) + "\n", encoding="utf-8"
+        json.dumps(
+            {
+                "hosting": hosting_cfg,
+                "database": {"rules": "database.rules.json"},
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
     )
     if project_id:
         (site_dir / ".firebaserc").write_text(
@@ -341,11 +558,15 @@ def build_site(
             if isinstance(study_meta.get("archived_simulations"), list)
             else []
         )
+        tr_dyn_charts, tr_pivot_spec = extract_tech_report_dynamic_charts(
+            out_slug_dir, slug, src_dir=report_dir
+        )
         ctx = RenderContext(
             out_slug_dir,
             has_compute_report=False,
             is_simulation=False,
             known_siblings=known_siblings,
+            dynamic_charts=tr_dyn_charts,
         )
         report_body, det_rtitle = convert_markdown_to_html(md_text, ctx)
         report_title = det_rtitle or f"Technical Report ({slug})"
@@ -395,6 +616,8 @@ def build_site(
             has_repro_section=has_repro,
             has_mermaid=ctx.has_mermaid,
             updated_utc=updated_utc,
+            has_dynamic_charts=ctx.has_dynamic_charts,
+            pivot_spec=tr_pivot_spec,
         )
         (out_slug_dir / "index.html").write_text(tech_html, encoding="utf-8")
     else:
@@ -416,24 +639,48 @@ def build_site(
         explorer_data = extract_optical_explorer_data(out_slug_dir, metrics_data)
         pyrwfs_data = extract_pyrwfs_telemetry_data(out_slug_dir, metrics_data)
         has_pyrwfs = pyrwfs_data is not None
+        wl_anim_data = extract_windlayers_anim_data(
+            report_dir,
+            out_slug_dir,
+            wl_data=pyrwfs_data.get("windlayers") if isinstance(pyrwfs_data, dict) else None,
+        )
+        if wl_anim_data is not None:
+            (out_slug_dir / "windlayers_anim_data.js").write_text(
+                f"window.CACAO_WL_ANIM_DATA={safe_json_embed(wl_anim_data)};\n",
+                encoding="utf-8",
+            )
         eof_pf_data = extract_eof_pf_data(report_dir, metrics_data)
         if eof_pf_data is not None:
             (out_slug_dir / "eof_pf_data.js").write_text(
                 f"window.CACAO_EOF_PF_DATA={safe_json_embed(eof_pf_data)};\n",
                 encoding="utf-8",
             )
+        eof_regime_data = extract_eof_regime_data(
+            out_slug_dir,
+            metrics_data,
+            run_options=run_options,
+            eof_pf_data=eof_pf_data,
+        )
+        has_eof = eof_regime_data is not None
         runtime_data = extract_runtime_explorer_data(out_slug_dir)
         runtime_summary = extract_runtime_summary(runtime_data)
         units = build_compute_unit_catalog(
             metrics_data, bench_sections, runtime_data, params_dict
         )
 
+        sim_dyn_charts = extract_sim_dynamic_charts(
+            out_slug_dir,
+            metrics_data,
+            runtime_data,
+        )
         ctx = RenderContext(
             out_slug_dir,
             has_compute_report=has_compute,
             has_pyrwfs_report=has_pyrwfs,
+            has_eof_report=has_eof,
             is_simulation=True,
             known_siblings=known_siblings,
+            dynamic_charts=sim_dyn_charts,
         )
         preamble_html, _ = (
             convert_markdown_to_html(sections["preamble"], ctx, {})
@@ -449,6 +696,7 @@ def build_site(
             "report_type": "simulation",
             "has_compute_report": has_compute,
             "has_pyrwfs_report": has_pyrwfs,
+            "has_eof_report": has_eof,
             "has_repro_section": True,
             "badges": badges,
             "updated_utc": updated_utc,
@@ -497,6 +745,7 @@ def build_site(
             staged_files=staged_files,
             has_compute_report=has_compute,
             has_pyrwfs_report=has_pyrwfs,
+            has_eof_report=has_eof,
             updated_utc=updated_utc,
             turb_profile=turb_profile,
         )
@@ -511,6 +760,7 @@ def build_site(
             hierarchy=hierarchy,
             config_md=sections["config"],
             gui_md=sections["gui_md"],
+            loop_calib_md=sections.get("loop_calib_md", ""),
             metrics_data=metrics_data,
             bench_sections=bench_sections,
             bench_path=bench_path,
@@ -518,6 +768,7 @@ def build_site(
             ctx=ctx,
             has_compute_report=has_compute,
             has_pyrwfs_report=has_pyrwfs,
+            has_eof_report=has_eof,
             updated_utc=updated_utc,
             bench_opt_lookup=bench_opt_lookup,
             turb_profile=turb_profile,
@@ -536,10 +787,34 @@ def build_site(
             ctx=ctx,
             has_compute_report=has_compute,
             has_pyrwfs_report=has_pyrwfs,
+            has_eof_report=has_eof,
             updated_utc=updated_utc,
             turb_profile=turb_profile,
+            eof_md=sections.get("eof", ""),
+            temporal_md=sections.get("temporal_md", ""),
+            video_md=sections.get("video_md", ""),
+            snapshots_md=sections.get("snapshots_md", ""),
+            wfs_snap_md=sections.get("wfs_snap_md", ""),
+            has_loop_calib=bool(sections.get("loop_calib_md")),
         )
         (out_slug_dir / "optical.html").write_text(optical_html, encoding="utf-8")
+
+        if has_eof and eof_regime_data is not None:
+            eof_html = build_sim_eof_html(
+                slug=slug,
+                title=report_title,
+                domain_id=dom_id,
+                hierarchy=hierarchy,
+                eof_data=eof_regime_data,
+                eof_pf_data=eof_pf_data,
+                out_slug_dir=out_slug_dir,
+                has_compute_report=has_compute,
+                has_pyrwfs_report=has_pyrwfs,
+                updated_utc=updated_utc,
+                dynamic_charts=sim_dyn_charts,
+                eof_md=sections.get("eof", ""),
+            )
+            (out_slug_dir / "eof.html").write_text(eof_html, encoding="utf-8")
 
         if has_pyrwfs and pyrwfs_data is not None:
             pyrwfs_html = build_sim_pyrwfs_html(
@@ -550,7 +825,10 @@ def build_site(
                 pyrwfs_data=pyrwfs_data,
                 out_slug_dir=out_slug_dir,
                 has_compute_report=has_compute,
+                has_eof_report=has_eof,
                 updated_utc=updated_utc,
+                dynamic_charts=sim_dyn_charts,
+                wl_anim_data=wl_anim_data,
             )
             (out_slug_dir / "pyrwfs.html").write_text(pyrwfs_html, encoding="utf-8")
 
@@ -564,6 +842,7 @@ def build_site(
             ctx=ctx,
             has_compute_report=has_compute,
             has_pyrwfs_report=has_pyrwfs,
+            has_eof_report=has_eof,
             updated_utc=updated_utc,
         )
         (out_slug_dir / "runtime.html").write_text(runtime_html, encoding="utf-8")
@@ -583,6 +862,7 @@ def build_site(
             ctx=ctx,
             has_compute_report=has_compute,
             has_pyrwfs_report=has_pyrwfs,
+            has_eof_report=has_eof,
             updated_utc=updated_utc,
             run_options=run_options,
             turb_profile=turb_profile,

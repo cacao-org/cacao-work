@@ -10,7 +10,13 @@ import json
 from pathlib import Path
 import shutil
 
-from .extractors.common import is_default_simulation_meta, is_stage1_simulation_meta
+from .extractors.common import (
+    find_metrics_path,
+    is_default_simulation_meta,
+    is_stage1_simulation_meta,
+    load_json_safe,
+)
+from .extractors.optical import extract_optical_explorer_data
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -21,13 +27,15 @@ CSS_FILES: tuple[str, ...] = (
     "components.css",
     "tables.css",
     "explorers.css",
+    "live.css",
+    "runner.css",
 )
 
 COMMON_JS_FILES: tuple[str, ...] = (
     "common.js",
     "nav.js",
-    "search-index.js",
-)
+    "live_badge.js",
+)  # search-index.js (360 KB) is lazy-loaded by nav.js on first search open
 
 
 def stage_site_assets(public_dir: Path) -> None:
@@ -77,6 +85,26 @@ def write_search_index_js(
             "kind": "Hub",
             "domain": "All Domains",
             "summary": "Executive overview, AO research domains, and featured technical reports",
+        },
+        {
+            "title": "Live Simulation Status Monitor",
+            "path": "live/index.html",
+            "kind": "Live",
+            "domain": "Real-Time Monitor",
+            "summary": (
+                "Near-realtime simulation status dashboard: active run progress, phase timeline, "
+                "live Strehl & loop telemetry, SHM stream rates, GPU/CPU compute, and recent runs"
+            ),
+        },
+        {
+            "title": "Run AO3k + SCExAO Simulation on scexaoda",
+            "path": "run/index.html",
+            "kind": "Runner",
+            "domain": "Interactive Simulation Runner",
+            "summary": (
+                "Configure and queue full 10 s publication-grade AO3k+SCExAO simulations on "
+                "scexaoda with Google/GitHub collaborator sign-in, quotas, and 30-day preview reports"
+            ),
         },
         {
             "title": "All Simulation Suites Catalog",
@@ -286,6 +314,8 @@ def write_search_index_js(
             ("config.html", "Configuration"),
             ("optical.html", "Optical Performance"),
         ]
+        if rm.get("has_eof_report"):
+            sub_pages.append(("eof.html", "EOF Predictor"))
         if rm.get("has_pyrwfs_report"):
             sub_pages.append(("pyrwfs.html", "Pyramid WFS"))
         sub_pages.extend(
@@ -416,6 +446,58 @@ def write_search_index_js(
     payload = json.dumps(entries, separators=(",", ":")).replace("</", "<\\/")
     (js_dir / "search-index.js").write_text(
         f"window.CACAO_SEARCH_INDEX={payload};\n", encoding="utf-8"
+    )
+
+
+def write_baseline_refs_js(
+    public_dir: Path,
+    hierarchy: dict[str, object],
+) -> None:
+    """Generate compact baseline-refs.js (DEFAULT & STAGE 1 curves) for optical overlay."""
+    run_metas = hierarchy.get("run_metas") or []
+    targets: list[tuple[str, str, dict[str, object]]] = []
+    for m in run_metas:
+        if not isinstance(m, dict) or not m.get("slug"):
+            continue
+        if is_default_simulation_meta(m):
+            targets.append(("default", "DEFAULT", m))
+        elif is_stage1_simulation_meta(m):
+            targets.append(("stage1", "STAGE 1", m))
+
+    refs: dict[str, object] = {}
+    for key, label, meta in targets:
+        slug = str(meta["slug"])
+        sdir = public_dir / slug
+        if not sdir.is_dir():
+            continue
+        m_path = find_metrics_path(sdir)
+        m_data = load_json_safe(m_path) if m_path is not None else {}
+        opt = extract_optical_explorer_data(sdir, m_data)
+        compact: dict[str, object] = {"slug": slug, "label": label}
+        wf = opt.get("wf_timeseries")
+        if isinstance(wf, dict) and wf.get("t_phys_s"):
+            compact["wf_timeseries"] = {
+                k: wf[k]
+                for k in ("t_phys_s", "rms_stg1_nm", "rms_final_nm")
+                if k in wf
+            }
+        sr = opt.get("strehl_timeseries")
+        if isinstance(sr, dict) and sr.get("t_phys_s"):
+            compact["strehl_timeseries"] = {
+                k: sr[k]
+                for k in ("t_phys_s", "vis_final_inst", "nir_final_inst", "vis_stg1_inst")
+                if k in sr
+            }
+        if isinstance(opt.get("contrast_table"), list):
+            compact["contrast_table"] = opt["contrast_table"]
+        if len(compact) > 2:
+            refs[key] = compact
+
+    js_dir = public_dir / "assets" / "js"
+    js_dir.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(refs, separators=(",", ":")).replace("</", "<\\/")
+    (js_dir / "baseline-refs.js").write_text(
+        f"window.CACAO_BASELINE_REFS={payload};\n", encoding="utf-8"
     )
 
 

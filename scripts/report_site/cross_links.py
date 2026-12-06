@@ -50,6 +50,8 @@ def _build_grouped_sim_switcher(
         opt_page = target_page
         if opt_page == "pyrwfs.html" and not rm.get("has_pyrwfs_report"):
             opt_page = "index.html"
+        elif opt_page == "eof.html" and not rm.get("has_eof_report"):
+            opt_page = "index.html"
         role_lbl = "DEFAULT" if is_default_simulation_meta(rm) else "STAGE 1"
         def_opts.append(
             f'<option value="../{html.escape(rs, quote=True)}/{opt_page}"{sel}>'
@@ -73,6 +75,8 @@ def _build_grouped_sim_switcher(
             sel = " selected" if rs == current_slug else ""
             opt_page = target_page
             if opt_page == "pyrwfs.html" and not rm.get("has_pyrwfs_report"):
+                opt_page = "index.html"
+            elif opt_page == "eof.html" and not rm.get("has_eof_report"):
                 opt_page = "index.html"
             opts.append(
                 f'<option value="../{html.escape(rs, quote=True)}/{opt_page}"{sel}>'
@@ -105,6 +109,7 @@ def refresh_cross_links(public_dir: Path, hierarchy: dict[str, object]) -> None:
         "index.html",
         "config.html",
         "optical.html",
+        "eof.html",
         "pyrwfs.html",
         "runtime.html",
         "how_to_run.html",
@@ -220,6 +225,7 @@ def refresh_cross_links(public_dir: Path, hierarchy: dict[str, object]) -> None:
                 f'<a href="../{rs_esc}/index.html">Overview</a>'
                 f'<a href="../{rs_esc}/config.html">Config</a>'
                 f'<a href="../{rs_esc}/optical.html">Optical</a>'
+                + (f'<a href="../{rs_esc}/eof.html">EOF</a>' if rm.get("has_eof_report") else "")
                 + (f'<a href="../{rs_esc}/pyrwfs.html">PyWFS</a>' if rm.get("has_pyrwfs_report") else "")
                 + f'<a href="../{rs_esc}/runtime.html">Runtime</a>'
                 f'<a href="../{rs_esc}/how_to_run.html">How to Run</a>'

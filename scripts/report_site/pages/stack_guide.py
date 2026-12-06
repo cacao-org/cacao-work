@@ -157,6 +157,15 @@ def build_stack_guide_html(hierarchy: dict[str, object]) -> str:
                 if any(isinstance(m, dict) and m.get("slug") == "dm_dynamics_report" for m in study_metas)
                 else []
             ),
+            *(
+                [
+                    "",
+                    "# 3e. Compile Atmospheric Chromaticity & Dual-Wavelength Extrapolation Report",
+                    "${PYTHON_BIN} ./scripts/build-chromaticity-report.py",
+                ]
+                if any(isinstance(m, dict) and m.get("slug") == "chromaticity_report" for m in study_metas)
+                else []
+            ),
             "",
             "# 4. Stage static HTML website locally under _work/_web_site/public/",
             *(
@@ -180,7 +189,7 @@ def build_stack_guide_html(hierarchy: dict[str, object]) -> str:
         "<li><strong>Assign an existing domain</strong>: Add <code>\"domain\"</code> "
         "(one of <code>wavefront-control</code>, <code>calibration-sysid</code>, "
         "<code>coronagraphy-lowfs</code>, <code>bench-runtime</code>, "
-        "<code>hardware-dynamics</code>) and optional "
+        "<code>hardware-dynamics</code>, <code>atmosphere-optics</code>) and optional "
         "<code>\"subtopic\"</code> inside <code>study_meta.json</code>.</li>\n"
         "<li><strong>Add a new domain</strong>: Append a new domain object to "
         "<code>scripts/report_site/taxonomy.json</code> and rebuild via "

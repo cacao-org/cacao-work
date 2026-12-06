@@ -23,6 +23,7 @@ from .fragments import (
     kpi_card,
     render_default_sim_badge,
     render_stage1_sim_badge,
+    render_windlayers_animator_panel,
     safe_json_embed,
 )
 from .shell import render_page_shell
@@ -1040,6 +1041,9 @@ def _render_pipeline_board(
         f'title="Set all algorithms to the exact configuration of the Stage 1 simulation '
         f'({html.escape(s1_slug, quote=True)})">SET TO STAGE 1</button>'
         '<button type="button" class="btn-sm" id="algo-pipe-clear">Clear Choices</button>'
+        '<a class="btn-sm btn-run-cta" id="algo-pipe-launch-runner" href="../run/index.html" '
+        'title="Open this algorithmic configuration in the scexaoda Simulation Runner">'
+        "Launch in Runner &rarr;</a>"
         "</div>"
         '<div class="toolbar-group">'
         '<label class="filter-inline-label" for="algo-pipe-depth-select">Hover Scope:</label>'
@@ -1878,6 +1882,7 @@ def build_algorithm_detail_html(
     hierarchy: dict[str, object],
     algo_catalog: dict[str, object],
     options_catalog: dict[str, object] | None = None,
+    featured_wind_anim: dict[str, object] | None = None,
 ) -> str:
     """Render dedicated /algorithms/<slug>/index.html page for one algorithm entry."""
     by_code: dict[str, dict[str, object]] = algo_catalog["by_code"]  # type: ignore[assignment]
@@ -2118,7 +2123,30 @@ def build_algorithm_detail_html(
         )
     )
 
-    body_html = "\n\n".join([hero_html, overview_sec, variants_sec, deps_sec, options_sec, impl_sec])
+    wind_anim_sec = ""
+    extra_scripts: list[str] = ["algorithms.js"]
+    if code == "WIND" and isinstance(featured_wind_anim, dict) and featured_wind_anim.get("data_script"):
+        sim_slug = str(featured_wind_anim.get("slug") or "")
+        sim_title = str(featured_wind_anim.get("title") or sim_slug)
+        sim_href = f"../../{html.escape(sim_slug, quote=True)}/pyrwfs.html#wind-layers-animator"
+        intro_anim = (
+            f'<p style="margin:0 0 0.45rem;font-size:0.86rem;">Live telemetry playback from the staged '
+            f'<a href="{sim_href}"><strong>{html.escape(sim_title, quote=False)}</strong></a> run '
+            f'(<a href="{sim_href}">open full Pyramid WFS report &rarr;</a>).</p>\n'
+        )
+        wind_anim_sec = render_windlayers_animator_panel(
+            str(featured_wind_anim["data_script"]),
+            heading_html='<h2 id="live-recovery-animation">Live Recovery vs. Truth Animation</h2>',
+            intro_html=intro_anim,
+            has_vmaps=bool(featured_wind_anim.get("has_vmaps")),
+            vmap_mode=str(featured_wind_anim.get("vmap_mode") or ""),
+            is_bulk_only=bool(featured_wind_anim.get("is_bulk_only")),
+        )
+        extra_scripts.append("windlayers_animator.js")
+
+    body_html = "\n\n".join(
+        s for s in [hero_html, overview_sec, wind_anim_sec, variants_sec, deps_sec, options_sec, impl_sec] if s
+    )
     toc_items = extract_toc_items(body_html)
     sidebar_html = _render_algo_sidebar(algo_catalog, slug, toc_items)
 
@@ -2138,7 +2166,7 @@ def build_algorithm_detail_html(
         show_sidebar=True,
         sidebar_override_html=sidebar_html,
         toc_items=toc_items,
-        page_scripts=("algorithms.js",),
+        page_scripts=tuple(extra_scripts),
         has_mermaid=False,
         footer_right=f'{code} ({rmeta["short"]}) · AO Algorithm Specification',
     )

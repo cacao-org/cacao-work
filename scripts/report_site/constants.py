@@ -5,7 +5,42 @@
 
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
+
+FIREBASE_SDK_VERSION: str = "10.14.1"
+FIREBASE_WEB_CONFIG_PATH: Path = Path(__file__).resolve().parent / "firebase_web_config.json"
+
+LIVE_STATUS_RTDB_URL: str = (
+    os.environ.get(
+        "CACAO_LIVE_RTDB_URL",
+        "https://scexao-og-default-rtdb.firebaseio.com",
+    ).rstrip("/")
+    + "/"
+    + os.environ.get("CACAO_LIVE_RTDB_PATH", "live_status").strip("/")
+    + ".json"
+)
+
+
+def load_firebase_web_config() -> dict[str, str]:
+    """Load public Firebase Web App config from env JSON or firebase_web_config.json."""
+    env_raw = os.environ.get("CACAO_FIREBASE_WEB_CONFIG", "").strip()
+    if env_raw:
+        try:
+            parsed = json.loads(env_raw)
+            if isinstance(parsed, dict):
+                return {str(k): str(v) for k, v in parsed.items() if v is not None}
+        except json.JSONDecodeError:
+            pass
+    if FIREBASE_WEB_CONFIG_PATH.is_file():
+        try:
+            parsed = json.loads(FIREBASE_WEB_CONFIG_PATH.read_text(encoding="utf-8"))
+            if isinstance(parsed, dict):
+                return {str(k): str(v) for k, v in parsed.items() if v is not None}
+        except (OSError, json.JSONDecodeError):
+            pass
+    return {}
 
 ASSET_EXTS = {
     ".png",
@@ -45,6 +80,23 @@ PYRWFS_IMAGES = {
     "pyrwfs_align_jitter_2x2.png",
     "pyrwfs_pupil_maps_2x4.png",
     "pyrwfs_windlayers_2x2.png",
+    "pyrwfs_windlayers_evolution.png",
+    "pyrwfs_windlayers_regimes_1x3.png",
+    "wfs_samples_5x4.png",
+}
+
+EOF_REGIME_IMAGES = {
+    "eof_mem_reg_summary_3x2.png",
+    "predictive_control_summary_2x2.png",
+    "eof_pf_matrix_3d.png",
+    "eof_pf_lag_slices.png",
+}
+
+LOOP_CALIB_IMAGES = {
+    "modal_gains_1x2.png",
+    "mlat_latency_1x2.png",
+    "selfrm_summary_2x4.png",
+    "perturb_summary_2x2.png",
 }
 
 FRIENDLY_FIG_LABELS: dict[str, str] = {
@@ -106,6 +158,10 @@ FRIENDLY_FIG_LABELS: dict[str, str] = {
     "selfrm_summary_2x4.png": "Modal Self-Response Matrix Summary (selfRM)",
     "predictive_control_summary_2x2.png": (
         "PSOL Auto-Regressive Predictive Control Filter & Modal Residual Summary (2x2)"
+    ),
+    "eof_mem_reg_summary_3x2.png": (
+        "EOF/MEM & EOF/REG Multi-Regime Cluster Library, Retrieval Proportions, "
+        "Effective Sample Memory & OOS Gain (3x2)"
     ),
     "eof_pf_matrix_3d.png": (
         "3D Modal Predictive Matrix PF(out_i, lag_k, in_j) — Volumetric Slices, "
@@ -186,7 +242,13 @@ FRIENDLY_FIG_LABELS: dict[str, str] = {
     ),
     "pyrwfs_windlayers_2x2.png": (
         "Atmospheric Wind Layers Reconstruction (mlt-windlayers): "
-        "Curvature, Scintillation & Cross-Correlation Velocity Maps + Altitude Profile (2x2)"
+        "End-of-Run Rolling Snapshot Velocity Maps + Altitude Profile (2x2)"
+    ),
+    "pyrwfs_windlayers_evolution.png": (
+        "Time-Varying Atmospheric Wind Layers & Live mlt-windlayers Tracking Across Regimes (2x2)"
+    ),
+    "pyrwfs_windlayers_regimes_1x3.png": (
+        "Per-Regime Curvature Velocity Map Snapshots (mlt-windlayers vmapk vs Realized Truth)"
     ),
     "adc_dispersion_summary.png": (
         "Atmospheric Dispersion, Chromatic Shear & AO188 ADC Residual Summary (1x3)"
@@ -198,6 +260,21 @@ FRIENDLY_FIG_LABELS: dict[str, str] = {
     "petal_ctrl_summary_3x2.png": (
         "Stage-1 Passive Petal-Unwrap Controller (petal-1 -> dm01disp06): "
         "PyWFS1 Measurements, Applied Corrections & Residual Island OPD (3x2)"
+    ),
+    "fig1_unmod_bias_mechanism.png": (
+        "Unmodulated Pyramid WFS Nonlinear Bias Mechanism: Flat vs. High-Order Turbulence vs. Z4/Z11 Responses (2x4)"
+    ),
+    "fig2_unmod_bias_modulation_scaling.png": (
+        "Modulation Scaling (0-5 l/D), Exact Rank-1 Strehl Law (1 - S) & Pure High-Order Proof (1x3)"
+    ),
+    "fig3_unmod_bias_default_sim.png": (
+        "Observed Unmodulated PyWFS Bias in 2-Stage AO3k + SCExAO DEFAULT Simulation (2x3)"
+    ),
+    "fig4_unmod_bias_mitigation_eval.png": (
+        "Mitigation Strategy Comparison: Optical-Gain Rescaling vs. Dynamic Reference Blending (E1-E4) & Stress Tests (2x3)"
+    ),
+    "fig5_unmod_bias_closed_loop_verification.png": (
+        "Closed-Loop Verification of acquireWFSim Outer-Cross Bias Compensation (WFSbias OFF vs. ON, 2x2)"
     ),
 }
 

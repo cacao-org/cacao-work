@@ -94,6 +94,7 @@ def build_sim_overview_html(
     staged_files: list[Path],
     has_compute_report: bool,
     has_pyrwfs_report: bool = False,
+    has_eof_report: bool = False,
     updated_utc: str,
     turb_profile: dict[str, object] | None = None,
 ) -> str:
@@ -177,30 +178,45 @@ def build_sim_overview_html(
         )
 
     kpi_html = f'<div class="kpi-grid">{"".join(kpis)}</div>' if kpis else ""
-    pyrwfs_card = (
-        '<a class="subpage-card" href="pyrwfs.html">'
-        "<div><h3>3. Pyramid WFS</h3>"
-        "<p>Live Stage-1/Stage-2 packed-zone flux budget, defocus-invariant Strehl proxy, "
-        "temporal-variance 4-pupil geometry, noise-debiased scintillation, spider LWE, "
-        "and atmospheric wind layers reconstruction.</p></div>"
-        '<span class="subpage-cta">Open Pyramid WFS &rarr;</span></a>\n'
-        if has_pyrwfs_report
-        else ""
-    )
-    rt_num = "4" if has_pyrwfs_report else "3"
-    htr_num = "5" if has_pyrwfs_report else "4"
+    card_num = 3
+    eof_card = ""
+    if has_eof_report:
+        eof_card = (
+            '<a class="subpage-card" href="eof.html">'
+            f"<div><h3>{card_num}. EOF Predictor</h3>"
+            "<p>Interactive <code>EOF/MEM</code> &amp; <code>EOF/REG</code> cluster inspector: "
+            "what each discovered cluster maps to, warmup-to-science retrieval proportions "
+            "<code>&pi;<sub>k</sub>(t)</code>, effective sample memory, and 3D modal matrix.</p></div>"
+            '<span class="subpage-cta">Open EOF Predictor &rarr;</span></a>\n'
+        )
+        card_num += 1
+    pyrwfs_card = ""
+    if has_pyrwfs_report:
+        pyrwfs_card = (
+            '<a class="subpage-card" href="pyrwfs.html">'
+            f"<div><h3>{card_num}. Pyramid WFS</h3>"
+            "<p>Live Stage-1/Stage-2 packed-zone flux budget, defocus-invariant Strehl proxy, "
+            "temporal-variance 4-pupil geometry, noise-debiased scintillation, spider LWE, "
+            "and atmospheric wind layers reconstruction.</p></div>"
+            '<span class="subpage-cta">Open Pyramid WFS &rarr;</span></a>\n'
+        )
+        card_num += 1
+    rt_num = str(card_num)
+    htr_num = str(card_num + 1)
     sub_cards = (
         '<div class="subpage-grid">\n'
         '<a class="subpage-card" href="config.html">'
         '<div><h3>1. Configuration</h3>'
-        '<p>Telescope pupil, polychromatic passbands, <code>cacaosim-CTRL</code> GUI views, '
-        'and searchable <code>.bench</code> hardware explorer.</p></div>'
+        '<p>Telescope pupil, turbulence &amp; perturbations, polychromatic passbands, '
+        'loop calibration (<code>mlat</code>, modal gains, <code>selfRM</code>), GUI views, '
+        'and searchable <code>.bench</code> explorer.</p></div>'
         '<span class="subpage-cta">Open Configuration &rarr;</span></a>\n'
         '<a class="subpage-card" href="optical.html">'
         '<div><h3>2. Optical Performance</h3>'
-        '<p>Interactive WFE/Strehl/modal/coronagraph charts, PSF maps, predictive &amp; SysID '
-        'metrics, and slow-motion telemetry video.</p></div>'
+        '<p>Interactive WFE/Strehl/coronagraph explorer, synced telemetry video studio, '
+        'long-exposure PSF &amp; wavefront maps, Lyot coronagraph, ADC residual, and petal control.</p></div>'
         '<span class="subpage-cta">Open Optical Performance &rarr;</span></a>\n'
+        f"{eof_card}"
         f"{pyrwfs_card}"
         '<a class="subpage-card" href="runtime.html">'
         f'<div><h3>{rt_num}. Runtime Performance</h3>'
@@ -220,7 +236,7 @@ def build_sim_overview_html(
     previews: list[str] = []
     for fname, href, lbl in (
         ("cacaosim_gui_schematic.png", "config.html", "Optical Bench Schematic (Configuration)"),
-        ("perturb_summary_2x2.png", "optical.html", "Realistic Perturbations: Wind, Vib & Petaling"),
+        ("perturb_summary_2x2.png", "config.html#turbulence-perturbation-model", "Realistic Perturbations: Wind, Vib & Petaling (Configuration)"),
         (
             "petal_ctrl_summary_3x2.png",
             "optical.html",
@@ -249,13 +265,30 @@ def build_sim_overview_html(
             "Pyramid WFS 2D Zone & Scintillation Maps (Pyramid WFS)",
         ),
         (
+            "pyrwfs_windlayers_evolution.png",
+            "pyrwfs.html#wind-layers-animator"
+            if (out_slug_dir / "windlayers_anim_data.js").is_file()
+            else "pyrwfs.html#wind-layers-evolution",
+            "Time-Varying Wind Layers Recovery vs. Truth Animator & Tracking (mlt-windlayers)",
+        ),
+        (
+            "pyrwfs_windlayers_regimes_1x3.png",
+            "pyrwfs.html#wind-layers-evolution",
+            "Per-Regime Wind Velocity Maps R0/R1/R2 (mlt-windlayers)",
+        ),
+        (
             "pyrwfs_windlayers_2x2.png",
-            "pyrwfs.html#wind-layers-reconstruction",
-            "Atmospheric Wind Layers Reconstruction (mlt-windlayers)",
+            "pyrwfs.html#wind-layers-snapshot",
+            "Atmospheric Wind Layers Reconstruction Snapshot (mlt-windlayers)",
+        ),
+        (
+            "eof_mem_reg_summary_3x2.png",
+            "eof.html#eof-regime-explorer",
+            "EOF/MEM & EOF/REG Multi-Regime Cluster Library & Retrieval Proportions",
         ),
         (
             "eof_pf_matrix_3d.png",
-            "optical.html#eof-3d-predictive-matrix",
+            "eof.html#eof-3d-predictive-matrix" if has_eof_report else "optical.html#eof-3d-predictive-matrix",
             "3D Modal Predictive Matrix PF (EOF)",
         ),
         ("compute_timeline_4x1.png", "runtime.html", "Compute & Power Timeline (Runtime)"),
@@ -324,6 +357,7 @@ def build_sim_overview_html(
         active_tab="overview",
         has_compute_report=has_compute_report,
         has_pyrwfs_report=has_pyrwfs_report,
+        has_eof_report=has_eof_report,
         body_html=body,
         toc_items=toc_items,
         has_mermaid=True,

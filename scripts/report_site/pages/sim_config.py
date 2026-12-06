@@ -18,7 +18,7 @@ from ..extractors.options_catalog import (
 from ..markdown.context import RenderContext
 from ..markdown.parser import convert_markdown_to_html
 from ..markdown.sim_split import extract_toc_html, extract_toc_items
-from .fragments import render_section_badges
+from .fragments import render_section_badges, safe_json_embed
 from .sim_shell import render_sim_page_shell
 from .turbulence import render_sim_turbulence_card
 
@@ -31,6 +31,7 @@ def build_sim_config_html(
     hierarchy: dict[str, object],
     config_md: str,
     gui_md: str = "",
+    loop_calib_md: str = "",
     metrics_data: dict[str, object],
     bench_sections: list[dict[str, object]],
     bench_path: Path | None,
@@ -38,18 +39,26 @@ def build_sim_config_html(
     ctx: RenderContext,
     has_compute_report: bool,
     has_pyrwfs_report: bool = False,
+    has_eof_report: bool = False,
     updated_utc: str,
     bench_opt_lookup: dict[tuple[str, str], dict[str, object]] | None = None,
     turb_profile: dict[str, object] | None = None,
 ) -> str:
     """Build the simulation Configuration sub-page (config.html)."""
+    ctx.has_dynamic_charts = False
     heading_seen: dict[str, int] = {}
     config_html, _ = (
         convert_markdown_to_html(config_md, ctx, heading_seen)
         if config_md
         else ("", "")
     )
+    loop_calib_html, _ = (
+        convert_markdown_to_html(loop_calib_md, ctx, heading_seen)
+        if loop_calib_md
+        else ("", "")
+    )
     gui_mermaid = ctx.has_mermaid
+    has_dyn = ctx.has_dynamic_charts
 
     tel = metrics_data.get("telescope")
     sa = metrics_data.get("star_and_atmosphere")
@@ -101,15 +110,26 @@ def build_sim_config_html(
             f"<tbody>{trs}</tbody></table></div>"
         )
 
+    has_perturb_png = (out_slug_dir / "perturb_summary_2x2.png").is_file()
     turb_cfg_html = render_sim_turbulence_card(
         turb_profile,
         rel_root="..",
         compact=False,
         detailed_table=True,
-        has_perturb_fig=(out_slug_dir / "perturb_summary_2x2.png").is_file(),
+        has_perturb_fig=has_perturb_png,
     )
     if turb_cfg_html:
         summary_blocks.append(turb_cfg_html)
+    if has_perturb_png:
+        ctx.referenced_images.add("perturb_summary_2x2.png")
+        p_cap = friendly_figure_caption("perturb_summary_2x2.png")
+        summary_blocks.append(
+            '<figure class="report-figure">'
+            f'<a href="perturb_summary_2x2.png" class="lightbox-trigger" '
+            f'data-caption="{html.escape(p_cap, quote=True)}" target="_blank" rel="noopener">'
+            f'<img src="perturb_summary_2x2.png" alt="{html.escape(p_cap, quote=True)}" loading="lazy"></a>'
+            f"<figcaption>{html.escape(p_cap, quote=False)}</figcaption></figure>"
+        )
 
     if isinstance(loops, dict) and loops:
         l_rows: list[str] = []
@@ -145,6 +165,9 @@ def build_sim_config_html(
                 '<th style="text-align:right;">SVD Lim</th></tr></thead>'
                 f'<tbody>{"".join(l_rows)}</tbody></table></div>'
             )
+
+    if loop_calib_html:
+        summary_blocks.append(loop_calib_html)
 
     gui_tabs_html = ""
     gui_specs = [
@@ -193,6 +216,7 @@ def build_sim_config_html(
             )
         cards: list[str] = []
         flat_rows: list[str] = []
+        topo_nodes: list[dict[str, object]] = []
         for s in bench_sections:
             hdr_raw = str(s["header"])
             cat_raw = str(s["category"])
@@ -201,6 +225,7 @@ def build_sim_config_html(
             params_d = s["params"]
             assert isinstance(params_d, dict)
             kv_parts: list[str] = []
+            nondef_keys: list[str] = []
             for k, v in params_d.items():
                 k_str = str(k)
                 v_str = str(v)
@@ -211,6 +236,8 @@ def build_sim_config_html(
                 unit_str = str(opt_meta.get("unit") or "") if opt_meta else ""
                 desc_str = str(opt_meta.get("description") or "") if opt_meta else ""
                 nondef = is_nondefault_bench_value(v_str, opt_meta)
+                if nondef:
+                    nondef_keys.append(k_str)
 
                 if opt_meta and opt_meta.get("anchor"):
                     anc = html.escape(str(opt_meta["anchor"]), quote=True)
@@ -261,10 +288,44 @@ def build_sim_config_html(
                     "</tr>"
                 )
             cards.append(
-                f'<div class="bench-card" data-cat="{cat}">'
+                f'<div class="bench-card" data-cat="{cat}" data-section="{html.escape(hdr_raw, quote=True)}">'
                 f'<div class="bench-card-hdr"><strong><code>[{hdr}]</code></strong>'
                 f'<span class="metric-pill">{cat}</span></div>'
                 f'<dl class="bench-kv">{"".join(kv_parts)}</dl></div>'
+            )
+            topo_nodes.append(
+                {
+                    "header": hdr_raw,
+                    "category": cat_raw,
+                    "id": str(s.get("id") or hdr_raw),
+                    "in_streams": list(s.get("in_streams") or []),
+                    "out_streams": list(s.get("out_streams") or []),
+                    "params": {str(pk): str(pv) for pk, pv in params_d.items()},
+                    "nondef": nondef_keys,
+                }
+            )
+        svg_explorer_html = ""
+        if len(topo_nodes) >= 2:
+            svg_explorer_html = (
+                '<div class="explorer-panel bench-svg-panel" id="bench-svg-panel">\n'
+                '  <div class="toolbar" style="margin-top:0;">\n'
+                '    <div class="toolbar-group">\n'
+                "      <strong>Interactive Optical Train Schematic</strong>\n"
+                '      <button type="button" class="chip-btn active" data-beam-band="all">All Beams</button>\n'
+                '      <button type="button" class="chip-btn" data-beam-band="j">J-Band NIR WFS</button>\n'
+                '      <button type="button" class="chip-btn" data-beam-band="vis">Visible Stage-2</button>\n'
+                '      <button type="button" class="chip-btn" data-beam-band="h">H-Band Coro &amp; LLOWFS</button>\n'
+                "    </div>\n"
+                '    <div class="toolbar-group">\n'
+                '      <label class="eof-pf-ctrl-label"><input type="checkbox" id="bench-hide-diag"> Hide Tap Cams</label>\n'
+                "    </div>\n"
+                "  </div>\n"
+                '  <div class="bench-svg-stage" id="bench-svg-stage"></div>\n'
+                '  <div class="bench-inspector" id="bench-inspector">'
+                '<span class="muted">Click any optical element above to inspect its beam connections, '
+                "parameters, and custom overrides.</span></div>\n"
+                f'  <script id="bench-topology-data" type="application/json">{safe_json_embed(topo_nodes)}</script>\n'
+                "</div>\n"
             )
         raw_bench = ""
         if bench_path and bench_path.is_file():
@@ -278,6 +339,7 @@ def build_sim_config_html(
         bench_html = (
             '<h2 id="bench-explorer">Interactive Optical Bench (<code>.bench</code>) Explorer '
             f'{render_section_badges(["simulation"])}</h2>'
+            f"{svg_explorer_html}"
             '<p class="muted">Click any key to open its full definition in the '
             '<a href="../reference/index.html">Options Reference</a>. '
             'Values differing from schema defaults are highlighted.</p>'
@@ -368,6 +430,7 @@ def build_sim_config_html(
         raw_body = raw_body[:h1_end] + "\n\n" + toc + "\n\n" + raw_body[h1_end:]
     toc_items = extract_toc_items(raw_body)
 
+    cfg_scripts = ("config_page.js", "dynamic_charts.js") if has_dyn else ("config_page.js",)
     return render_sim_page_shell(
         title=f"{title} — Configuration",
         slug=slug,
@@ -376,9 +439,10 @@ def build_sim_config_html(
         active_tab="config",
         has_compute_report=has_compute_report,
         has_pyrwfs_report=has_pyrwfs_report,
+        has_eof_report=has_eof_report,
         body_html=raw_body,
         toc_items=toc_items,
-        page_scripts=("config_page.js",),
+        page_scripts=cfg_scripts,
         has_mermaid=gui_mermaid,
         updated_utc=updated_utc,
     )

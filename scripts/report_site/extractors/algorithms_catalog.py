@@ -1970,7 +1970,7 @@ PIPELINE_CHOICES_RAW: list[dict[str, object]] = [
     },
     {
         "code": "SIM/WROT",
-        "name": "Live Wind-Rotation Switch",
+        "name": "Multi-Regime Wind & Seeing / Live Switch",
         "role": "simulation",
         "zone": "sim_atm",
         "radio_group": "atm_mode",
@@ -2654,17 +2654,20 @@ DEFAULT_SIM_PIPELINE_PROFILE: dict[str, object] = {
     "codes": [
         "SIM/FUSED",
         "SIM/PLATE",
-        "SIM/TURB",
+        "SIM/WROT",
         "WFS/UNMOD",
         "MLAT",
         "SRM",
         "RM/FAST",
         "3DRM/MIMO",
+        "OG/POKE",
         "WIND",
         "INT/MGAIN",
         "PSOL/2TAP",
         "EOF/BASE",
         "EOF/ZOH",
+        "EOF/MEM",
+        "EOF/REG",
         "EOF/WIND",
         "SL/GLOBAL",
         "SL/CLUST",
@@ -2677,9 +2680,11 @@ DEFAULT_SIM_PIPELINE_PROFILE: dict[str, object] = {
     ],
     "notes": (
         "Stage 1 (AO3k 1 kHz) + Stage 2 (SCExAO 2 kHz), Stage 3 LLOWFS open, "
-        "unmodulated 0 l/D PyWFS, Block-EOF(B=32, P=24) + ZOH ridge + Wind prior + "
-        "Cascaded Self-Learning + 2 kHz DM1 Pre-Shaper + Vernier Petal Control + "
-        "1-Hz Vis TTM + AO188 ADC."
+        "30 s matched 3-regime warmup + 30 s science, unmodulated 0 l/D PyWFS, "
+        "Block-EOF(B=32, P=24) + ZOH ridge + Extended Gram Memory (EOF/MEM) + "
+        "Multi-Anchor Regime Library (EOF/REG) + Wind prior + Stage-1 Online OG (OG/POKE) + "
+        "Cascaded Nonlinear Self-Learning + 2 kHz DM1 Pre-Shaper + "
+        "Vernier Petal Control + 1-Hz Vis TTM + AO188 ADC."
     ),
 }
 
@@ -2690,17 +2695,20 @@ STAGE1_SIM_PIPELINE_PROFILE: dict[str, object] = {
     "codes": [
         "SIM/FUSED",
         "SIM/PLATE",
-        "SIM/TURB",
+        "SIM/WROT",
         "WFS/UNMOD",
         "MLAT",
         "SRM",
         "RM/FAST",
         "3DRM/MIMO",
+        "OG/POKE",
         "WIND",
         "INT/MGAIN",
         "PSOL/2TAP",
         "EOF/BASE",
         "EOF/ZOH",
+        "EOF/MEM",
+        "EOF/REG",
         "EOF/WIND",
         "SL/GLOBAL",
         "SL/CLUST",
@@ -2713,8 +2721,10 @@ STAGE1_SIM_PIPELINE_PROFILE: dict[str, object] = {
     ],
     "notes": (
         "Stage 1 only (AO3k 1 kHz, Stage 2 SCExAO & Stage 3 LLOWFS open), "
-        "unmodulated 0 l/D PyWFS, Block-EOF(B=32, P=24) + ZOH ridge + Wind prior + "
-        "Cascaded Self-Learning + 2 kHz DM1 Pre-Shaper + Passive Petal Control + AO188 ADC."
+        "30 s matched 3-regime warmup + 30 s science, unmodulated 0 l/D PyWFS, "
+        "Block-EOF(B=32, P=24) + ZOH ridge + Extended Gram Memory (EOF/MEM) + "
+        "Multi-Anchor Regime Library (EOF/REG) + Wind prior + Stage-1 Online OG (OG/POKE) + "
+        "Cascaded Nonlinear Self-Learning + 2 kHz DM1 Pre-Shaper + Passive Petal Control + AO188 ADC."
     ),
 }
 
@@ -2835,7 +2845,9 @@ def extract_pipeline_selection_from_sim(
     _add("SIM/PLATE" if dm1_plate else "SIM/IDEAL")
 
     wind_switch = _as_float(opts.get("wind_switch_sec"), 0.0)
-    _add("SIM/WROT" if wind_switch > 0.0 else "SIM/TURB")
+    regime_prof = str(opts.get("regime_profile") or "none").strip().lower()
+    has_regime = regime_prof not in ("", "none") or (sim_dir / "regime_schedule.json").is_file()
+    _add("SIM/WROT" if (wind_switch > 0.0 or has_regime) else "SIM/TURB")
 
     w1_mod = opts.get("wfs1_mod_rad")
     w2_mod = opts.get("wfs2_mod_rad")
@@ -2913,11 +2925,19 @@ def extract_pipeline_selection_from_sim(
         zoh_raw = opts.get("pf_zoh_ridge")
         if zoh_raw is None or zoh_raw == "" or _as_bool_flag(zoh_raw, default=True):
             _add("EOF/ZOH")
-        if _as_float(opts.get("pf_gram_halflife"), 0.0) > 0.0:
+        if (
+            _as_float(opts.get("pf_gram_halflife"), 0.0) > 0.0
+            or _as_float(pf_stats.get("pf_gram_halflife"), 0.0) > 0.0
+        ):
             _add("EOF/MEM")
         s1_pf = pf_stats.get("stage1") if isinstance(pf_stats.get("stage1"), dict) else {}
         s2_pf = pf_stats.get("stage2") if isinstance(pf_stats.get("stage2"), dict) else {}
-        if _as_float(opts.get("pf_regime_kmax"), 0.0) > 0.0 or _as_float(s1_pf.get("regime_k"), 0.0) > 0.0:
+        if (
+            _as_float(opts.get("pf_regime_kmax"), 0.0) > 0.0
+            or _as_float(pf_stats.get("pf_regime_kmax"), 0.0) > 0.0
+            or _as_float(s1_pf.get("regime_k"), 0.0) > 1.0
+            or _as_float(s2_pf.get("regime_k"), 0.0) > 1.0
+        ):
             _add("EOF/REG")
         fx_on = bool(
             opts.get("pf_fx1")

@@ -5,33 +5,50 @@
   overflow-x: auto;
   margin: 0.85rem 0 1.4rem;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.table-wrap.is-tall {
+  max-height: 76vh;
+  overflow-y: auto;
 }
 
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.88rem;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
 }
 
 th, td {
-  padding: 0.5rem 0.7rem;
+  padding: 0.52rem 0.74rem;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
 
 th {
   background: var(--surface-alt);
-  font-weight: 600;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.table-wrap.is-tall thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  box-shadow: 0 1px 0 var(--border-strong);
 }
 
 th.sort-col { cursor: pointer; user-select: none; }
 th.sort-col:hover { color: var(--accent); }
-th.sort-col::after { content: " ⇅"; font-size: 0.72em; opacity: 0.45; }
-th.sort-asc::after { content: " ▲"; opacity: 0.95; color: var(--accent); }
-th.sort-desc::after { content: " ▼"; opacity: 0.95; color: var(--accent); }
+th.sort-col::after { content: " \21C5"; font-size: 0.72em; opacity: 0.45; }
+th.sort-asc::after { content: " \25B2"; opacity: 0.95; color: var(--accent); }
+th.sort-desc::after { content: " \25BC"; opacity: 0.95; color: var(--accent); }
 
 tr:last-child td { border-bottom: none; }
+tbody tr { transition: background 0.1s ease; }
 tbody tr:hover { background: var(--surface-alt); }
 
 tbody tr.sim-row-default {
@@ -86,12 +103,13 @@ tbody tr.sim-row-stage1 td:first-child {
 }
 
 .sublinks-row a {
-  padding: 0.08rem 0.38rem;
-  border-radius: 4px;
+  padding: 0.08rem 0.4rem;
+  border-radius: 5px;
   background: var(--surface-alt);
   border: 1px solid var(--border);
   text-decoration: none;
   color: var(--muted);
+  transition: color 0.12s ease, border-color 0.12s ease;
 }
 
 .sublinks-row a:hover {
@@ -101,8 +119,8 @@ tbody tr.sim-row-stage1 td:first-child {
 
 .shared-params {
   margin: -0.75rem 0 1.4rem;
-  padding: 0.55rem 0.85rem;
-  border-radius: 8px;
+  padding: 0.58rem 0.88rem;
+  border-radius: 9px;
   background: var(--surface-alt);
   border: 1px solid var(--border);
   font-size: 0.82rem;

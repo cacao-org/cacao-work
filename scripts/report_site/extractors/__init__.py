@@ -16,6 +16,11 @@ from .algorithms_catalog import (
     make_variant_anchor,
 )
 from .bench import find_bench_path, parse_bench_file
+from .chart_specs import (
+    extract_sim_dynamic_charts,
+    extract_tech_report_dynamic_charts,
+    extract_turbulence_dynamic_charts,
+)
 from .common import (
     REL_SIBLING_RE,
     baseline_sort_key,
@@ -34,6 +39,7 @@ from .common import (
 )
 from .compute_units import build_compute_unit_catalog, extract_referenced_simulations
 from .eof_pf import extract_eof_pf_data
+from .eof_regime import extract_eof_regime_data
 from .highlights import extract_metrics_highlights
 from .optical import extract_optical_explorer_data
 from .options_catalog import (
@@ -53,6 +59,7 @@ from .options_catalog import (
 )
 from .params import TRACKED_PARAMS, extract_run_parameters, resolve_run_parameters
 from .pyrwfs import extract_pyrwfs_telemetry_data
+from .windlayers_anim import extract_windlayers_anim_data
 from .runtime import (
     classify_phase_category,
     classify_shm_category,
@@ -114,6 +121,7 @@ __all__ = [
     "extract_atmturb_fps_units",
     "extract_cacao_predictive_fps_units",
     "extract_eof_pf_data",
+    "extract_eof_regime_data",
     "extract_metrics_highlights",
     "extract_optical_explorer_data",
     "extract_pipeline_selection_from_sim",
@@ -122,8 +130,12 @@ __all__ = [
     "extract_run_parameters",
     "extract_runtime_explorer_data",
     "extract_runtime_summary",
+    "extract_sim_dynamic_charts",
     "extract_simulation_timestamp",
+    "extract_tech_report_dynamic_charts",
+    "extract_turbulence_dynamic_charts",
     "extract_turbulence_profile",
+    "extract_windlayers_anim_data",
     "find_bench_path",
     "find_metrics_path",
     "get_normalized_layers",

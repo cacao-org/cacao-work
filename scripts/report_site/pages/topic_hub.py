@@ -110,6 +110,21 @@ def build_topic_hub_html(
             "and troubleshooting.</p>"
             "</div>"
         )
+    elif domain_id == "atmosphere-optics":
+        guide_callout = (
+            '<div class="explorer-panel">'
+            '<div class="turb-card-hdr">'
+            '<div><span class="metric-pill metric-pill-accent">Reference Atmosphere Spec</span> '
+            "<strong>Default Turbulence &amp; Perturbation Model (7-Layer Maunakea)</strong></div>"
+            '<a class="btn" href="../../turbulence/index.html">'
+            "Open Turbulence Model &rarr;</a>"
+            "</div>"
+            '<p class="muted" style="margin:0.45rem 0 0;">Authoritative 7-layer Maunakea '
+            "von Karman Cn2 profile (atmturb_profile.c), exact seeing-to-r0 solver, non-stationary "
+            "wind meandering &amp; gust bursts, 45 nm bench vibrations, and Subaru V-spider thermal "
+            "petaling (LWE).</p>"
+            "</div>"
+        )
 
     combined_sims = p_sims + c_sims
     sim_sec = render_simulations_section(

@@ -15,6 +15,7 @@ SIM_TABS: tuple[tuple[str, str, str], ...] = (
     ("overview", "index.html", "Overview"),
     ("config", "config.html", "Configuration"),
     ("optical", "optical.html", "Optical Performance"),
+    ("eof", "eof.html", "EOF Predictor"),
     ("pyrwfs", "pyrwfs.html", "Pyramid WFS"),
     ("runtime", "runtime.html", "Runtime Performance"),
     ("how_to_run", "how_to_run.html", "How to Run It"),
@@ -30,6 +31,7 @@ def render_sim_page_shell(
     active_tab: str,
     has_compute_report: bool,
     has_pyrwfs_report: bool = False,
+    has_eof_report: bool = False,
     body_html: str,
     toc_items: list[tuple[str, str]] | tuple[tuple[str, str], ...] = (),
     page_scripts: tuple[str, ...] = (),
@@ -39,7 +41,10 @@ def render_sim_page_shell(
     """Wrap a simulation overview or sub-page in the unified site shell + subnav."""
     slug_esc = html.escape(slug, quote=False)
     active_tabs = tuple(
-        t for t in SIM_TABS if (t[0] != "pyrwfs" or has_pyrwfs_report or active_tab == "pyrwfs")
+        t
+        for t in SIM_TABS
+        if (t[0] != "pyrwfs" or has_pyrwfs_report or active_tab == "pyrwfs")
+        and (t[0] != "eof" or has_eof_report or active_tab == "eof")
     )
     tab_lbls = {k: lbl for k, _, lbl in active_tabs}
     tab_links: list[str] = []
@@ -89,6 +94,7 @@ def render_sim_page_shell(
         active_sim_tab=active_tab,
         has_compute_report=has_compute_report,
         has_pyrwfs_report=has_pyrwfs_report or active_tab == "pyrwfs",
+        has_eof_report=has_eof_report or active_tab == "eof",
         page_kind="simulation",
         breadcrumbs=[
             ("Home", "../index.html"),

@@ -17,16 +17,21 @@ class RenderContext:
         has_compute_report: bool,
         *,
         has_pyrwfs_report: bool = False,
+        has_eof_report: bool = False,
         is_simulation: bool = True,
         known_siblings: set[str] | None = None,
+        dynamic_charts: dict[str, dict[str, object]] | None = None,
     ) -> None:
         self.out_slug_dir = out_slug_dir.resolve()
         self.has_compute_report = has_compute_report
         self.has_pyrwfs_report = has_pyrwfs_report
+        self.has_eof_report = has_eof_report
         self.is_simulation = is_simulation
         self.known_siblings = known_siblings or set()
+        self.dynamic_charts: dict[str, dict[str, object]] = dict(dynamic_charts or {})
         self.referenced_images: set[str] = set()
         self.has_mermaid = False
+        self.has_dynamic_charts = False
 
     def resolve_local_url(self, raw_url: str) -> tuple[str, bool, bool]:
         """Resolve URL -> (resolved_url, is_external, is_available_locally)."""
@@ -46,6 +51,7 @@ class RenderContext:
             "index.html",
             "config.html",
             "optical.html",
+            "eof.html",
             "pyrwfs.html",
             "runtime.html",
             "how_to_run.html",
@@ -57,6 +63,8 @@ class RenderContext:
                 return final_url, False, self.has_compute_report
             if mapped == "pyrwfs.html":
                 return final_url, False, self.has_pyrwfs_report
+            if mapped == "eof.html":
+                return final_url, False, self.has_eof_report
             if not self.is_simulation and mapped != "index.html":
                 return final_url, False, False
             return final_url, False, True

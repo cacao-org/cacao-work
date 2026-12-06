@@ -1230,8 +1230,7 @@
     });
   }
 
-  var tBtn = document.getElementById("theme-toggle");
-  if (tBtn) tBtn.addEventListener("click", function() { setTimeout(renderAll, 20); });
+  window.addEventListener("cacao:themechange", renderAll);
   window.addEventListener("resize", renderAll);
 
   populateStageAndBlockControls();

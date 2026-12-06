@@ -8,6 +8,7 @@ from __future__ import annotations
 import html
 import math
 
+from ..extractors.chart_specs import extract_turbulence_dynamic_charts
 from ..extractors.common import meta_sort_key
 from ..extractors.options_catalog import RUNNER_CLI_OPTIONS, make_runner_opt_anchor
 from ..extractors.turbulence_model import (
@@ -24,6 +25,7 @@ from ..extractors.turbulence_model import (
     get_normalized_layers,
     solve_r0_for_seeing_m,
 )
+from ..markdown.parser import render_dynamic_figure_card
 from ..markdown.sim_split import extract_toc_items
 from .fragments import kpi_card, render_section_badges, safe_json_embed
 from .shell import render_page_shell
@@ -438,7 +440,20 @@ def render_sim_turbulence_card(
     )
 
 
-def _render_figure_block(fname: str, caption: str, fig_id: str) -> str:
+def _render_figure_block(
+    fname: str,
+    caption: str,
+    fig_id: str,
+    dyn_charts: dict[str, dict[str, object]] | None = None,
+) -> str:
+    if dyn_charts and fname in dyn_charts:
+        return render_dynamic_figure_card(
+            caption,
+            fname,
+            dyn_charts[fname],
+            alt_txt=caption,
+            fig_id=fig_id,
+        )
     f_esc = html.escape(fname, quote=True)
     c_esc = html.escape(caption, quote=False)
     c_attr = html.escape(caption, quote=True)
@@ -464,6 +479,19 @@ def _build_calculator_payload() -> dict[str, object]:
         opd_vk_nm.append(round(float(st["opd_vk_nm"]), 2))
         opd_kolm_nm.append(round(float(st["opd_kolm_nm"]), 2))
     st_def = compute_atmosphere_stats(DEFAULT_SEEING_ARCSEC, 1.0)
+    norm_layers = [
+        {
+            "index": int(l["index"]),
+            "alt_agl_m": round(float(l["alt_agl_m"]), 1),
+            "alt_asl_m": round(float(l["alt_asl_m"]), 1),
+            "cn2_pct": round(float(l["cn2_pct"]), 2),
+            "speed_mps": round(float(l["speed_mps"]), 2),
+            "dir_deg": round(float(l["dir_deg"]), 1),
+            "L0_m": round(float(l["L0_m"]), 1),
+            "is_bl": bool(l["is_bl"]),
+        }
+        for l in get_normalized_layers()
+    ]
     return {
         "seeing_grid": see_grid,
         "r0_500_cm": r0_500_cm,
@@ -472,6 +500,7 @@ def _build_calculator_payload() -> dict[str, object]:
         "tel_diam_m": DEFAULT_TEL_DIAM_M,
         "v_eff_nom_mps": round(float(st_def["v_eff_53_mps"]), 4),
         "h_eff_m": round(float(st_def["h_eff_53_m"]), 2),
+        "layers": norm_layers,
         "defaults": {
             "seeing": DEFAULT_SEEING_ARCSEC,
             "wind_speed_scale": 1.0,
@@ -596,6 +625,7 @@ def build_turbulence_model_html(
     """Build the dedicated /turbulence/index.html documentation and interactive explorer page."""
     del options_catalog
     layers = get_normalized_layers()
+    dyn_charts = extract_turbulence_dynamic_charts()
     atm_stats = compute_atmosphere_stats(DEFAULT_SEEING_ARCSEC, 1.0)
     vib_stats = compute_vibration_stats(DEFAULT_VIB_RMS_NM)
     pet_stats = compute_petaling_stats(DEFAULT_PETAL_RMS_NM, DEFAULT_PETAL_TAU_S)
@@ -723,11 +753,31 @@ def build_turbulence_model_html(
         f'{float(pet_stats["expected_ptv_nm"]):.0f} nm &middot; '
         f'{float(pet_stats["corner_hz"]):.3f} Hz</strong></div>\n'
         "</div>\n"
+        '<div class="turb-sandbox-grid" id="tc-sandbox">\n'
+        '  <div class="canvas-wrap turb-sandbox-card">\n'
+        '    <div class="turb-sandbox-hdr">'
+        "<strong>7-Layer Maunakea C<sub>n</sub><sup>2</sup> &amp; Wind Profile</strong>"
+        '<span class="muted" id="tc-prof-meta">Boundary Layer 71.4% &middot; Free Atm 28.6%</span></div>\n'
+        '    <canvas id="tc-profile-canvas" class="turb-sandbox-canvas"></canvas>\n'
+        "  </div>\n"
+        '  <div class="canvas-wrap turb-sandbox-card">\n'
+        '    <div class="turb-sandbox-hdr">'
+        "<strong>Live Subaru 4-Petal Pupil Phase Preview</strong>"
+        '<div class="toolbar-group">'
+        '<button type="button" class="chip-btn active" data-tc-vis="full">Full OPD</button>'
+        '<button type="button" class="chip-btn" data-tc-vis="petal">Petaling Only</button>'
+        '<button type="button" class="btn-sm" id="tc-sim-play">Pause</button>'
+        "</div></div>\n"
+        '    <canvas id="tc-pupil-canvas" class="turb-sandbox-canvas"></canvas>\n'
+        '    <div class="turb-sandbox-foot muted" id="tc-pupil-meta">Subaru 7.95 m V-spider pupil &middot; live thermal petaling, vibrations &amp; turbulence</div>\n'
+        "  </div>\n"
+        "</div>\n"
         '<div class="turb-cmd-row">\n'
         '  <div class="turb-cmd-hdr">'
         '    <span id="tc-diff-summary" class="turb-status-pill turb-pill-def">'
         "Matches Default Model</span>"
         '    <div class="toolbar-group">'
+        '      <a class="btn-sm btn-run-cta" id="tc-launch-runner" href="../run/index.html">Launch in Runner &rarr;</a>'
         '      <button type="button" class="btn-sm" id="tc-copy-btn">Copy Command</button>'
         '      <button type="button" class="btn-sm" id="tc-reset-btn">Reset to Default</button>'
         "    </div>\n"
@@ -836,12 +886,14 @@ def build_turbulence_model_html(
             TURBULENCE_VISUAL_FILES[0][0],
             TURBULENCE_VISUAL_FILES[0][1],
             "fig-turb-profile",
+            dyn_charts,
         )
         + "\n"
         + _render_figure_block(
             TURBULENCE_VISUAL_FILES[1][0],
             TURBULENCE_VISUAL_FILES[1][1],
             "fig-turb-screens",
+            dyn_charts,
         )
     )
 
@@ -911,6 +963,7 @@ def build_turbulence_model_html(
             TURBULENCE_VISUAL_FILES[2][0],
             TURBULENCE_VISUAL_FILES[2][1],
             "fig-turb-wind",
+            dyn_charts,
         )
     )
 
@@ -976,6 +1029,7 @@ def build_turbulence_model_html(
             TURBULENCE_VISUAL_FILES[3][0],
             TURBULENCE_VISUAL_FILES[3][1],
             "fig-turb-vibrations",
+            dyn_charts,
         )
     )
 
@@ -1027,6 +1081,7 @@ def build_turbulence_model_html(
             TURBULENCE_VISUAL_FILES[4][0],
             TURBULENCE_VISUAL_FILES[4][1],
             "fig-turb-petaling",
+            dyn_charts,
         )
     )
 
@@ -1106,6 +1161,6 @@ def build_turbulence_model_html(
         ],
         show_sidebar=True,
         toc_items=toc_items,
-        page_scripts=("turbulence_explorer.js",),
+        page_scripts=("turbulence_explorer.js", "dynamic_charts.js"),
         footer_right="Default 7-Layer Maunakea + Dynamic Wind + Vibrations + Petaling Model",
     )

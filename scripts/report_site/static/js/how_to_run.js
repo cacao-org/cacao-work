@@ -69,6 +69,44 @@
       var c1 = document.getElementById("cmd-turnkey");
       if (c1) c1.textContent = "source env.sh\n" + cmd;
 
+      var runLink = document.getElementById("cust-open-runner");
+      if (runLink) {
+        var rParams = {
+          seeing: Number(val("seeing")),
+          phys_time: Number(val("phys_time")),
+          oversample: parseInt(val("oversample"), 10),
+          bench_mode: val("bench_mode"),
+          gain1: Number(val("gain1")),
+          gain2: Number(val("gain2"))
+        };
+        if (val("llowfs") === "open") rParams.no_lowfs = true;
+        else rParams.gain3 = Number(val("gain3"));
+        if (pf === "ar" || pf === "eof") {
+          rParams.predictive = true;
+          rParams.pf_mode = pf;
+          rParams.pf_order = parseInt(val("pf_order"), 10);
+          rParams.pf_reg = Number(val("pf_reg"));
+          if (pf === "eof") {
+            rParams.pf_blocksize = parseInt(val("pf_blocksize"), 10);
+            rParams.pf_warmup_sec = 14.0;
+          }
+        }
+        if (val("calib_2wfs1dm") === "on") rParams.calib_2wfs1dm = true;
+        if (val("telemetry") !== "none") rParams.save_telemetry = val("telemetry");
+        advSpecs.forEach(function(sp) {
+          var el = document.getElementById("cust-adv-" + sp.key);
+          if (!el) return;
+          if (sp.type === "bool") {
+            if (el.checked) rParams[sp.key] = true;
+          } else {
+            var v = (el.value || "").trim();
+            if (v !== "") rParams[sp.key] = v;
+          }
+        });
+        runLink.href = "../run/index.html?clone=" + encodeURIComponent(slug) +
+          "&params=" + encodeURIComponent(JSON.stringify(rParams));
+      }
+
       var c2 = document.getElementById("cmd-cacaosim");
       if (c2) {
         c2.textContent = "source env.sh\n" +

@@ -8,6 +8,7 @@ from __future__ import annotations
 import html
 
 from ..assets import render_css_tags, render_js_tags
+from ..constants import LIVE_STATUS_RTDB_URL
 from ..extractors.common import (
     is_default_simulation_meta,
     is_stage1_simulation_meta,
@@ -54,6 +55,13 @@ def render_nav_inner(
                 '<span class="drop-item-sub">AR(P), Block-EOF &amp; Self-Learning setup &amp; tuning</span></span>'
                 '<span class="drop-count">Guide</span></a>'
             )
+        if did == "atmosphere-optics":
+            topics_items.append(
+                f'<a class="drop-item" href="{base}/turbulence/index.html">'
+                '<span><strong>Default Turbulence &amp; Perturbation Model</strong>'
+                '<span class="drop-item-sub">Maunakea Cn2 profile, wind, vibrations &amp; petaling</span></span>'
+                '<span class="drop-count">Model</span></a>'
+            )
         for tm in t_list:
             if not isinstance(tm, dict):
                 continue
@@ -66,6 +74,14 @@ def render_nav_inner(
             )
 
     sim_items: list[str] = [
+        f'<a class="drop-item" href="{base}/run/index.html">'
+        f'<span><strong>Run Simulation on scexaoda</strong>'
+        f'<span class="drop-item-sub">Configure &amp; queue full 10 s runs (30d reports)</span></span>'
+        f'<span class="drop-count">Run</span></a>',
+        f'<a class="drop-item" href="{base}/live/index.html">'
+        f'<span><strong>Live Simulation Status</strong>'
+        f'<span class="drop-item-sub">Near-realtime progress, Strehl, loops &amp; GPU</span></span>'
+        f'<span class="drop-count">Live</span></a>',
         f'<a class="drop-item" href="{base}/simulations/index.html">'
         f'<span><strong>All Simulations Catalog</strong>'
         f'<span class="drop-item-sub">Filter, compare &amp; sort parameters</span></span>'
@@ -159,6 +175,8 @@ def render_nav_inner(
     alg_cls = " active" if active_nav == "algorithms" else ""
     ref_cls = " active" if active_nav == "reference" else ""
     stk_cls = " active" if active_nav == "stack" else ""
+    live_cls = " active" if active_nav == "live" else ""
+    run_cls = " active" if active_nav == "run" else ""
 
     return (
         '<div class="nav-inner">\n'
@@ -168,6 +186,11 @@ def render_nav_inner(
         "cacao-work &middot; AO Knowledge Repository</a>\n"
         "  </div>\n"
         '  <nav class="nav-links" aria-label="Primary navigation">\n'
+        f'    <a class="nav-live-pill state-connecting{live_cls}" id="nav-live-pill" '
+        f'href="{base}/live/index.html" title="Open live simulation status monitor">\n'
+        '      <span class="live-dot" aria-hidden="true"></span>'
+        '<span class="nav-live-text" id="nav-live-text">Live Monitor</span></a>\n'
+        f'    <a class="nav-link{run_cls}" href="{base}/run/index.html">Run Sim</a>\n'
         f'    <a class="nav-link{home_cls}" href="{base}/index.html">Home</a>\n'
         '    <div class="nav-dropdown">\n'
         f'      <button type="button" class="nav-drop-btn{top_cls}" aria-expanded="false">'
@@ -187,8 +210,22 @@ def render_nav_inner(
         f'      <div class="nav-drop-menu align-right">{stack_items}</div>\n'
         "    </div>\n"
         '    <button type="button" class="nav-icon-btn" id="global-search-open" '
-        'title="Search site (/)">Search <span class="kbd-hint">/</span></button>\n'
-        '    <button type="button" class="theme-btn" id="theme-toggle">Theme</button>\n'
+        'title="Search site (/ or Ctrl+K)">'
+        '<svg class="nav-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        '<circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>'
+        'Search <span class="kbd-hint">/</span></button>\n'
+        '    <button type="button" class="nav-icon-btn dark-plots-btn" id="dark-plots-toggle" '
+        'aria-pressed="false" title="Adapt light-background plots for dark mode">'
+        '<svg class="nav-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        '<circle cx="12" cy="12" r="9"></circle><path d="M12 3v18"></path>'
+        '<path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"></path></svg>'
+        '<span>Plots</span></button>\n'
+        '    <button type="button" class="theme-btn" id="theme-toggle" '
+        'aria-label="Toggle color theme" title="Toggle light / dark theme">'
+        '<span id="theme-toggle-icon" aria-hidden="true"></span>'
+        '<span id="theme-toggle-label">Theme</span></button>\n'
         "  </nav>\n"
         "</div>"
     )
@@ -224,6 +261,12 @@ def render_sidebar_tree_inner(
             items.append(
                 f'<li><a{pc_act} href="{base}/predictive-control/index.html">'
                 "<strong>Predictive Control Guide (AR / EOF / SL)</strong></a></li>"
+            )
+        if did == "atmosphere-optics":
+            tb_act = ' class="active"' if active_slug == "__turbulence__" else ""
+            items.append(
+                f'<li><a{tb_act} href="{base}/turbulence/index.html">'
+                "<strong>Default Turbulence &amp; Perturbation Model</strong></a></li>"
             )
         for tm in techs:
             if not isinstance(tm, dict):
@@ -288,6 +331,7 @@ def render_sidebar_html(
     active_sim_tab: str = "",
     has_compute_report: bool = False,
     has_pyrwfs_report: bool = False,
+    has_eof_report: bool = False,
     toc_items: list[tuple[str, str]] | tuple[tuple[str, str], ...] = (),
     page_kind: str = "",
 ) -> str:
@@ -305,6 +349,8 @@ def render_sidebar_html(
             ("config", "config.html", "Configuration"),
             ("optical", "optical.html", "Optical Performance"),
         ]
+        if has_eof_report or active_sim_tab == "eof":
+            tabs_list.append(("eof", "eof.html", "EOF Predictor"))
         if has_pyrwfs_report or active_sim_tab == "pyrwfs":
             tabs_list.append(("pyrwfs", "pyrwfs.html", "Pyramid WFS"))
         tabs_list.extend(
@@ -368,12 +414,14 @@ def render_page_shell(
     active_sim_tab: str = "",
     has_compute_report: bool = False,
     has_pyrwfs_report: bool = False,
+    has_eof_report: bool = False,
     page_kind: str = "",
     breadcrumbs: list[tuple[str, str | None]] = (),
     show_sidebar: bool = True,
     sidebar_override_html: str = "",
     subnav_html: str = "",
     toc_items: list[tuple[str, str]] | tuple[tuple[str, str], ...] = (),
+    external_scripts: tuple[str, ...] = (),
     page_scripts: tuple[str, ...] = (),
     has_mermaid: bool = False,
     footer_left: str = "",
@@ -396,6 +444,7 @@ def render_page_shell(
             active_sim_tab=active_sim_tab,
             has_compute_report=has_compute_report,
             has_pyrwfs_report=has_pyrwfs_report,
+            has_eof_report=has_eof_report,
             toc_items=toc_items,
             page_kind=page_kind,
         )
@@ -420,15 +469,24 @@ def render_page_shell(
     )
     f_right = footer_right or "Static AO Knowledge Repository"
 
+    ext_js_html = "\n".join(
+        f'<script src="{html.escape(url, quote=True)}"></script>'
+        for url in external_scripts
+    )
+    if ext_js_html:
+        ext_js_html += "\n"
+
     return f"""<!DOCTYPE html>
-<html lang="en" data-rel-root="{html.escape(base, quote=True)}">
+<html lang="en" data-rel-root="{html.escape(base, quote=True)}" data-live-endpoint="{html.escape(LIVE_STATUS_RTDB_URL, quote=True)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title_esc}</title>
+<script>(function(){{try{{var r=document.documentElement,t=localStorage.getItem("cacao_theme"),p=localStorage.getItem("cacao_dark_plots");if(t==="dark"||t==="light")r.setAttribute("data-theme",t);if(p==="adapt")r.setAttribute("data-dark-plots","adapt");}}catch(e){{}}}})();</script>
 {render_css_tags(base)}
 </head>
 <body data-page-kind="{html.escape(page_kind, quote=True)}" data-active-nav="{html.escape(active_nav, quote=True)}" data-domain="{html.escape(active_domain, quote=True)}" data-slug="{html.escape(active_slug, quote=True)}">
+<div class="reading-progress" id="reading-progress" aria-hidden="true"></div>
 <header class="site-header">
 <!-- SITE_HEADER_START -->
 {header_inner}
@@ -445,17 +503,28 @@ def render_page_shell(
 <div class="search-modal-backdrop" id="global-search-backdrop" role="dialog" aria-modal="true" aria-label="Search site">
   <div class="search-modal">
     <div class="search-modal-bar">
-      <input type="search" id="global-search-input" placeholder="Search AO topics, reports, simulations, options, or guides...">
+      <svg class="nav-svg-icon search-bar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+      <input type="search" id="global-search-input" autocomplete="off" spellcheck="false" placeholder="Search AO topics, reports, simulations, options, algorithms, or type a command...">
       <button type="button" class="btn-sm" id="global-search-close">Esc</button>
     </div>
-    <div class="search-results" id="global-search-results"></div>
+    <div class="search-filter-bar" id="global-search-filters" role="tablist" aria-label="Filter search category"></div>
+    <div class="search-results" id="global-search-results" role="listbox" aria-label="Search results"></div>
+    <div class="search-modal-footer">
+      <span class="search-footer-keys">
+        <span><kbd>&uarr;</kbd><kbd>&darr;</kbd> Navigate</span>
+        <span><kbd>&crarr;</kbd> Open</span>
+        <span><kbd>Tab</kbd> Filter</span>
+        <span><kbd>Esc</kbd> Close</span>
+      </span>
+      <span id="global-search-status">Press / or Ctrl+K anywhere</span>
+    </div>
   </div>
 </div>
 <footer class="site-footer">
   <span>{f_left}</span>
   <span>{f_right}</span>
 </footer>
-{render_js_tags(base, page_scripts)}{mermaid_tag(has_mermaid)}
+{ext_js_html}{render_js_tags(base, page_scripts)}{mermaid_tag(has_mermaid)}
 </body>
 </html>
 """

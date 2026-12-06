@@ -10,8 +10,14 @@ from pathlib import Path
 
 from ..constants import friendly_figure_caption
 from ..extractors.common import human_bytes
+from ..markdown.parser import render_dynamic_figure_card
 from ..markdown.sim_split import extract_toc_html, extract_toc_items
-from .fragments import kpi_card, render_section_badges, safe_json_embed
+from .fragments import (
+    kpi_card,
+    render_section_badges,
+    render_windlayers_animator_panel,
+    safe_json_embed,
+)
 from .sim_shell import render_sim_page_shell
 
 
@@ -99,11 +105,19 @@ def _build_kpi_row(
         )
         f_lbl = str(wl_data.get("atmturb_fresnel_label") or "")
         z_note = f" | max z {max_z_km:.1f} km" if max_z_km >= 0.5 else ""
+        sw = wl_data.get("snapshot_window") if isinstance(wl_data.get("snapshot_window"), dict) else {}
+        win_note = ""
+        if wl_data.get("is_time_varying") and sw.get("regime_id"):
+            win_note = f" ({sw['regime_id']} end window)"
+            evo = wl_data.get("evolution") if isinstance(wl_data.get("evolution"), dict) else {}
+            tm = evo.get("tracking_metrics") if isinstance(evo.get("tracking_metrics"), dict) else {}
+            if isinstance(tm.get("bulk_dv_mean_mps"), (int, float)):
+                win_note += f" | live |Δv| {float(tm['bulk_dv_mean_mps']):.2f} m/s"
         cards.append(
             kpi_card(
                 "Wind Layers (mlt-windlayers)",
                 f"{n_mov} moving",
-                f"top {top_v:.1f} m/s{z_note}" + (f" | {f_lbl}" if f_lbl else ""),
+                f"top {top_v:.1f} m/s{z_note}{win_note}" + (f" | {f_lbl}" if f_lbl else ""),
             )
         )
     return f'<div class="kpi-grid">{"".join(cards)}</div>' if cards else ""
@@ -144,6 +158,26 @@ def _build_explorer_panel(pyrwfs_data: dict[str, object]) -> str:
         '  <div class="toolbar" style="margin-top:0;">\n'
         f'    <div class="toolbar-group">{t_btns}</div>\n'
         f"    {stg_btns}\n"
+        "  </div>\n"
+        '  <div class="toolbar">\n'
+        '    <div class="toolbar-group">\n'
+        '      <label class="eof-pf-ctrl-label" for="pyr-smooth-sel">Smooth:'
+        '<select class="select-input" id="pyr-smooth-sel">'
+        '<option value="1">Raw</option>'
+        '<option value="5">5 pt</option>'
+        '<option value="15">15 pt</option>'
+        '<option value="35">35 pt</option>'
+        "</select></label>\n"
+        '      <div class="tristate" role="group" id="pyr-domain-grp" aria-label="Plot domain">'
+        '<button type="button" class="tristate-btn active" data-pyr-domain="time">Time</button>'
+        '<button type="button" class="tristate-btn" data-pyr-domain="fft">PSD (FFT)</button>'
+        "</div>\n"
+        '      <button type="button" class="btn-sm hidden" id="pyr-reset-zoom">Reset Zoom</button>\n'
+        '      <button type="button" class="btn-sm" id="pyr-export-png">PNG</button>\n'
+        '      <button type="button" class="btn-sm" id="pyr-export-csv">CSV</button>\n'
+        "    </div>\n"
+        '    <span class="muted opt-zoom-hint" id="pyr-zoom-hint">'
+        "Drag to zoom X &middot; Double-click to reset</span>\n"
         "  </div>\n"
         '  <div class="canvas-wrap">\n'
         '    <canvas id="pyrwfs-canvas" class="chart-canvas"></canvas>\n'
@@ -309,6 +343,8 @@ def _build_metrics_tables(stages: dict[str, dict[str, object]]) -> str:
 def _build_windlayers_section(
     wl_data: dict[str, object] | None,
     out_slug_dir: Path,
+    dyn_charts: dict[str, dict[str, object]] | None = None,
+    wl_anim_data: dict[str, object] | None = None,
 ) -> str:
     if not isinstance(wl_data, dict) or not wl_data.get("enabled"):
         return ""
@@ -319,16 +355,33 @@ def _build_windlayers_section(
         if isinstance(wl_data.get("ground_truth_layers"), list)
         else []
     )
+    gt_nom_layers = (
+        wl_data.get("ground_truth_nominal_layers")
+        if isinstance(wl_data.get("ground_truth_nominal_layers"), list)
+        else []
+    )
+    is_tv = bool(wl_data.get("is_time_varying"))
+    sw = wl_data.get("snapshot_window") if isinstance(wl_data.get("snapshot_window"), dict) else {}
+    evo = wl_data.get("evolution") if isinstance(wl_data.get("evolution"), dict) else None
+    tm = evo.get("tracking_metrics") if (isinstance(evo, dict) and isinstance(evo.get("tracking_metrics"), dict)) else {}
+    reg_snaps = [s for s in (wl_data.get("regime_snapshots") or []) if isinstance(s, dict)]
+
     fres_lbl = html.escape(str(wl_data.get("atmturb_fresnel_label") or ""), quote=False)
     in_pg = str(wl_data.get("in_pupgeom") or "").strip()
     pg_src = f"SHM <code>{html.escape(in_pg, quote=False)}</code> + autocal" if in_pg else "standalone temporal-variance autocal"
 
+    snap_rid = str(sw.get("regime_id") or "")
+    snap_rlbl = str(sw.get("regime_label") or snap_rid)
+    tavg_s = float(wl_data.get("tavg_s") or sw.get("tavg_s") or 0.0)
+    tupd_s = float(wl_data.get("tupdate_s") or 0.0)
+    gt_match_lbl = f"realized {snap_rid} truth" if (is_tv and snap_rid) else "Maunakea truth"
+
     wl_kpis = [
         kpi_card(
-            "Detected Layers",
+            f"Detected Layers ({snap_rid} Window)" if (is_tv and snap_rid) else "Detected Layers",
             f"{int(wl_data.get('n_moving_layers', 0) or 0)} moving",
             f"{int(wl_data.get('nlayers', len(layers)) or 0)} total | "
-            f"{int(wl_data.get('n_matched_gt', 0) or 0)} matched Maunakea truth",
+            f"{int(wl_data.get('n_matched_gt', 0) or 0)} matched {html.escape(gt_match_lbl, quote=False)}",
         ),
         kpi_card(
             "Scintillation Physics",
@@ -345,12 +398,176 @@ def _build_windlayers_section(
             f"{int(wl_data.get('npix', 0) or 0)} mask pix",
         ),
         kpi_card(
-            "Integration",
+            "Rolling Window" if is_tv else "Integration",
             f"{float(wl_data.get('tint_s', 0.0) or 0.0):.2f} s",
-            f"{int(wl_data.get('nframes', 0) or 0)} fr ({int(wl_data.get('nblocks', 0) or 0)} blocks) | "
-            f"flux_in {float(wl_data.get('fluxin', 0.0) or 0.0)*100:.1f}%",
+            (
+                f"tavg {tavg_s:.1f} s, tupdate {tupd_s:.2f} s | "
+                f"{int(wl_data.get('nframes', 0) or 0)} cum. fr ({int(wl_data.get('nblocks', 0) or 0)} blk)"
+                if is_tv
+                else f"{int(wl_data.get('nframes', 0) or 0)} fr ({int(wl_data.get('nblocks', 0) or 0)} blocks) | "
+                f"flux_in {float(wl_data.get('fluxin', 0.0) or 0.0)*100:.1f}%"
+            ),
         ),
     ]
+    if is_tv and tm:
+        bdv_v = tm.get("bulk_dv_mean_mps")
+        n_sci_u = int(tm.get("science_updates") or 0)
+        evo_src_lbl = (
+            "per-layer wl1_history"
+            if (evo and evo.get("source") == "wl1_history")
+            else ("live bulk trace" if (evo and evo.get("source") == "eof_regime_trace") else "ground truth")
+        )
+        wl_kpis.append(
+            kpi_card(
+                "Live Multi-Regime Tracking",
+                f"|&Delta;v| = {float(bdv_v):.2f} m/s" if isinstance(bdv_v, (int, float)) else str(wl_data.get("regime_profile", "dynamic")),
+                f"{n_sci_u} science updates ({evo_src_lbl}) | "
+                f"profile: {html.escape(str(wl_data.get('regime_profile', 'dynamic')), quote=False)}",
+            )
+        )
+
+    # Dynamic wind callout explaining rolling window vs full time-varying simulation
+    tv_callout = ""
+    if is_tv and sw:
+        t0_s = float(sw.get("t_start_s") or 0.0)
+        t1_s = float(sw.get("t_end_s") or 0.0)
+        m_spd = float(sw.get("macro_wind_spd_scale") or 1.0)
+        m_rot = float(sw.get("macro_wind_rot_deg") or 0.0)
+        r_spd = float(sw.get("realized_wind_scale") or m_spd)
+        r_rot = float(sw.get("realized_wind_deg") or m_rot)
+        tv_callout = (
+            '<div class="callout" style="margin:0.85rem 0;padding:0.75rem 1rem;'
+            'border-left:4px solid var(--accent,#2563eb);background:var(--surface-2,rgba(37,99,235,0.06));border-radius:6px;">'
+            "<strong>Time-Varying Wind Layers:</strong> Atmospheric wind speeds and headings evolve throughout this simulation "
+            f"(<code>regime_profile={html.escape(str(wl_data.get('regime_profile', 'dynamic')), quote=False)}</code>"
+            f"{', <code>wind_var=ON</code>' if wl_data.get('wind_var') else ''}"
+            f"{', <code>wind_burst=ON</code>' if wl_data.get('wind_burst') else ''}). "
+            f"<code>mlt-windlayers</code> tracks these changes live with exponential spectral forgetting "
+            f"(<code>tavg={tavg_s:.1f} s</code>, updated every <code>{tupd_s:.2f} s</code>). "
+            "The evolution charts and per-regime table below show live tracking across the full science integration; "
+            "the 2&times;2 velocity maps and layer table show the <strong>end-of-run rolling window</strong> "
+            f"(<strong>{html.escape(snap_rid, quote=False)}</strong>: {html.escape(snap_rlbl, quote=False)}, "
+            f"<code>t &approx; {t0_s:.1f}&ndash;{t1_s:.1f} s</code>, macro <code>{m_spd:.2f}&times; / {m_rot:+.0f}&deg;</code>, "
+            f"realized C<sub>n</sub>&sup2;-weighted <code>{r_spd:.2f}&times; / {r_rot:+.1f}&deg;</code>), "
+            "matched against that window's realized ground-truth layers rather than static nominal R0."
+            "</div>"
+        )
+
+    # Time-varying wind evolution animator + figure + per-regime tracking summary table
+    evo_html_parts: list[str] = []
+    if isinstance(wl_anim_data, dict):
+        vm_info = wl_anim_data.get("vmaps") if isinstance(wl_anim_data.get("vmaps"), dict) else {}
+        evo_html_parts.append(
+            render_windlayers_animator_panel(
+                "windlayers_anim_data.js",
+                heading_html='<div id="wind-layers-animator"></div>',
+                has_vmaps=bool(vm_info),
+                vmap_mode=str(vm_info.get("mode") or ""),
+                is_bulk_only=(wl_anim_data.get("tier") == "bulk"),
+            )
+        )
+    evo_png = "pyrwfs_windlayers_evolution.png"
+    if (out_slug_dir / evo_png).is_file():
+        cap_ev = friendly_figure_caption(evo_png)
+        if dyn_charts and evo_png in dyn_charts:
+            evo_html_parts.append(render_dynamic_figure_card(cap_ev, evo_png, dyn_charts[evo_png], alt_txt=cap_ev))
+        else:
+            c_esc = html.escape(cap_ev, quote=False)
+            evo_html_parts.append(
+                '<figure class="report-figure">'
+                f'<a href="{evo_png}" class="lightbox-trigger" data-caption="{html.escape(cap_ev, quote=True)}" target="_blank" rel="noopener">'
+                f'<img src="{evo_png}" alt="{c_esc}" loading="lazy"></a>'
+                f"<figcaption>{c_esc}</figcaption>"
+                "</figure>"
+            )
+
+    per_reg = tm.get("per_regime") if isinstance(tm.get("per_regime"), list) else []
+    has_layer_det = any(isinstance(r, dict) and r.get("jet_detect_pct") is not None for r in per_reg)
+    if per_reg:
+        pr_rows: list[str] = []
+        for pr in per_reg:
+            if not isinstance(pr, dict):
+                continue
+            rid = html.escape(str(pr.get("id") or ""), quote=False)
+            rlab = html.escape(str(pr.get("label") or ""), quote=False)
+            t_rng = f"<code>{float(pr.get('t_start_s', 0.0)):.1f}&ndash;{float(pr.get('t_end_s', 0.0)):.1f} s</code>"
+            m_cfg = f"<code>{float(pr.get('wind_spd_scale', 1.0)):.2f}&times;</code>, <code>{float(pr.get('wind_rot_deg', 0.0)):+.0f}&deg;</code>"
+            gt_b = (
+                f"<code>{float(pr['gt_vbar_speed_mps']):.2f} m/s</code> @ <code>{float(pr['gt_vbar_dir_deg']):.1f}&deg;</code>"
+                if (isinstance(pr.get("gt_vbar_speed_mps"), (int, float)) and isinstance(pr.get("gt_vbar_dir_deg"), (int, float)))
+                else "&mdash;"
+            )
+            rec_b = (
+                f"<code>{float(pr['rec_vbar_speed_mps']):.2f} m/s</code> @ <code>{float(pr['rec_vbar_dir_deg']):.1f}&deg;</code>"
+                if (isinstance(pr.get("rec_vbar_speed_mps"), (int, float)) and isinstance(pr.get("rec_vbar_dir_deg"), (int, float)))
+                else "&mdash;"
+            )
+            extra_td = ""
+            if has_layer_det:
+                jp = pr.get("jet_detect_pct")
+                jdv = pr.get("jet_mean_dv_mps")
+                bp = pr.get("bl_detect_pct")
+                bdv_l = pr.get("bl_mean_dv_mps")
+                j_cell = (
+                    f"<code>{float(jp):.0f}%</code>" + (f' <span class="muted">(&Delta;v={float(jdv):.1f})</span>' if isinstance(jdv, (int, float)) else "")
+                    if isinstance(jp, (int, float))
+                    else "&mdash;"
+                )
+                b_cell = (
+                    f"<code>{float(bp):.0f}%</code>" + (f' <span class="muted">(&Delta;v={float(bdv_l):.1f})</span>' if isinstance(bdv_l, (int, float)) else "")
+                    if isinstance(bp, (int, float))
+                    else "&mdash;"
+                )
+                extra_td = f'<td style="text-align:right;">{b_cell}</td><td style="text-align:right;">{j_cell}</td>'
+            pr_rows.append(
+                "<tr>"
+                f"<td><strong>{rid}</strong> <span class=\"muted\">{rlab}</span></td>"
+                f'<td style="text-align:right;">{t_rng}</td>'
+                f'<td style="text-align:right;">{m_cfg}</td>'
+                f'<td style="text-align:right;">{gt_b}</td>'
+                f'<td style="text-align:right;">{rec_b}</td>'
+                f'<td style="text-align:right;">{_fmt_num(pr.get("mean_bulk_dv_mps"), digits=2, unit="m/s")}</td>'
+                f'<td style="text-align:right;">{_fmt_num(pr.get("dir_err_deg"), signed=True, digits=1, unit="&deg;")}</td>'
+                f"{extra_td}"
+                "</tr>"
+            )
+        extra_th = (
+            '<th style="text-align:right;">BL Detect (&Delta;v)</th>'
+            '<th style="text-align:right;">Jet Detect (&Delta;v)</th>'
+            if has_layer_det
+            else ""
+        )
+        evo_html_parts.append(
+            '<div class="table-wrap" style="margin-top:0.65rem;"><table><thead><tr>'
+            "<th>Atmospheric Regime</th>"
+            '<th style="text-align:right;">Science Window</th>'
+            '<th style="text-align:right;">Macro Scale / Rot</th>'
+            '<th style="text-align:right;">True Bulk v&#772;</th>'
+            '<th style="text-align:right;">mlt-windlayers v&#772;</th>'
+            '<th style="text-align:right;">Mean |&Delta;v<sub>bulk</sub>|</th>'
+            '<th style="text-align:right;">&Delta;dir</th>'
+            f"{extra_th}"
+            f"</tr></thead><tbody>{''.join(pr_rows)}</tbody></table></div>"
+        )
+
+    reg_vmap_png = "pyrwfs_windlayers_regimes_1x3.png"
+    if (out_slug_dir / reg_vmap_png).is_file():
+        cap_rv = friendly_figure_caption(reg_vmap_png)
+        c_esc = html.escape(cap_rv, quote=False)
+        evo_html_parts.append(
+            '<figure class="report-figure" style="margin-top:0.75rem;">'
+            f'<a href="{reg_vmap_png}" class="lightbox-trigger" data-caption="{html.escape(cap_rv, quote=True)}" target="_blank" rel="noopener">'
+            f'<img src="{reg_vmap_png}" alt="{c_esc}" loading="lazy"></a>'
+            f"<figcaption>{c_esc}</figcaption>"
+            "</figure>"
+        )
+
+    evo_section_html = ""
+    if evo_html_parts:
+        evo_section_html = (
+            '<h3 id="wind-layers-evolution">Time-Varying Wind Evolution &amp; Live Tracking</h3>\n'
+            + "\n".join(evo_html_parts)
+        )
 
     l_rows: list[str] = []
     for l in layers:
@@ -408,6 +625,18 @@ def _build_windlayers_section(
             "</tr>"
         )
 
+    gt_col_hdr = (
+        f"Matched Realized {html.escape(snap_rid, quote=False)} Truth"
+        if (is_tv and snap_rid)
+        else "Matched Maunakea Truth"
+    )
+    snap_sub_hdr = ""
+    if is_tv and sw:
+        snap_sub_hdr = (
+            f'<h3 id="wind-layers-snapshot">End-of-Run Rolling Snapshot '
+            f'({html.escape(snap_rid, quote=False)}: {html.escape(snap_rlbl, quote=False)}, '
+            f't &approx; {float(sw.get("t_start_s", 0.0)):.1f}&ndash;{float(sw.get("t_end_s", 0.0)):.1f} s)</h3>'
+        )
     tbl_html = (
         '<div class="table-wrap" data-sortable="1"><table><thead><tr>'
         "<th>Layer</th>"
@@ -418,7 +647,7 @@ def _build_windlayers_section(
         '<th style="text-align:right;">z<sub>LOS</sub> (&plusmn;&sigma;)</th>'
         '<th style="text-align:right;">Coh</th>'
         '<th style="text-align:right;">Frac K / I</th>'
-        "<th>Matched Maunakea Truth</th>"
+        f"<th>{gt_col_hdr}</th>"
         '<th style="text-align:right;">Residual</th>'
         f"</tr></thead><tbody>{''.join(l_rows)}</tbody></table></div>"
         if l_rows
@@ -429,47 +658,73 @@ def _build_windlayers_section(
     wl_png = "pyrwfs_windlayers_2x2.png"
     if (out_slug_dir / wl_png).is_file():
         cap = friendly_figure_caption(wl_png)
-        c_esc = html.escape(cap, quote=False)
-        fig_html = (
-            '<figure class="report-figure">'
-            f'<a href="{wl_png}" target="_blank" rel="noopener">'
-            f'<img src="{wl_png}" alt="{c_esc}" loading="lazy"></a>'
-            f"<figcaption>{c_esc}</figcaption>"
-            "</figure>"
-        )
+        if dyn_charts and wl_png in dyn_charts:
+            fig_html = render_dynamic_figure_card(cap, wl_png, dyn_charts[wl_png], alt_txt=cap)
+        else:
+            c_esc = html.escape(cap, quote=False)
+            fig_html = (
+                '<figure class="report-figure">'
+                f'<a href="{wl_png}" target="_blank" rel="noopener">'
+                f'<img src="{wl_png}" alt="{c_esc}" loading="lazy"></a>'
+                f"<figcaption>{c_esc}</figcaption>"
+                "</figure>"
+            )
 
     gt_note = ""
     if gt_layers:
-        gt_rows = "".join(
-            "<tr>"
-            f"<td><code>GT{int(g.get('index', 0))}</code></td>"
-            f"<td>{html.escape(str(g.get('regime', '')), quote=False)}</td>"
-            f'<td style="text-align:right;">{_fmt_num(g.get("alt_agl_m"), digits=0, unit="m")}</td>'
-            f'<td style="text-align:right;">{_fmt_num(g.get("z_los_m"), digits=0, unit="m")}</td>'
-            f'<td style="text-align:right;">{_fmt_pct(g.get("cn2_frac"), digits=1)}</td>'
-            f'<td style="text-align:right;">{_fmt_num(g.get("speed_mps"), digits=2, unit="m/s")}</td>'
-            f'<td style="text-align:right;">{_fmt_num(g.get("dir_deg"), digits=1, unit="&deg;")}</td>'
-            "</tr>"
-            for g in gt_layers
-            if isinstance(g, dict)
+        nom_by_idx = {int(g.get("index", -1)): g for g in gt_nom_layers if isinstance(g, dict)}
+        show_nom_col = bool(is_tv and nom_by_idx)
+        gt_rows_list: list[str] = []
+        for g in gt_layers:
+            if not isinstance(g, dict):
+                continue
+            gidx = int(g.get("index", 0))
+            nom_td = ""
+            if show_nom_col:
+                gn = nom_by_idx.get(gidx)
+                if gn:
+                    nom_td = (
+                        f'<td style="text-align:right;"><span class="muted">'
+                        f'{_fmt_num(gn.get("speed_mps"), digits=2, unit="m/s")} @ '
+                        f'{_fmt_num(gn.get("dir_deg"), digits=1, unit="&deg;")}</span></td>'
+                    )
+                else:
+                    nom_td = '<td style="text-align:right;">&mdash;</td>'
+            gt_rows_list.append(
+                "<tr>"
+                f"<td><code>GT{gidx}</code></td>"
+                f"<td>{html.escape(str(g.get('regime', '')), quote=False)}</td>"
+                f'<td style="text-align:right;">{_fmt_num(g.get("alt_agl_m"), digits=0, unit="m")}</td>'
+                f'<td style="text-align:right;">{_fmt_num(g.get("z_los_m"), digits=0, unit="m")}</td>'
+                f'<td style="text-align:right;">{_fmt_pct(g.get("cn2_frac"), digits=1)}</td>'
+                f'<td style="text-align:right;">{_fmt_num(g.get("speed_mps"), digits=2, unit="m/s")}</td>'
+                f'<td style="text-align:right;">{_fmt_num(g.get("dir_deg"), digits=1, unit="&deg;")}</td>'
+                f"{nom_td}"
+                "</tr>"
+            )
+        gt_summary_lbl = (
+            f"Ground-Truth 7-Layer Maunakea Reference &mdash; Realized {html.escape(snap_rid, quote=False)} Window "
+            f"(t &approx; {float(sw.get('t_start_s', 0.0)):.1f}&ndash;{float(sw.get('t_end_s', 0.0)):.1f} s) vs. Nominal R0 Base"
+            if show_nom_col
+            else "Ground-Truth 7-Layer Maunakea Reference (mapped to WFS pupil pattern-motion frame &amp; zenith line-of-sight distance)"
         )
         gt_note = (
-            '<details style="margin-top:0.8rem;"><summary>Ground-Truth 7-Layer Maunakea Reference '
-            "(mapped to WFS pupil pattern-motion frame &amp; zenith line-of-sight distance)</summary>"
+            f'<details style="margin-top:0.8rem;"><summary>{gt_summary_lbl}</summary>'
             '<div class="table-wrap" style="margin-top:0.5rem;"><table><thead><tr>'
             "<th>Layer</th><th>Regime</th>"
             '<th style="text-align:right;">Alt AGL</th>'
             '<th style="text-align:right;">z<sub>LOS</sub></th>'
             '<th style="text-align:right;">C<sub>n</sub>&sup2; Share</th>'
-            '<th style="text-align:right;">Speed</th>'
-            '<th style="text-align:right;">Pattern Dir</th>'
-            f"</tr></thead><tbody>{gt_rows}</tbody></table></div></details>"
+            f'<th style="text-align:right;">{"Realized Speed" if show_nom_col else "Speed"}</th>'
+            f'<th style="text-align:right;">{"Realized Dir" if show_nom_col else "Pattern Dir"}</th>'
+            f'{"<th style=\"text-align:right;\">Nominal R0 Base</th>" if show_nom_col else ""}'
+            f"</tr></thead><tbody>{''.join(gt_rows_list)}</tbody></table></div></details>"
         )
 
     rep_txt = str(wl_data.get("report_text") or "").strip()
     rep_html = (
         '<details style="margin-top:0.6rem;"><summary>Raw <code>mlt-windlayers</code> Text Report '
-        "(<code>wl1_report.txt</code>)</summary>"
+        "(<code>wl1_report.txt</code> &mdash; final update)</summary>"
         f'<pre style="margin-top:0.5rem;overflow-x:auto;">{html.escape(rep_txt, quote=False)}</pre>'
         "</details>"
         if rep_txt
@@ -490,6 +745,9 @@ def _build_windlayers_section(
             f'{render_section_badges(["loop_operation", "analysis"])}</h2>',
             intro_wl,
             f'<div class="kpi-grid">{"".join(wl_kpis)}</div>',
+            tv_callout,
+            evo_section_html,
+            snap_sub_hdr,
             tbl_html,
             fig_html,
             gt_note,
@@ -499,34 +757,46 @@ def _build_windlayers_section(
     )
 
 
-def _build_figures_section(out_slug_dir: Path, has_wl_section: bool = False) -> str:
+def _build_figures_section(
+    out_slug_dir: Path,
+    has_wl_section: bool = False,
+    dyn_charts: dict[str, dict[str, object]] | None = None,
+) -> tuple[str, bool]:
     figs: list[str] = []
+    used_dyn = False
     fig_list = [
         "pyrwfs_flux_strehl_2x2.png",
         "pyrwfs_align_jitter_2x2.png",
         "pyrwfs_pupil_maps_2x4.png",
+        "wfs_samples_5x4.png",
     ]
     if not has_wl_section:
+        fig_list.append("pyrwfs_windlayers_evolution.png")
         fig_list.append("pyrwfs_windlayers_2x2.png")
+        fig_list.append("pyrwfs_windlayers_regimes_1x3.png")
     for fname in fig_list:
         if (out_slug_dir / fname).is_file():
             cap = friendly_figure_caption(fname)
-            f_esc = html.escape(fname, quote=True)
-            c_esc = html.escape(cap, quote=False)
-            figs.append(
-                '<figure class="report-figure">'
-                f'<a href="{f_esc}" target="_blank" rel="noopener">'
-                f'<img src="{f_esc}" alt="{c_esc}" loading="lazy"></a>'
-                f"<figcaption>{c_esc}</figcaption>"
-                "</figure>"
-            )
+            if dyn_charts and fname in dyn_charts:
+                used_dyn = True
+                figs.append(render_dynamic_figure_card(cap, fname, dyn_charts[fname], alt_txt=cap))
+            else:
+                f_esc = html.escape(fname, quote=True)
+                c_esc = html.escape(cap, quote=False)
+                figs.append(
+                    '<figure class="report-figure">'
+                    f'<a href="{f_esc}" class="lightbox-trigger" data-caption="{html.escape(cap, quote=True)}" target="_blank" rel="noopener">'
+                    f'<img src="{f_esc}" alt="{c_esc}" loading="lazy"></a>'
+                    f"<figcaption>{c_esc}</figcaption>"
+                    "</figure>"
+                )
     if not figs:
-        return ""
+        return "", False
     return (
         '<h2 id="pyrwfs-diagnostic-figures">Pyramid WFS Diagnostic Figures '
         f'{render_section_badges(["analysis"])}</h2>\n'
         f'<div class="figure-stack">{"".join(figs)}</div>'
-    )
+    ), used_dyn
 
 
 def _build_files_section(out_slug_dir: Path) -> str:
@@ -536,8 +806,11 @@ def _build_files_section(out_slug_dir: Path) -> str:
         ("pyrwfs_tlm_stg2.csv", "Stage 2 (SCExAO Vis PyWFS) per-frame telemetry time series"),
         ("pyrwfs_tlm_summary.json", "Aggregated per-stage Pyramid WFS telemetry & cross-check JSON"),
         ("pyrwfs_tlm_meta.json", "Live monitor capture metadata (rates, strides, flat f_pup0)"),
-        ("windlayers_summary.json", "Stage-1 atmospheric wind layers reconstruction & Maunakea truth comparison JSON"),
-        ("wl1_report.txt", "Live mlt-windlayers layer velocity, altitude & pupil geometry text report"),
+        ("windlayers_summary.json", "Stage-1 atmospheric wind layers reconstruction, time evolution & realized truth comparison JSON"),
+        ("windlayers_anim_data.js", "Interactive Wind Layers Recovery vs. Truth time-animation & velocity-map payload JS"),
+        ("wl1_history.csv", "Live per-update (~0.5 s) mlt-windlayers reconstructed layer history CSV"),
+        ("wl1_meta.json", "Frame-lock synchronization metadata & per-regime snapshot manifest for wl-1"),
+        ("wl1_report.txt", "Live mlt-windlayers final-window layer velocity, altitude & pupil geometry text report"),
         ("wl1_info.txt", "MILK FPS configuration & runtime telemetry snapshot for wl-1"),
     ):
         fp = out_slug_dir / fname
@@ -601,7 +874,10 @@ def build_sim_pyrwfs_html(
     pyrwfs_data: dict[str, object],
     out_slug_dir: Path,
     has_compute_report: bool,
+    has_eof_report: bool = False,
     updated_utc: str,
+    dynamic_charts: dict[str, dict[str, object]] | None = None,
+    wl_anim_data: dict[str, object] | None = None,
 ) -> str:
     """Build the dedicated Pyramid WFS Telemetry sub-page (<slug>/pyrwfs.html)."""
     stages = pyrwfs_data.get("stages") if isinstance(pyrwfs_data.get("stages"), dict) else {}
@@ -609,8 +885,24 @@ def build_sim_pyrwfs_html(
     kpi_html = _build_kpi_row(stages, wl_data=wl_data)  # type: ignore[arg-type]
     explorer_html = _build_explorer_panel(pyrwfs_data)
     tables_html = _build_metrics_tables(stages)  # type: ignore[arg-type]
-    wl_html = _build_windlayers_section(wl_data, out_slug_dir)
-    figs_html = _build_figures_section(out_slug_dir, has_wl_section=bool(wl_html))
+    wl_html = _build_windlayers_section(
+        wl_data, out_slug_dir, dyn_charts=dynamic_charts, wl_anim_data=wl_anim_data
+    )
+    figs_html, used_dyn = _build_figures_section(
+        out_slug_dir,
+        has_wl_section=bool(wl_html),
+        dyn_charts=dynamic_charts,
+    )
+    has_dyn = used_dyn or (
+        bool(wl_html)
+        and bool(
+            dynamic_charts
+            and (
+                "pyrwfs_windlayers_2x2.png" in dynamic_charts
+                or "pyrwfs_windlayers_evolution.png" in dynamic_charts
+            )
+        )
+    )
     files_html = _build_files_section(out_slug_dir)
     ref_html = _build_metric_reference()
 
@@ -644,7 +936,13 @@ def build_sim_pyrwfs_html(
         raw_body = raw_body[:h1_end] + "\n\n" + toc + "\n\n" + raw_body[h1_end:]
     toc_items = extract_toc_items(raw_body)
 
-    page_scripts = ("pyrwfs_explorer.js",) if explorer_html else ()
+    p_scripts: list[str] = []
+    if explorer_html:
+        p_scripts.append("pyrwfs_explorer.js")
+    if isinstance(wl_anim_data, dict):
+        p_scripts.append("windlayers_animator.js")
+    if has_dyn:
+        p_scripts.append("dynamic_charts.js")
     return render_sim_page_shell(
         title=f"{title} — Pyramid WFS",
         slug=slug,
@@ -653,9 +951,10 @@ def build_sim_pyrwfs_html(
         active_tab="pyrwfs",
         has_compute_report=has_compute_report,
         has_pyrwfs_report=True,
+        has_eof_report=has_eof_report,
         body_html=raw_body,
         toc_items=toc_items,
-        page_scripts=page_scripts,
+        page_scripts=tuple(p_scripts),
         has_mermaid=False,
         updated_utc=updated_utc,
     )

@@ -1,0 +1,381 @@
+/* SPDX-FileCopyrightText: 2026 Olivier Guyon et al
+   SPDX-License-Identifier: LGPL-3.0-or-later */
+
+/* --- Interactive Simulation Runner (/run/) --- */
+.run-top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  margin-bottom: 1.15rem;
+}
+
+.run-worker-cluster,
+.run-auth-cluster,
+.run-auth-btns,
+.run-user-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.65rem;
+}
+
+.run-user-id {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.run-btn-auth {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.run-btn-auth:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.run-hero {
+  margin-bottom: 1.2rem;
+}
+
+.run-hero h1 {
+  margin-bottom: 0.35rem;
+}
+
+.run-hero-sub {
+  color: var(--muted);
+  margin-top: 0;
+  max-width: 78ch;
+}
+
+.run-gate-card {
+  border-left: 4px solid var(--accent);
+  margin-bottom: 1.25rem;
+}
+
+.run-gate-card.gate-warn {
+  border-left-color: var(--warn);
+}
+
+.run-gate-card.gate-good {
+  border-left-color: var(--good);
+}
+
+.run-access-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.run-section-hdr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin-bottom: 0.9rem;
+}
+
+.run-section-hdr h2 {
+  margin: 0 0 0.25rem;
+}
+
+.run-section-hdr p {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.run-preset-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.run-preset-controls select {
+  max-width: 320px;
+}
+
+.run-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.75rem;
+  padding-bottom: 0.9rem;
+  margin-bottom: 0.9rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.run-param-group {
+  margin-bottom: 1rem;
+}
+
+.run-param-group-hdr {
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+  margin-bottom: 0.45rem;
+}
+
+.run-flag-tag {
+  font-size: 0.72rem;
+  opacity: 0.78;
+  font-weight: 500;
+}
+
+.run-adv-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0.65rem 0 0.8rem;
+}
+
+.run-submit-footer {
+  margin-top: 1.15rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.run-cmd-hdr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+  font-size: 0.88rem;
+}
+
+.run-submit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.run-feedback {
+  font-size: 0.88rem;
+  max-width: 68ch;
+}
+
+.run-feedback.err {
+  color: #dc2626;
+  font-weight: 600;
+}
+
+.run-feedback.ok {
+  color: var(--good);
+  font-weight: 600;
+}
+
+.run-btn-submit {
+  padding: 0.62rem 1.25rem;
+  border-radius: 10px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 0.92rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 0.15s, transform 0.1s;
+}
+
+.run-btn-submit:hover:not(:disabled) {
+  opacity: 0.92;
+  transform: translateY(-1px);
+}
+
+.run-btn-submit:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.run-jobs-section {
+  margin-top: 1.5rem;
+}
+
+.run-active-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.run-active-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.run-active-card.st-running,
+.run-active-card.st-publishing {
+  border-left-color: var(--good);
+}
+
+.run-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--muted);
+}
+
+.run-status-pill.st-completed {
+  background: var(--good-soft);
+  border-color: var(--good);
+  color: var(--good);
+}
+
+.run-status-pill.st-running,
+.run-status-pill.st-publishing {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.run-status-pill.st-queued {
+  background: var(--warn-soft);
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.run-status-pill.st-failed,
+.run-status-pill.st-rejected {
+  background: rgba(220, 38, 38, 0.1);
+  border-color: #dc2626;
+  color: #dc2626;
+}
+
+.run-log-details {
+  margin-top: 0.35rem;
+  font-size: 0.78rem;
+}
+
+.run-log-details pre {
+  max-height: 180px;
+  overflow: auto;
+  font-size: 0.74rem;
+  margin-top: 0.3rem;
+}
+
+.btn-run-cta {
+  background: var(--accent);
+  color: #ffffff !important;
+  border-color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.btn-run-cta:hover {
+  opacity: 0.9;
+}
+
+/* --- Phase 3: Quick Scenario Cards & Live Physics/ETA Preview Strip --- */
+.run-scenario-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.run-scenario-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease, box-shadow 0.14s ease;
+}
+
+.run-scenario-card strong {
+  font-size: 0.84rem;
+  color: var(--text);
+}
+
+.run-scenario-card span {
+  font-size: 0.75rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.run-scenario-card:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+
+.run-scenario-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-glow);
+}
+
+.run-physics-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 0.6rem;
+  margin-top: 1rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.run-phys-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-phys-item span {
+  font-size: 0.71rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+
+.run-phys-item strong {
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  color: var(--accent);
+}

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import csv
 from pathlib import Path
 
 from ..constants import COMPUTE_CATEGORIES
@@ -226,6 +227,85 @@ def extract_runtime_explorer_data(out_slug_dir: Path) -> dict[str, object]:
     streams_clean.sort(key=lambda r: (-float(r["mean_mb_s"]), str(r["name"])))
     if streams_clean:
         out["streams"] = streams_clean[:120]
+
+    ts_csv = out_slug_dir / "compute_timeseries.csv"
+    if ts_csv.is_file():
+        num_cols = (
+            "t_rel_s",
+            "sim_cores",
+            "total_cores",
+            "gpu_util_pct",
+            "gpu_power_w",
+            "gpu_vram_mib",
+            "shm_bw_mb_s",
+            "gpu_temp_c",
+        )
+        raw_rows: list[tuple[list[float], str]] = []
+        try:
+            with ts_csv.open("r", encoding="utf-8", newline="") as fh:
+                reader = csv.DictReader(fh)
+                fnames = set(reader.fieldnames or [])
+                avail = [c for c in num_cols if c in fnames]
+                if "t_rel_s" in avail and len(avail) >= 2:
+                    for row in reader:
+                        vals: list[float] = []
+                        ok = True
+                        for c in avail:
+                            try:
+                                vals.append(float(row[c]))
+                            except (TypeError, ValueError):
+                                ok = False
+                                break
+                        if ok:
+                            raw_rows.append((vals, str(row.get("phase") or "")))
+        except OSError:
+            raw_rows = []
+            avail = []
+        if raw_rows:
+            max_pts = 280
+            n_tot = len(raw_rows)
+            if n_tot <= max_pts:
+                idxs = list(range(n_tot))
+            else:
+                step = (n_tot - 1) / float(max_pts - 1)
+                idxs = sorted({int(round(i * step)) for i in range(max_pts)})
+            ts_out: dict[str, object] = {c: [] for c in avail}
+            ts_phases: list[str] = []
+            for idx in idxs:
+                rvals, rph = raw_rows[idx]
+                for j, c in enumerate(avail):
+                    ts_out[c].append(round(rvals[j], 3))  # type: ignore[union-attr]
+                ts_phases.append(rph)
+            ts_out["phase"] = ts_phases
+
+            # Build contiguous phase spans for shaded background bands
+            spans: list[dict[str, object]] = []
+            t_col = ts_out["t_rel_s"]
+            if isinstance(t_col, list) and t_col:
+                cur_ph = ts_phases[0]
+                t0 = float(t_col[0])
+                for i in range(1, len(ts_phases)):
+                    if ts_phases[i] != cur_ph:
+                        spans.append(
+                            {
+                                "id": cur_ph,
+                                "category": classify_phase_category(cur_ph),
+                                "t0": round(t0, 2),
+                                "t1": round(float(t_col[i]), 2),
+                            }
+                        )
+                        cur_ph = ts_phases[i]
+                        t0 = float(t_col[i])
+                spans.append(
+                    {
+                        "id": cur_ph,
+                        "category": classify_phase_category(cur_ph),
+                        "t0": round(t0, 2),
+                        "t1": round(float(t_col[-1]), 2),
+                    }
+                )
+            ts_out["phase_spans"] = [s for s in spans if s["id"]]
+            out["timeseries"] = ts_out
     return out
 
 

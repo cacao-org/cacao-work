@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import html
+import json
 from pathlib import Path
 import re
 
@@ -176,13 +177,131 @@ def render_inline(text: str, ctx: RenderContext) -> str:
     return work
 
 
+def _safe_chart_json(obj: object) -> str:
+    return json.dumps(obj, separators=(",", ":")).replace("</", "<\\/")
+
+
+def _spec_has_3d(obj: object) -> bool:
+    if isinstance(obj, dict):
+        if obj.get("type") in ("surface3d", "wind3d", "curve3d", "tensor3d"):
+            return True
+        for k in ("panels", "views"):
+            if _spec_has_3d(obj.get(k)):
+                return True
+    elif isinstance(obj, list):
+        return any(_spec_has_3d(item) for item in obj)
+    return False
+
+
+def render_dynamic_figure_card(
+    cap_txt: str,
+    src_url: str,
+    chart_spec: dict[str, object],
+    *,
+    alt_txt: str = "",
+    fig_id: str = "",
+) -> str:
+    """Render an interactive Dynamic Figure Card with Static PNG toggle & direct downloads."""
+    src_esc = html.escape(src_url, quote=True)
+    cap_esc = html.escape(cap_txt, quote=False)
+    cap_attr = html.escape(cap_txt, quote=True)
+    alt_esc = html.escape(alt_txt or cap_txt, quote=True)
+    id_attr = f' id="{html.escape(fig_id, quote=True)}"' if fig_id else ""
+    spec_payload = dict(chart_spec)
+    if "title" not in spec_payload:
+        spec_payload["title"] = cap_txt
+    def_view = str(spec_payload.get("default_view") or "dynamic").lower()
+    is_static_def = def_view == "static"
+    has_3d = _spec_has_3d(spec_payload)
+    if is_static_def:
+        badge_txt = "Static + 3D" if has_3d else "Static + Interactive"
+    else:
+        badge_txt = "Interactive 3D" if has_3d else "Interactive"
+    dyn_btn_lbl = "Dynamic 3D" if has_3d else "Dynamic"
+    state_val = "static" if is_static_def else "dynamic"
+    dyn_cls = "tristate-btn" if is_static_def else "tristate-btn active"
+    stat_cls = "tristate-btn active" if is_static_def else "tristate-btn"
+    live_cls = "dyn-fig-live hidden" if is_static_def else "dyn-fig-live"
+    stat_wrap_cls = "dyn-fig-static" if is_static_def else "dyn-fig-static hidden"
+    spec_json = _safe_chart_json(spec_payload)
+    return (
+        f'<figure class="report-figure dyn-fig-card" data-dyn-state="{state_val}"{id_attr}>\n'
+        '  <div class="dyn-fig-hdr">\n'
+        '    <div class="dyn-fig-title-wrap">\n'
+        f'      <span class="dyn-badge{" dyn-badge-3d" if has_3d else ""}">{badge_txt}</span>\n'
+        f'      <span class="dyn-fig-title">{cap_esc}</span>\n'
+        "    </div>\n"
+        '    <div class="dyn-fig-actions">\n'
+        '      <div class="tristate dyn-view-toggle" role="group" aria-label="Figure view mode">\n'
+        f'        <button type="button" class="{dyn_cls}" data-dyn-view="dynamic">{dyn_btn_lbl}</button>\n'
+        f'        <button type="button" class="{stat_cls}" data-dyn-view="static">Static PNG</button>\n'
+        "      </div>\n"
+        f'      <a class="btn-sm dyn-dl-static" href="{src_esc}" download '
+        'title="Download original high-DPI static matplotlib PNG">&#8595; Static PNG</a>\n'
+        '      <button type="button" class="btn-sm dyn-btn-snap" '
+        'title="Download current interactive view as PNG">Snapshot</button>\n'
+        '      <button type="button" class="btn-sm dyn-btn-csv" '
+        'title="Export currently visible data as CSV">CSV</button>\n'
+        '      <button type="button" class="btn-sm dyn-btn-full" '
+        'title="Expand interactive chart fullscreen">&#10530;</button>\n'
+        "    </div>\n"
+        "  </div>\n"
+        f'  <div class="{live_cls}">\n'
+        '    <div class="dyn-fig-mount"></div>\n'
+        "  </div>\n"
+        f'  <div class="{stat_wrap_cls}">\n'
+        f'    <a href="{src_esc}" class="lightbox-trigger" '
+        f'data-caption="{cap_attr}" target="_blank" rel="noopener">'
+        f'<img src="{src_esc}" alt="{alt_esc}" loading="lazy"></a>\n'
+        "  </div>\n"
+        f'  <figcaption class="dyn-fig-cap">{cap_esc}</figcaption>\n'
+        f'  <script type="application/json" class="dyn-chart-spec">{spec_json}</script>\n'
+        "</figure>"
+    )
+
+
+def render_dynamic_pivot_card(
+    title: str,
+    chart_spec: dict[str, object],
+    *,
+    section_id: str = "interactive-dataset-explorer",
+) -> str:
+    """Render an interactive CSV Dataset Pivot Explorer section."""
+    t_esc = html.escape(title, quote=False)
+    spec_json = _safe_chart_json(chart_spec)
+    return (
+        f'<h2 id="{html.escape(section_id, quote=True)}">{t_esc}</h2>\n'
+        '<figure class="report-figure dyn-fig-card dyn-pivot-card" data-dyn-state="dynamic">\n'
+        '  <div class="dyn-fig-hdr">\n'
+        '    <div class="dyn-fig-title-wrap">\n'
+        '      <span class="dyn-badge">Dataset Explorer</span>\n'
+        f'      <span class="dyn-fig-title">{t_esc}</span>\n'
+        "    </div>\n"
+        '    <div class="dyn-fig-actions">\n'
+        '      <button type="button" class="btn-sm dyn-btn-snap" '
+        'title="Download current interactive view as PNG">Snapshot PNG</button>\n'
+        '      <button type="button" class="btn-sm dyn-btn-csv" '
+        'title="Export currently visible data as CSV">Export CSV</button>\n'
+        '      <button type="button" class="btn-sm dyn-btn-full" '
+        'title="Expand interactive chart fullscreen">&#10530;</button>\n'
+        "    </div>\n"
+        "  </div>\n"
+        '  <div class="dyn-fig-live">\n'
+        '    <div class="dyn-fig-mount"></div>\n'
+        "  </div>\n"
+        f'  <script type="application/json" class="dyn-chart-spec">{spec_json}</script>\n'
+        "</figure>"
+    )
+
+
 def render_figure_block(alt: str, raw_url: str, ctx: RenderContext) -> str:
     """Render a standalone image or video as a styled <figure> element."""
     resolved, is_ext, avail = ctx.resolve_local_url(raw_url)
     path_only = resolved.partition("#")[0]
     suffix = Path(path_only).suffix.lower()
+    fname = Path(path_only).name
     if not is_ext and suffix in (IMAGE_EXTS | VIDEO_EXTS):
-        ctx.referenced_images.add(Path(path_only).name)
+        ctx.referenced_images.add(fname)
     if not avail:
         lbl = html.escape(alt or raw_url, quote=False)
         return (
@@ -191,7 +310,7 @@ def render_figure_block(alt: str, raw_url: str, ctx: RenderContext) -> str:
         )
     src_esc = html.escape(resolved, quote=True)
     alt_esc = html.escape(alt, quote=True)
-    cap_txt = alt or friendly_figure_caption(Path(path_only).name)
+    cap_txt = alt or friendly_figure_caption(fname)
     cap_esc = html.escape(cap_txt, quote=False)
     cap_attr = html.escape(cap_txt, quote=True)
     if suffix in VIDEO_EXTS:
@@ -213,6 +332,14 @@ def render_figure_block(alt: str, raw_url: str, ctx: RenderContext) -> str:
             f'  <figcaption>{cap_esc} &middot; '
             f'<a href="{src_esc}" download>Download {fmt_lbl}</a></figcaption>\n'
             "</figure>"
+        )
+    if not is_ext and fname in ctx.dynamic_charts:
+        ctx.has_dynamic_charts = True
+        return render_dynamic_figure_card(
+            cap_txt,
+            resolved,
+            ctx.dynamic_charts[fname],
+            alt_txt=alt,
         )
     return (
         '<figure class="report-figure">\n'

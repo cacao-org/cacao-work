@@ -189,8 +189,12 @@ def render_customizer_section(
         f"{adv_html}"
         '<div class="toolbar">'
         '<span id="cust-advice" class="muted"></span>'
+        '<div style="display:flex;gap:0.45rem;flex-wrap:wrap;">'
+        f'<a class="btn-sm btn-run-cta" id="cust-open-runner" '
+        f'href="../run/index.html?clone={html.escape(defaults.get("slug", ""), quote=True)}">'
+        "Run on scexaoda &rarr;</a>"
         '<button type="button" class="btn-sm" id="cust-reset">Reset to Simulation Defaults</button>'
-        "</div>\n"
+        "</div></div>\n"
         f'<h4>Exact Simulation Command (<code>run-ao3k-scexao.sh</code>) {cmd_badges_all}</h4>'
         f'<pre><code id="cmd-turnkey">{html.escape(raw_cmd, quote=False)}</code></pre>\n'
         f'<h4>Optical Bench Only (<code>cacaosim-bench</code>) {cmd_badges_sim}</h4>'
