@@ -15,6 +15,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 CALLER_PWD="${PWD}"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 MASK_SLAVE_HELPER="${SCRIPT_DIR}/calib_masks_slave.py"
+BIAS_CALIB_HELPER="${SCRIPT_DIR}/calib_wfs_bias.py"
 
 STAGE="1"
 if [[ "${1:-}" == "--stage" ]]; then
@@ -50,6 +51,9 @@ if [[ "${STAGE}" == "1" || "${STAGE}" == "ao3k" ]]; then
     DEF_AMPL="0.015"
     DEF_PF_MIX="0.90"
     DEF_WFSMASK_DILATE="2"
+    DEF_BIAS_LAM_UM="1.22"
+    DEF_BIAS_SIG_NM="140.0"
+    DEF_BIAS_IF_COUPL="0.08"
 elif [[ "${STAGE}" == "2" || "${STAGE}" == "scexao" ]]; then
     DEF_NAME="scexao"
     DEF_NUM=2
@@ -69,6 +73,9 @@ elif [[ "${STAGE}" == "2" || "${STAGE}" == "scexao" ]]; then
     DEF_AMPL="0.010"
     DEF_PF_MIX="0.90"
     DEF_WFSMASK_DILATE="2"
+    DEF_BIAS_LAM_UM="0.75"
+    DEF_BIAS_SIG_NM="85.0"
+    DEF_BIAS_IF_COUPL="0.15"
     USE_ZPO_MVM=1
 elif [[ "${STAGE}" == "3" || "${STAGE}" == "llowfs" || "${STAGE}" == "lowfs" ]]; then
     DEF_NAME="llowfs"
@@ -89,6 +96,9 @@ elif [[ "${STAGE}" == "3" || "${STAGE}" == "llowfs" || "${STAGE}" == "lowfs" ]];
     DEF_AMPL="0.015"
     DEF_PF_MIX="0.50"
     DEF_WFSMASK_DILATE="0"
+    DEF_BIAS_LAM_UM="1.65"
+    DEF_BIAS_SIG_NM="0.0"
+    DEF_BIAS_IF_COUPL="0.15"
     OWNS_DM=0
     MODAL_DIRECT=1
     DEF_MLAT_CPA="1.0"
@@ -201,10 +211,30 @@ MMULT_ALPHA="${CACAO_MMULT_ALPHA:-1.0}"
 DMMASK_RMAX="${CACAO_DMMASK_RMAX:-}"
 DMMASK_RMIN="${CACAO_DMMASK_RMIN:-}"
 DMMASK_COBS_SLAVE="${CACAO_DMMASK_COBS_SLAVE:-1}"
+DMMASK_SPIDER_THR="${CACAO_DMMASK_SPIDER_THR:-0.0}"
+DMMASK_NULL_PETALS="${CACAO_DMMASK_NULL_PETALS:-0}"
 WFSMASK_DILATE="${CACAO_WFSMASK_DILATE:-${DEF_WFSMASK_DILATE}}"
 DEF_LOOPLIMIT_TT=""
 (( N == 1 )) && DEF_LOOPLIMIT_TT="2.5"
 LOOPLIMIT_TT="${CACAO_LOOPLIMIT_TT:-${DEF_LOOPLIMIT_TT}}"
+DEF_DMCLIP_EN=0
+DEF_DMCLIP_MAX="16.0"
+DEF_DMCLIP_START="160"
+if (( OWNS_DM )); then
+    DEF_DMCLIP_EN=1
+    if (( N == 2 )); then
+        DEF_DMCLIP_MAX="3.0"
+        DEF_DMCLIP_START="64"
+    fi
+fi
+DMCLIP_ENABLE="${CACAO_DMCLIP_ENABLE:-${DEF_DMCLIP_EN}}"
+DMCLIP_MAXSTROKE="${CACAO_DMCLIP_MAXSTROKE:-${DEF_DMCLIP_MAX}}"
+DMCLIP_GAIN="${CACAO_DMCLIP_GAIN:-0.38}"
+DMCLIP_START="${CACAO_DMCLIP_START:-${DEF_DMCLIP_START}}"
+DEF_PF_LEAK="0.0"
+(( N == 1 )) && DEF_PF_LEAK="1.0"
+PF_LEAK="${CACAO_PF_LEAK:-${DEF_PF_LEAK}}"
+PF_LEAK_START="${CACAO_PF_LEAK_START:-64}"
 SVDLIM="${CACAO_SVDLIM:-${DEF_SVDLIM}}"
 CPAMAX="${CACAO_CPAMAX:-${DEF_CPAMAX}}"
 RCPAMAX="${CACAO_RCPAMAX:-${DEF_RCPAMAX}}"
@@ -262,6 +292,8 @@ Usage:
   ${SCRIPT_NAME} [--stage 1|2|3] save-rm <dir>
   ${SCRIPT_NAME} [--stage 1|2|3] load-rm <dir> [--svdlim F] [--takeref] [--nframes N]
   ${SCRIPT_NAME} [--stage 1|2|3] takeref [nframes]
+  ${SCRIPT_NAME} [--stage 1|2]   calib-bias [--n-seeds N] [--sig-opd-nm F] [--lam-um F]
+                                            [--if-coupling F] [--plate-k2 F] [--plate-k4 F] [--save-rm DIR]
   ${SCRIPT_NAME} [--stage 1|2|3] mlat [nbiter]
   ${SCRIPT_NAME} [--stage 1|2|3] setmgains [alpha [floor [mgainTT]]]
   ${SCRIPT_NAME} [--stage 1|2|3] selfrm <out.fits> [--nbmode M] [--ampl A] [--nbiter K] [--fast]
@@ -426,6 +458,9 @@ cmd_deploy() {
         @calc "s.${PFX}wfsdark = zeros(${WFSX}, ${WFSY}) + ${WFS_DARK_ADU}"
     fi
     ensure_stream_zeros wfszpo      "${WFSX}, ${WFSY}"
+    ensure_stream_zeros wfsref_full "${WFSX}, ${WFSY}"
+    ensure_stream_zeros wfsbias_in  "${WFSX}, ${WFSY}"
+    ensure_stream_zeros wfsbias_out "${WFSX}, ${WFSY}"
     ensure_stream_zeros DMastrogrid "${DMX}, ${DMY}"
     if (( ! init_only )); then
         if [[ -f ../conf/dmmask_act.fits ]]; then
@@ -532,6 +567,8 @@ EOF
     local pf_lat
     pf_lat="$(awk -v h="${LAT_FR}" -v s="${SOFT_LAT_FR}" 'BEGIN { printf "%.3f", h + s }')"
 
+    local dmclip_str="OFF"
+    (( DMCLIP_ENABLE )) && dmclip_str="ON"
     fpspipe.setparams <<EOF
 acquWFS-${N}.AOloopindex              = ${N}
 acquWFS-${N}.insname                  = ${PFX}wfsim
@@ -541,6 +578,7 @@ acquWFS-${N}.comp.WFSnormalize        = ON
 acquWFS-${N}.comp.WFSrefsub           = ON
 acquWFS-${N}.comp.WFSsigav            = ON
 acquWFS-${N}.comp.WFSrefc             = ON
+acquWFS-${N}.comp.WFSbias             = OFF
 acquWFS-${N}.WFSzpogain               = ${WFSZPO_GAIN}
 acquWFS-${N}.wfszpo                   = ${PFX}wfszpo
 acquWFS-${N}.procinfo.loopcntMax      = -1
@@ -571,12 +609,20 @@ mfilt-${N}.comp.OLmodes               = ON
 mfilt-${N}.comp.WFSfact               = ${PSOL_WFSFACT}
 mfilt-${N}.comp.latencyhardwfr        = ${LAT_FR}
 mfilt-${N}.comp.latencysoftwfr        = ${SOFT_LAT_FR}
+mfilt-${N}.comp.dmclip.enable         = ${dmclip_str}
+mfilt-${N}.comp.dmclip.maxstroke      = ${DMCLIP_MAXSTROKE}
+mfilt-${N}.comp.dmclip.gain           = ${DMCLIP_GAIN}
+mfilt-${N}.comp.dmclip.start          = ${DMCLIP_START}
+mfilt-${N}.comp.dmclip.dmstream       = dm${DM}disp
+mfilt-${N}.comp.dmclip.cmstream       = ${PFX}CMmodesDM
 mfilt-${N}.comp.tbuff                 = ON
 mfilt-${N}.comp.tbuffsize             = ${TBUFF_SIZE}
 mfilt-${N}.PF.enable                  = OFF
 mfilt-${N}.PF.NBblock                 = 1
 mfilt-${N}.PF.maxwaitus               = ${PF_MAXWAITUS}
 mfilt-${N}.PF.mixcoeff                = ${PF_MIX}
+mfilt-${N}.PF.leak                    = ${PF_LEAK}
+mfilt-${N}.PF.leak_start              = ${PF_LEAK_START}
 mfilt-${N}.selfRM.zsize               = ${SELFRM_ZSIZE}
 mfilt-${N}.selfRM.NBmode              = 2000
 mfilt-${N}.selfRM.pokeampl            = ${POKE_AMPL}
@@ -957,11 +1003,17 @@ iofits.saveFITS dmmaskext "!../conf/dmmaskext.fits"
 iofits.saveFITS syn0 "!../conf/RMsyn_modesDM_raw.fits"
 exit
 EOF
+            local -a slv_extra=()
+            (( DMMASK_NULL_PETALS )) && slv_extra+=(--null-petals)
+            if awk -v t="${DMMASK_SPIDER_THR:-0}" 'BEGIN { exit !(t + 0 > 1e-6) }' && [[ -f "../conf/dmmap.fits" ]]; then
+                slv_extra+=(--dmmap "../conf/dmmap.fits" --spider-thr "${DMMASK_SPIDER_THR}" --out-ctrl-mask "../conf/dmmask.fits")
+            fi
             "${PYTHON_BIN}" "${MASK_SLAVE_HELPER}" harmonic-slave-dm \
                 --modes "../conf/RMsyn_modesDM_raw.fits" \
                 --ctrl-mask "../conf/dmmask.fits" \
                 --act-mask "../conf/dmmaskext.fits" \
-                --out "../conf/RMsyn_modesDM.fits"
+                --out "../conf/RMsyn_modesDM.fits" \
+                "${slv_extra[@]}"
             rm -f "../conf/RMsyn_modesDM_raw.fits"
             cp -f "../conf/dmmaskext.fits" "../conf/dmmask_act.fits"
             date +%s.%N > "${ts_file}"
@@ -1097,6 +1149,7 @@ do_save_rm() {
         zpokeC.fits zrespC.fits DMmask.fits HpokeC.fits Hpixindex.fits Hmat.fits \
         HrespC.fits dmmap.fits wfsmap.fits dmmask.fits dmmask_raw.fits dmmask_act.fits \
         dmmaskext.fits wfsmask.fits wfsmask_raw.fits wfsref.fits \
+        wfsref_full.fits wfsbias_in.fits wfsbias_out.fits wfsbias_meta.json \
         RMsyn_modesDM.fits RMsyn_modesWFS.fits CMmodesDM.fits CMmodesWFS.fits \
         mlat_hardwlatency.dat mlat_hardwlatencypts.dat mlat_cacaovars.bash \
         mlat_diffseq.fits selfRM_calib.fits mgainfact.fits rm_meta.env \
@@ -1146,6 +1199,7 @@ do_load_rm() {
         DMmask.fits HpokeC.fits Hpixindex.fits Hmat.fits HrespC.fits \
         dmmap.fits wfsmap.fits dmmask.fits dmmask_raw.fits dmmask_act.fits \
         dmmaskext.fits wfsmask.fits wfsmask_raw.fits wfsref.fits \
+        wfsref_full.fits wfsbias_in.fits wfsbias_out.fits wfsbias_meta.json \
         mlat_hardwlatency.dat mlat_hardwlatencypts.dat mlat_cacaovars.bash \
         mlat_diffseq.fits selfRM_calib.fits rm_meta.env calib_timings.json; do
         if [[ -f "${rm_dir}/${fname}" ]]; then
@@ -1262,6 +1316,11 @@ EOF
         fpspipe.loadfits wfsrefc ../conf/wfsref .force=1
         milk-stream-wait -q -t 15 "${PFX}imWFS2+5"
     fi
+    if [[ -f "../conf/wfsref_full.fits" && -f "../conf/wfsbias_in.fits" && -f "../conf/wfsbias_out.fits" ]]; then
+        fpspipe.loadfits wfsref_full ../conf/wfsref_full .force=1
+        fpspipe.loadfits wfsbias_in  ../conf/wfsbias_in  .force=1
+        fpspipe.loadfits wfsbias_out ../conf/wfsbias_out .force=1
+    fi
 
     if [[ ! -f "../conf/mlat_hardwlatencypts.dat" ]]; then
         local _ml0 _ml1
@@ -1293,6 +1352,162 @@ cmd_takeref() {
     enter_workdir 0
     fpspipe.commit
     do_takeref "${nframes}"
+}
+
+cmd_calib_bias() {
+    local n_seeds=16 sig_opd="${DEF_BIAS_SIG_NM}" lam_um="${DEF_BIAS_LAM_UM}"
+    local k_min="8.0" k_max="16.0" if_coupl="${DEF_BIAS_IF_COUPL}"
+    local plate_k2="0.0" plate_k4="0.0" save_rm=""
+    while (( $# > 0 )); do
+        case "$1" in
+            --n-seeds)     n_seeds="$2"; shift 2 ;;
+            --sig-opd-nm)  sig_opd="$2"; shift 2 ;;
+            --lam-um)      lam_um="$2"; shift 2 ;;
+            --k-min)       k_min="$2"; shift 2 ;;
+            --k-max)       k_max="$2"; shift 2 ;;
+            --if-coupling) if_coupl="$2"; shift 2 ;;
+            --plate-k2)    plate_k2="$2"; shift 2 ;;
+            --plate-k4)    plate_k4="$2"; shift 2 ;;
+            --save-rm)     save_rm="$(resolve_caller_path "$2")"; shift 2 ;;
+            *) echo "${SCRIPT_NAME}: unknown calib-bias option '$1'" >&2; return 2 ;;
+        esac
+    done
+
+    enter_workdir 0
+    fpspipe.commit
+
+    if [[ ! -f ../conf/CMmodesDM.fits || ! -f ../conf/wfsmask.fits ]]; then
+        echo "${SCRIPT_NAME}: calib-bias requires calibrated CMmodesDM.fits and wfsmask.fits" >&2
+        return 1
+    fi
+
+    @set "f.mfilt-${N}.loopON=OFF" "f.mfilt-${N}.loopZERO=ON"
+    @set "f.acquWFS-${N}.comp.WFSbias=OFF"
+    @calc "s.${PFX}dmC = s.${PFX}dmC * 0.0"
+    @calc "s.${PFX}dmRM = s.${PFX}dmRM * 0.0"
+
+    local poke_info n_pokes a_cal eff_sig peak_um
+    poke_info="$("${PYTHON_BIN}" "${BIAS_CALIB_HELPER}" make-pokes \
+        --cm-dm ../conf/CMmodesDM.fits \
+        --pup-diam-act "${PUP_DIAM_ACT}" \
+        --lam-um "${lam_um}" \
+        --sig-opd-nm "${sig_opd}" \
+        --if-coupling "${if_coupl}" \
+        --plate-k2 "${plate_k2}" \
+        --plate-k4 "${plate_k4}" \
+        --n-seeds "${n_seeds}" \
+        --k-min "${k_min}" \
+        --k-max "${k_max}" \
+        --out ../conf/bias_pokes.fits)"
+    read -r n_pokes a_cal eff_sig peak_um <<< "${poke_info}"
+
+    local pokes_shm="${PFX}bias_pokes"
+    local acc_shm="${PFX}bias_acc"
+    milk-stream-rm -q --ignore-missing "${pokes_shm}" "${acc_shm}" >/dev/null 2>&1 || true
+    milk-FITS2shm --no-procinfo -n "ldbp-${N}" exec "../conf/bias_pokes.fits" "@S:${pokes_shm}" >/dev/null
+    @calc "@S:${acc_shm} = zeros(${WFSX}, ${WFSY})"
+
+    local _k _c0 _inv_n
+    if (( FAST_CALIB )) && @exists "f.${HTSIM_UNIT}"; then
+        # Lockstep 1:1 static calibration (exact static plate PDE, zero dispersion, zero noise).
+        # Capturing both I0 and Ical while csim_htsim is parked on calib_trig eliminates any
+        # mid-write SHM race between free-running acquWFS and @calc.
+        milk-fps-set -q \
+            "${HTSIM_UNIT}.calib_wfs=${WFS_STREAM}" \
+            "${HTSIM_UNIT}.calib_trig=${CALIB_TRIG}" \
+            "${HTSIM_UNIT}.calib_fast=ON"
+        sleep 0.08
+        # Two zero pokes: first flushes any stale pre-calib_fast frame; second gives exact I0.
+        @get _c0="s.${PFX}imWFS0.cnt0"
+        @calc "s.${PFX}dmRM = s.${PFX}dmRM * 0.0"
+        @waitfor "s.${PFX}imWFS0" --cnt "$(( _c0 + 1 ))" -t 15
+        @get _c0="s.${PFX}imWFS0.cnt0"
+        @calc "s.${PFX}dmRM = s.${PFX}dmRM * 0.0"
+        @waitfor "s.${PFX}imWFS0" --cnt "$(( _c0 + 1 ))" -t 15
+        @calc "s.${acc_shm} = s.${PFX}imWFS0"
+        fpspipe.savefits "${acc_shm}" "../conf/bias_i0.fits"
+
+        @calc "s.${acc_shm} = s.${acc_shm} * 0.0"
+        for (( _k = 0; _k < n_pokes; _k++ )); do
+            @get _c0="s.${PFX}imWFS0.cnt0"
+            @calc "s.${PFX}dmRM = s.${pokes_shm}[:, :, ${_k}]"
+            @waitfor "s.${PFX}imWFS0" --cnt "$(( _c0 + 1 ))" -t 15
+            @calc "s.${acc_shm} = s.${acc_shm} + s.${PFX}imWFS0"
+        done
+        _inv_n="$(awk -v n="${n_pokes}" 'BEGIN { printf "%.10f", 1.0 / n }')"
+        @calc "s.${acc_shm} = s.${acc_shm} * ${_inv_n}"
+        fpspipe.savefits "${acc_shm}" "../conf/bias_ical.fits"
+
+        # Return DM cleanly to zero before disarming calib_fast
+        @get _c0="s.${PFX}imWFS0.cnt0"
+        @calc "s.${PFX}dmRM = s.${PFX}dmRM * 0.0"
+        @waitfor "s.${PFX}imWFS0" --cnt "$(( _c0 + 1 ))" -t 15
+        milk-fps-set -q \
+            "${HTSIM_UNIT}.calib_fast=OFF" \
+            "${HTSIM_UNIT}.calib_trig=none" \
+            "${HTSIM_UNIT}.calib_wfs=none"
+        @waitfor "s.${PFX}imWFS0" 4 -t 15
+    else
+        # Real-time paced bench / hardware fallback
+        local n_i0=20 n_settle=6 n_ave=2 _a
+        @waitfor "s.${PFX}imWFS0" 4 -t 15
+        @calc "s.${acc_shm} = s.${acc_shm} * 0.0"
+        for (( _k = 0; _k < n_i0; _k++ )); do
+            @waitfor "s.${PFX}imWFS0" 1 -t 15
+            @calc "s.${acc_shm} = s.${acc_shm} + s.${PFX}imWFS0"
+        done
+        _inv_n="$(awk -v n="${n_i0}" 'BEGIN { printf "%.10f", 1.0 / n }')"
+        @calc "s.${acc_shm} = s.${acc_shm} * ${_inv_n}"
+        fpspipe.savefits "${acc_shm}" "../conf/bias_i0.fits"
+
+        @calc "s.${acc_shm} = s.${acc_shm} * 0.0"
+        for (( _k = 0; _k < n_pokes; _k++ )); do
+            @calc "s.${PFX}dmRM = s.${pokes_shm}[:, :, ${_k}]"
+            @waitfor "s.${PFX}imWFS0" "${n_settle}" -t 15
+            for (( _a = 0; _a < n_ave; _a++ )); do
+                @waitfor "s.${PFX}imWFS0" 1 -t 15
+                @calc "s.${acc_shm} = s.${acc_shm} + s.${PFX}imWFS0"
+            done
+        done
+        @calc "s.${PFX}dmRM = s.${PFX}dmRM * 0.0"
+        _inv_n="$(awk -v n="$(( n_pokes * n_ave ))" 'BEGIN { printf "%.10f", 1.0 / n }')"
+        @calc "s.${acc_shm} = s.${acc_shm} * ${_inv_n}"
+        fpspipe.savefits "${acc_shm}" "../conf/bias_ical.fits"
+        @waitfor "s.${PFX}imWFS0" "${n_settle}" -t 15
+    fi
+
+    milk-stream-rm -q --ignore-missing "${pokes_shm}" "${acc_shm}" >/dev/null 2>&1 || true
+
+    local cm_args=()
+    [[ -f ../conf/CMmodesWFS.fits ]] && cm_args+=(--cm-wfs ../conf/CMmodesWFS.fits)
+    [[ -f ../conf/CMmodesDM.fits ]]  && cm_args+=(--cm-dm  ../conf/CMmodesDM.fits)
+    local diag_line
+    diag_line="$("${PYTHON_BIN}" "${BIAS_CALIB_HELPER}" compute-templates \
+        --i0 ../conf/bias_i0.fits \
+        --ical ../conf/bias_ical.fits \
+        --wfsmask ../conf/wfsmask.fits \
+        --a-cal "${a_cal}" \
+        --normfloor "${WFS_NORMFLOOR}" \
+        "${cm_args[@]}" \
+        --pup-diam-act "${PUP_DIAM_ACT}" \
+        --if-coupling "${if_coupl}" \
+        --plate-k2 "${plate_k2}" \
+        --plate-k4 "${plate_k4}" \
+        --outdir ../conf)"
+    rm -f ../conf/bias_pokes.fits ../conf/bias_i0.fits ../conf/bias_ical.fits
+
+    fpspipe.loadfits wfsref_full ../conf/wfsref_full .force=1
+    fpspipe.loadfits wfsbias_in  ../conf/wfsbias_in  .force=1
+    fpspipe.loadfits wfsbias_out ../conf/wfsbias_out .force=1
+
+    if [[ -n "${save_rm}" ]]; then
+        mkdir -p "${save_rm}"
+        local fname
+        for fname in wfsref_full.fits wfsbias_in.fits wfsbias_out.fits wfsbias_meta.json; do
+            [[ -f "../conf/${fname}" ]] && cp -f "../conf/${fname}" "${save_rm}/${fname}"
+        done
+    fi
+    echo "[cacaoloop] Stage-${N} WFSbias calib (${n_pokes} pokes, sig=${eff_sig}nm, pk=${peak_um}um): ${diag_line}"
 }
 
 cmd_save_rm() {
@@ -1732,6 +1947,8 @@ EOF
         "mfilt-${N}.PF.NBblock=1" \
         "mfilt-${N}.PF.maxwaitus=${PF_MAXWAITUS}" \
         "mfilt-${N}.PF.mixcoeff=${mix}" \
+        "mfilt-${N}.PF.leak=${PF_LEAK}" \
+        "mfilt-${N}.PF.leak_start=${PF_LEAK_START}" \
         "${PF_MK_UNIT}.PForder=${PF_ORDER}" \
         "${PF_MK_UNIT}.NBtrain=${PF_NBTRAIN}" \
         "${PF_MK_UNIT}.reglambda=${PF_REG}" \
@@ -1965,8 +2182,9 @@ case "${subcmd}" in
     calibrate) cmd_calibrate "$@" ;;
     save-rm)   cmd_save_rm "$@" ;;
     load-rm)   cmd_load_rm "$@" ;;
-    takeref)   cmd_takeref "$@" ;;
-    mlat)      cmd_mlat "$@" ;;
+    takeref)    cmd_takeref "$@" ;;
+    calib-bias) cmd_calib_bias "$@" ;;
+    mlat)       cmd_mlat "$@" ;;
     selfrm)    cmd_selfrm "$@" ;;
     setmgains) cmd_setmgains "$@" ;;
     close)     cmd_close "$@" ;;

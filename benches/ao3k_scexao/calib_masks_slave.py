@@ -193,11 +193,89 @@ def build_harmonic_slaving_operator(
     return a_idx, s_idx, l_ss, l_sa, d_mask
 
 
+def _build_tt_orth_petal_basis(
+    ctrl_mask: np.ndarray,
+    a_idx: np.ndarray,
+    spider_deg: float = 51.75,
+) -> np.ndarray:
+    """Build 3 orthonormal TT-orthogonal Subaru V-spider quadrant-piston modes on active mask A.
+
+    Projecting these 3 discontinuous quadrant-step modes out of Stage-2 DM2 preserves 100% of
+    Tip/Tilt, Z4 defocus, Z5 astigmatism, and Z11 spherical while making it mathematically
+    impossible for the shorter-wavelength Stage-2 PyWFS (0.75 um) to self-wrap onto +-1 lambda_Vis
+    (+-750 nm) spider island steps or amplify Stage-1 1-lambda_J petal wraps in the wrong direction.
+    """
+    ny, nx = ctrl_mask.shape
+    yy, xx = np.indices((ny, nx), dtype=np.float64)
+    cy = 0.5 * (ny - 1)
+    cx = 0.5 * (nx - 1)
+    dy = yy - cy
+    dx = xx - cx
+    slope = float(np.tan(np.deg2rad(spider_deg)))
+    q_e = (dx >= 0.0) & (np.abs(dy) < slope * dx)
+    q_w = (dx < 0.0) & (np.abs(dy) < slope * (-dx))
+    q_n = (dy >= 0.0) & (~q_e) & (~q_w)
+    q_s = (dy < 0.0) & (~q_e) & (~q_w)
+
+    ux = dx.ravel()[a_idx]
+    uy = dy.ravel()[a_idx]
+    tt = np.column_stack([np.ones_like(ux), ux, uy])
+    u_tt, _, _ = np.linalg.svd(tt, full_matrices=False)
+    q_mat = np.column_stack(
+        [q_e.ravel()[a_idx], q_n.ravel()[a_idx], q_w.ravel()[a_idx], q_s.ravel()[a_idx]]
+    ).astype(np.float64)
+    q_orth = q_mat - u_tt @ (u_tt.T @ q_mat)
+    u_po, s_po, _ = np.linalg.svd(q_orth, full_matrices=False)
+    keep = s_po > (1e-6 * max(float(s_po[0]), 1e-12))
+    return u_po[:, keep]
+
+
+def _trim_spider_mask_from_dmmap(
+    ctrl_mask: np.ndarray,
+    dmmap: np.ndarray,
+    spider_thr: float,
+) -> tuple[np.ndarray, int]:
+    """Remove low-sensitivity opaque-spider / inner-CO-corner actuators from ctrl_mask.
+
+    Normalizes each active actuator's RM sensitivity `dmmap` by the 75th percentile
+    in its radial annulus `|r - r_i| < 1.5` around the DM grid center so radial
+    illumination / PyWFS-gain falloff cancels out. Actuators with normalized
+    sensitivity `< spider_thr` (typically 0.55..0.62 on a force-driven plate DM
+    under Subaru V-spiders) are moved from active mask A to the harmonically slaved
+    set S = D \\ A, eliminating spider-crossing dipole amplification and ±max_stroke
+    saturation windup while leaving all open-pupil interior actuators untouched.
+    """
+    if spider_thr <= 0.0:
+        return ctrl_mask, 0
+    ny, nx = ctrl_mask.shape
+    a_mask = ctrl_mask > 0.5
+    yy, xx = np.indices((ny, nx), dtype=np.float64)
+    cy = 0.5 * (ny - 1)
+    cx = 0.5 * (nx - 1)
+    rr = np.hypot(xx - cx, yy - cy)
+    max_r = int(np.ceil(float(rr.max()))) + 2
+    rad_p75 = np.zeros(max_r, dtype=np.float64)
+    for ri in range(max_r):
+        m_r = a_mask & (np.abs(rr - ri) < 1.5)
+        if int(m_r.sum()) >= 5:
+            rad_p75[ri] = float(np.percentile(dmmap[m_r], 75))
+    r_idx = np.clip(np.rint(rr).astype(np.int64), 0, max_r - 1)
+    denom = rad_p75[r_idx]
+    keep = a_mask & ((denom <= 1e-12) | ((dmmap / np.maximum(denom, 1e-12)) >= spider_thr))
+    n_drop = int(a_mask.sum()) - int(keep.sum())
+    return keep.astype(np.float64), n_drop
+
+
 def harmonic_slave_dm(
     modes_path: Path,
     ctrl_mask_path: Path,
     act_mask_path: Path,
     out_path: Path,
+    null_petals: bool = False,
+    spider_deg: float = 51.75,
+    dmmap_path: Path | None = None,
+    spider_thr: float = 0.0,
+    out_ctrl_mask_path: Path | None = None,
 ) -> None:
     modes = np.asarray(fits.getdata(modes_path), dtype=np.float64)
     ctrl_mask = np.asarray(fits.getdata(ctrl_mask_path), dtype=np.float64)
@@ -211,12 +289,26 @@ def harmonic_slave_dm(
             f"Mask shapes ctrl={ctrl_mask.shape}, act={act_mask.shape} do not match DM ({ny}, {nx})"
         )
 
+    n_sp_drop = 0
+    if spider_thr > 0.0 and dmmap_path is not None and dmmap_path.is_file():
+        dmmap = np.asarray(fits.getdata(dmmap_path), dtype=np.float64)
+        if dmmap.shape == (ny, nx):
+            ctrl_mask, n_sp_drop = _trim_spider_mask_from_dmmap(ctrl_mask, dmmap, spider_thr)
+            if out_ctrl_mask_path is not None and n_sp_drop > 0:
+                fits.writeto(out_ctrl_mask_path, ctrl_mask.astype(np.float32), overwrite=True)
+
     a_idx, s_idx, l_ss, l_sa, d_mask = build_harmonic_slaving_operator(ctrl_mask, act_mask)
 
     flat_in = modes.reshape(nmodes, ny * nx)
     flat_out = np.zeros_like(flat_in)
+    n_null_pet = 0
     if a_idx.size > 0:
         u_a = flat_in[:, a_idx].T  # (n_act, nmodes)
+        if null_petals:
+            p_basis = _build_tt_orth_petal_basis(ctrl_mask, a_idx, spider_deg=spider_deg)
+            if p_basis.shape[1] > 0:
+                u_a = u_a - p_basis @ (p_basis.T @ u_a)
+                n_null_pet = int(p_basis.shape[1])
         flat_out[:, a_idx] = u_a.T
         if s_idx.size > 0:
             solve_lss = factorized(l_ss)
@@ -226,9 +318,11 @@ def harmonic_slave_dm(
 
     out_cube = flat_out.reshape(nmodes, ny, nx).astype(np.float32)
     fits.writeto(out_path, out_cube, overwrite=True)
+    pet_msg = f", null_petals={n_null_pet}" if n_null_pet > 0 else ""
+    sp_msg = f", spider_slaved={n_sp_drop}(thr={spider_thr:.2f})" if n_sp_drop > 0 else ""
     print(
         f"[calib_masks_slave] harmonic-slave-dm: {nmodes} modes ({nx}x{ny}), "
-        f"active={a_idx.size}, slaved={s_idx.size}, total_act={int(d_mask.sum())}"
+        f"active={a_idx.size}, slaved={s_idx.size}, total_act={int(d_mask.sum())}{sp_msg}{pet_msg}"
     )
 
 
@@ -248,12 +342,27 @@ def main() -> None:
     p_slv.add_argument("--ctrl-mask", required=True, type=Path)
     p_slv.add_argument("--act-mask", required=True, type=Path)
     p_slv.add_argument("--out", required=True, type=Path)
+    p_slv.add_argument("--null-petals", action="store_true", help="Project out 3 TT-orth V-spider petal modes")
+    p_slv.add_argument("--spider-deg", type=float, default=51.75)
+    p_slv.add_argument("--dmmap", type=Path, default=None, help="Optional RM sensitivity map dmmap.fits for spider slaving")
+    p_slv.add_argument("--spider-thr", type=float, default=0.0, help="Radially-normalized dmmap/p75(r) threshold below which actuators are harmonically slaved (0=off)")
+    p_slv.add_argument("--out-ctrl-mask", type=Path, default=None, help="Optional path to write updated ctrl-mask after spider trimming")
 
     args = ap.parse_args()
     if args.cmd == "dilate-wfsmask":
         dilate_wfsmask(args.in_path, args.out_path, args.radius, mode=args.mode, cobs_scale=args.cobs_scale)
     elif args.cmd == "harmonic-slave-dm":
-        harmonic_slave_dm(args.modes, args.ctrl_mask, args.act_mask, args.out)
+        harmonic_slave_dm(
+            args.modes,
+            args.ctrl_mask,
+            args.act_mask,
+            args.out,
+            null_petals=bool(args.null_petals),
+            spider_deg=float(args.spider_deg),
+            dmmap_path=args.dmmap,
+            spider_thr=float(args.spider_thr),
+            out_ctrl_mask_path=args.out_ctrl_mask,
+        )
 
 
 if __name__ == "__main__":

@@ -915,3 +915,141 @@ milk-fps-rm -f -q mk_{tag}
     assert res_ac4_max["diff"] < 0.15, f"diff-space TT residual not whitened: {res_ac4_max}"
     assert res_ac4_max["diff"] < res_ac4_max["pos"] * 0.4, f"whitening ratio: {res_ac4_max}"
     print(f"[TP-5.6] TT OOS VR%={res_vr} | max|ac(4..20ms)|={res_ac4_max}")
+
+
+def test_57_mkeofpf_multiregime_wl_switch_preservation_and_stage2_summary(shm_sandbox):
+    """TP-5.7: Multi-anchor EOF/REG preserves anchors across wl_switch, supports wl_layers
+    without dmmodes (Stage-2 mode), exposes regime_cur_k, and accounts variance with diff_nmode."""
+    _shm_dir, work_dir, env = shm_sandbox
+    rng = np.random.default_rng(20261130)
+
+    nx, n_modes, b_blk, p_eof = 16, 32, 32, 6
+    frate, lat_fr = 200.0, 2.0
+    modes, sim_ff = _build_frozen_flow_modal_problem(
+        rng, nx=nx, n_modes=n_modes, pup_diam=8.0, frate=frate, l0_m=25.0
+    )
+    dmmodes_path = work_dir / "dmmodes_57.fits"
+    fits.writeto(dmmodes_path, modes, overwrite=True)
+
+    # Three well-separated wind + seeing regimes matching R0, R1, R2 envelope
+    regimes = [
+        ("r0", [(10.0, 0.0, 1.0)], 1.00),
+        ("r1", [(8.9, 12.7, 1.0)], 1.28),
+        ("r2", [(4.2, -5.0, 1.0)], 0.74),
+    ]
+    nsl = 512
+    seq_r0 = (sim_ff(regimes[0][1], 5 * nsl) * regimes[0][2]).astype(np.float32)
+    seq_r1 = (sim_ff(regimes[1][1], 5 * nsl) * regimes[1][2]).astype(np.float32)
+    seq_r2 = (sim_ff(regimes[2][1], 5 * nsl) * regimes[2][2]).astype(np.float32)
+    seq_r0_ret = (sim_ff(regimes[0][1], nsl) * regimes[0][2]).astype(np.float32)
+    seq_r0_test = (sim_ff(regimes[0][1], 1024) * regimes[0][2]).astype(np.float64)
+
+    for tag, layers, _ in regimes:
+        fits.writeto(work_dir / f"wl57_{tag}.fits", _make_wl_table(layers), overwrite=True)
+
+    timeline = (
+        [(seq_r0[i * nsl : (i + 1) * nsl], "r0") for i in range(5)]
+        + [(seq_r1[i * nsl : (i + 1) * nsl], "r1") for i in range(5)]
+        + [(seq_r2[i * nsl : (i + 1) * nsl], "r2") for i in range(5)]
+        + [(seq_r0_ret, "r0")]
+    )
+    for idx, (arr, _rtag) in enumerate(timeline):
+        fits.writeto(work_dir / f"ol57_s{idx}.fits", arr, overwrite=True)
+
+    # Compare: (1) Stage-1 full (dmmodes + wl_layers + EOF/REG + diff_nmode=4),
+    #          (2) Stage-2 mode (wl_layers only, NO dmmodes, n_prior=0, EOF/REG),
+    #          (3) Single-anchor EOF/MEM only (regime_kmax=0, gets discounted on wl_switch).
+    cases = {
+        "stg1_reg": (
+            f"dmmodes={dmmodes_path} wl_layers=wl57_shm n_prior=256 "
+            f"gram_halflife=60000 regime_kmax=8 regime_kappa=0.03 regime_bw=2.5 regime_rlim=3.0 "
+            f"wl_switch_decay=0.20 diff_nmode=4 diff_order=8"
+        ),
+        "stg2_reg": (
+            "wl_layers=wl57_shm n_prior=0 "
+            "gram_halflife=60000 regime_kmax=8 regime_kappa=0.03 regime_bw=2.5 regime_rlim=3.0 "
+            "wl_switch_decay=0.20 diff_nmode=0"
+        ),
+        "mem_only": (
+            "wl_layers=wl57_shm n_prior=0 "
+            "gram_halflife=60000 regime_kmax=0 wl_switch_decay=0.20 diff_nmode=0"
+        ),
+    }
+
+    infos: dict[str, dict[str, float]] = {}
+    vrs: dict[str, float] = {}
+    for tag, extra in cases.items():
+        extra_set = " ".join(f"mk57_{tag}.{kv}" for kv in extra.split())
+        feed_lines = []
+        for idx, (_arr, rtag) in enumerate(timeline):
+            feed_lines.append(
+                f'copy_inplace "wl57_{rtag}.fits" "wt_{tag}_{idx}" wl57_shm\n'
+                f'copy_inplace "ol57_s{idx}.fits" "st_{tag}_{idx}" ol57_{tag}\n'
+                f"sleep 0.10"
+            )
+        feed_block = "\n".join(feed_lines)
+        cmd = f"""
+{_COPY_INPLACE_FN}
+milk-FITS2shm --no-procinfo -n l0_{tag} exec ol57_s0.fits @S:ol57_{tag} >/dev/null
+milk-FITS2shm --no-procinfo -n w0_{tag} exec wl57_r0.fits @S:wl57_shm >/dev/null
+milk-fps-init -q mk57_{tag} cacao-fpsexec-cacaopc-mkEOFPF
+milk-fps-set -q \\
+    mk57_{tag}.inbuff=ol57_{tag} \\
+    mk57_{tag}.outPF=pf57_{tag} \\
+    mk57_{tag}.PForder={p_eof} \\
+    mk57_{tag}.diagorder=8 \\
+    mk57_{tag}.blocksize={b_blk} \\
+    mk57_{tag}.PFlatency={lat_fr} \\
+    mk57_{tag}.NBtrain=2048 \\
+    mk57_{tag}.diagminsamples=128 \\
+    mk57_{tag}.minsamples=512 \\
+    mk57_{tag}.updateperiod=1 \\
+    mk57_{tag}.reglambda=1e-4 \\
+    mk57_{tag}.maxnorm2=4.0 \\
+    mk57_{tag}.zoh_ridge=ON \\
+    mk57_{tag}.pup_diam=8.0 \\
+    mk57_{tag}.dm_dx={8.0 / nx:.6f} \\
+    mk57_{tag}.frate_hz={frate} \\
+    mk57_{tag}.loopgain=1.0 \\
+    {extra_set} \\
+    mk57_{tag}.procinfo.triggermode=3 \\
+    mk57_{tag}.procinfo.triggersname=ol57_{tag} \\
+    mk57_{tag}.procinfo.loopcntMax=-1
+milk-fps-runstart -q mk57_{tag}
+sleep 0.15
+{feed_block}
+milk-fps-info mk57_{tag}
+milk-fpsexec-iofits-saveFITS --no-procinfo -n sv_{tag} exec pf57_{tag} "!pf57_{tag}.fits" >/dev/null
+milk-fps-runstop -q mk57_{tag}
+milk-fps-wait -q -t 10 mk57_{tag}
+milk-fps-rm -f -q mk57_{tag}
+"""
+        infos[tag] = _parse_fps_info(_run(cmd, env, work_dir))
+        pf = fits.getdata(work_dir / f"pf57_{tag}.fits").astype(np.float64)
+        ep, ez = _eval_pf_sequence(pf, seq_r0_test, p_eof, b_blk, lat_fr)
+        vrs[tag] = (1.0 - float(np.mean(ep**2) / np.mean(ez**2))) * 100.0
+
+    # Stage 1: physics active, 3 anchors preserved across >=3 wl switches, recalled anchor 0
+    s1 = infos["stg1_reg"]
+    assert int(s1[".out.phys_active"]) == 1, s1
+    assert int(s1[".out.regime_k"]) == 3, s1
+    assert int(s1[".out.regime_cur_k"]) == 0, s1
+    assert int(s1[".out.wl_switches"]) >= 3, s1
+    assert s1[".out.eff_samples"] > 2000.0, s1
+    # Verify variance accounting with diff_nmode=4 & use_gram=1 is sane (not double-counted/zeroed)
+    assert s1[".out.rms_ol"] > 0.5 and s1[".out.rms_pred"] > 0.0, s1
+    assert s1[".out.rms_pred"] < s1[".out.rms_zoh"], s1
+
+    # Stage 2: NO dmmodes (phys_active==0), still tracks wind summary, 3 anchors, recalls anchor 0
+    s2 = infos["stg2_reg"]
+    assert int(s2[".out.phys_active"]) == 0, s2
+    assert int(s2[".out.regime_k"]) == 3, s2
+    assert int(s2[".out.regime_cur_k"]) == 0, s2
+    assert int(s2[".out.wl_switches"]) >= 3, s2
+    assert s2[".out.eff_samples"] > 2000.0, s2
+
+    # Single-anchor mem_only gets discounted on wl_switch so its eff_samples is much smaller
+    assert infos["mem_only"][".out.eff_samples"] < s2[".out.eff_samples"] * 0.5, infos
+    assert vrs["stg2_reg"] > vrs["mem_only"] + 5.0, f"VR%: {vrs}"
+    assert vrs["stg1_reg"] > vrs["mem_only"] + 5.0, f"VR%: {vrs}"
+    print(f"[TP-5.7] Multi-regime recall VR%={vrs} | eff={ {k: round(v['.out.eff_samples']) for k, v in infos.items()} }")

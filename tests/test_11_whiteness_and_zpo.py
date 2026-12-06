@@ -352,3 +352,106 @@ milk-fps-rm -f -q acq
     assert np.max(np.abs(im070 + 0.70 * zpo_pat)) < 1e-6
     ratio = float(np.median(im070 / im100))
     assert abs(ratio - 0.70) < 1e-4, f"Expected live ratio 0.70, got {ratio:.6f}"
+
+
+def test_acquirewfs_dynamic_bias_comp(shm_sandbox) -> None:
+    """Verify acquireWFSim .comp.WFSbias outer-cross estimator & orthogonal ZPO coexistence."""
+    _shm_dir, work_dir, env = shm_sandbox
+    ny, nx = 16, 16
+    msk = np.zeros((ny, nx), dtype=np.float32)
+    msk[4:12, 4:12] = 1.0
+    yy, xx = np.indices((ny, nx), dtype=np.float32)
+    # Flat reference I0: bright outer cross + asymmetric inside-mask Hilbert gradient
+    i0_raw = np.where(msk > 0.5, 100.0 + 10.0 * (xx - 7.5) / 4.0, 20.0).astype(np.float32)
+    # Calibrated incoherent reference Ical (at a_cal = 0.40): flat inside, half outside
+    ical_raw = np.where(msk > 0.5, 130.0, 10.0).astype(np.float32)
+    a_cal = 0.40
+
+    i0_full = (i0_raw / i0_raw.sum()).astype(np.float32)
+    ical_full = (ical_raw / ical_raw.sum()).astype(np.float32)
+    i0_mask = np.where(msk > 0.5, i0_raw / i0_raw[msk > 0.5].sum(), 0.0).astype(np.float32)
+    ical_mask = np.where(msk > 0.5, ical_raw / ical_raw[msk > 0.5].sum(), 0.0).astype(np.float32)
+
+    bias_in = ((ical_mask - i0_mask) / a_cal).astype(np.float32)
+    d_out = np.where(msk < 0.5, (ical_full - i0_full) / a_cal, 0.0)
+    bias_out = (d_out / np.sum(d_out ** 2)).astype(np.float32)
+
+    # Test frame: exact Ical + 100 ADU dark pedestal, plus orthogonal LLOWFS ZPO
+    dark = np.full((ny, nx), 100.0, dtype=np.float32)
+    wfsim = (ical_raw + dark).astype(np.float32)
+    zpo_pat = np.where(msk > 0.5, 1e-4 * (yy - 7.5) / 4.0, 0.0).astype(np.float32)
+
+    fits.writeto(work_dir / "wfsim.fits", wfsim, overwrite=True)
+    fits.writeto(work_dir / "wfsdark.fits", dark, overwrite=True)
+    fits.writeto(work_dir / "wfsmask.fits", msk, overwrite=True)
+    fits.writeto(work_dir / "wfsref.fits", i0_mask, overwrite=True)
+    fits.writeto(work_dir / "wfsref_full.fits", i0_full, overwrite=True)
+    fits.writeto(work_dir / "wfsbias_in.fits", bias_in, overwrite=True)
+    fits.writeto(work_dir / "wfsbias_out.fits", bias_out, overwrite=True)
+    fits.writeto(work_dir / "wfszpo.fits", zpo_pat, overwrite=True)
+
+    cmd = f"""
+{_COPY_INPLACE_FN}
+cd "{work_dir}"
+milk-FITS2shm --no-procinfo -n b1 exec wfsim.fits       @S:aol0_wfsim       >/dev/null
+milk-FITS2shm --no-procinfo -n b2 exec wfsdark.fits     @S:aol0_wfsdark     >/dev/null
+milk-FITS2shm --no-procinfo -n b3 exec wfsmask.fits     @S:aol0_wfsmask     >/dev/null
+milk-FITS2shm --no-procinfo -n b4 exec wfsref.fits      @S:aol0_wfsref      >/dev/null
+milk-FITS2shm --no-procinfo -n b5 exec wfsref_full.fits @S:aol0_wfsref_full >/dev/null
+milk-FITS2shm --no-procinfo -n b6 exec wfsbias_in.fits  @S:aol0_wfsbias_in  >/dev/null
+milk-FITS2shm --no-procinfo -n b7 exec wfsbias_out.fits @S:aol0_wfsbias_out >/dev/null
+milk-FITS2shm --no-procinfo -n b8 exec wfszpo.fits      @S:aol0_wfszpo      >/dev/null
+milk-fps-init -q acqb cacao-fpsexec-cacaoiot-acquireWFS
+milk-fps-set -q \\
+    acqb.AOloopindex=0 \\
+    acqb.insname=aol0_wfsim \\
+    acqb.wfszpo=aol0_wfszpo \\
+    acqb.WFSnormfloor=0.0001 \\
+    acqb.comp.darksub=ON \\
+    acqb.comp.WFSnormalize=ON \\
+    acqb.comp.compWFSmask=ON \\
+    acqb.comp.WFSrefsub=ON \\
+    acqb.comp.WFSsigav=OFF \\
+    acqb.comp.WFSrefc=ON \\
+    acqb.WFSrefcmult=1.0 \\
+    acqb.WFSrefcgain=0.0 \\
+    acqb.WFSzpogain=0.60 \\
+    acqb.comp.WFSbias=ON \\
+    acqb.WFSbias_gain=1.0 \\
+    acqb.WFSbias_ema=1.0 \\
+    acqb.WFSbias_max=1.3 \\
+    acqb.procinfo.triggermode=3 \\
+    acqb.procinfo.triggersname=aol0_wfsim \\
+    acqb.procinfo.loopcntMax=-1
+milk-fps-runstart -q acqb
+sleep 0.2
+copy_inplace wfsim.fits trig1a aol0_wfsim
+sleep 0.1
+copy_inplace wfsim.fits trig1b aol0_wfsim
+sleep 0.1
+milk-fps-info acqb > alpha_on.txt
+milk-fpsexec-iofits-saveFITS --no-procinfo -n svb1 exec aol0_imWFS2 "!imwfs2_on.fits" >/dev/null
+milk-fps-set -q acqb.comp.WFSbias=OFF
+sleep 0.05
+copy_inplace wfsim.fits trig2a aol0_wfsim
+sleep 0.1
+copy_inplace wfsim.fits trig2b aol0_wfsim
+sleep 0.1
+milk-fpsexec-iofits-saveFITS --no-procinfo -n svb2 exec aol0_imWFS2 "!imwfs2_off.fits" >/dev/null
+milk-fps-runstop -q acqb
+milk-fps-wait -q -t 10 acqb
+milk-fps-rm -f -q acqb
+"""
+    _run(cmd, env, work_dir)
+    info = _parse_fps_info((work_dir / "alpha_on.txt").read_text(encoding="utf-8"))
+    alpha_val = info[".out.WFSbias_alpha"]
+    assert abs(alpha_val - a_cal) < 1e-4, f"Expected alpha={a_cal}, got {alpha_val}"
+
+    im_on = fits.getdata(work_dir / "imwfs2_on.fits").astype(np.float64)
+    im_off = fits.getdata(work_dir / "imwfs2_off.fits").astype(np.float64)
+    # With WFSbias ON, the diffraction bias (ical_mask - i0_mask) is cancelled completely,
+    # leaving ONLY the orthogonal LLOWFS ZPO (-0.60 * zpo_pat)!
+    expected_on = -0.60 * zpo_pat
+    expected_off = (ical_mask - i0_mask) - 0.60 * zpo_pat
+    assert np.max(np.abs(im_on - expected_on)) < 1e-5
+    assert np.max(np.abs(im_off - expected_off)) < 1e-5

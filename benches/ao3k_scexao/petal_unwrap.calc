@@ -21,8 +21,8 @@
 #   aol1_petalM         (7x25600 f32) : [ev_sn, ev_ew, ev_adj, sg_e, sg_n, sg_w, sg_s] filter
 #   aol1_petalDM        (64x64x4 f32) : zero-mean Voronoi DM1 petal modes [E, N, W, S] (+1w)
 #   aol1_petal_eye      (8x8 f32)     : 8x8 identity basis for atomic aol1_petal_cmd packing
-#   aol2_petalV2M       (4x2500 f32)  : Stage-2 DM2 TT-orth Vernier petal projector [waves]
-#   aol2_dmC            (50x50 f32)   : Stage-2 DM command [um surface]
+#   aol2_petalV2M       (4x14400 f32) : Stage-2 Vis PyWFS odd Vernier petal filter [waves]
+#   aol2_imWFS2         (120x120 f32) : Stage-2 normalized ref-subtracted Vis PyWFS frame
 #   aol1_petalOffM      (4x4096 f32)  : Stage-1 DM1 TT-orth zero-mean petal projector [waves]
 #   aol1_dmC            (64x64 f32)   : Stage-1 DM closed-loop command [um surface]
 #
@@ -30,7 +30,7 @@
 #   aol1_petal_raw      (7 f32)       : instantaneous Stage-1 matched-filter projection
 #   aol1_petal_ema      (7 f32)       : baseline-subtracted slow EMA [dev_sn, dev_ew, dev_adj, sg*]
 #   aol1_petal_bstate   (4 f32)       : [raw_ema_sn, raw_ema_ew, raw_ema_adj, ev_base_adj]
-#   aol1_petal_v2_raw   (4 f32)       : instantaneous Stage-2 DM2 Vernier projection [waves]
+#   aol1_petal_v2_raw   (4 f32)       : instantaneous Stage-2 WFS2 Vernier projection [waves]
 #   aol1_petal_v2       (4 f32)       : Stage-2 Vernier fast EMA [v2_e, v2_n, v2_w, v2_s]
 #   aol1_petal_off1_raw (4 f32)       : instantaneous Stage-1 DM1 Voronoi petal projection
 #   aol1_petal_off      (4 f32)       : applied continuous LWE offload [off_e, off_n, off_w, off_s]
@@ -40,16 +40,17 @@
 
 # Internal safety & timescale constants
 local base_max = 0.45
+local sg_base_max = 2.50
 local base_guard = 0.35
-local alpha_v2 = 0.025
+local alpha_v2 = 0.04
 local v2_warmup = 80
 local v2_verify_win = 100
 local off_slew = 0.003
 local off_max = 4.0
 
-# 1. Instantaneous linear projections (~5 us total per 1 kHz frame)
+# 1. Instantaneous linear projections (~8 us total per 1 kHz frame)
 aol1_petal_raw      = aol1_petalM @ vec(aol1_imWFS2)
-aol1_petal_v2_raw   = aol2_petalV2M @ vec(aol2_dmC)
+aol1_petal_v2_raw   = aol2_petalV2M @ vec(aol2_imWFS2)
 aol1_petal_off1_raw = aol1_petalOffM @ vec(aol1_dmC)
 
 # Unpack persistent SHM state vectors into fast scalars
@@ -57,6 +58,10 @@ local raw_ema_sn  = aol1_petal_bstate[0]
 local raw_ema_ew  = aol1_petal_bstate[1]
 local raw_ema_adj = aol1_petal_bstate[2]
 local ev_base_adj = aol1_petal_bstate[3]
+local sg_base_e   = aol1_petal_bstate[4]
+local sg_base_n   = aol1_petal_bstate[5]
+local sg_base_w   = aol1_petal_bstate[6]
+local sg_base_s   = aol1_petal_bstate[7]
 local v2_e = aol1_petal_v2[0]
 local v2_n = aol1_petal_v2[1]
 local v2_w = aol1_petal_v2[2]
@@ -108,7 +113,7 @@ if age_fr <= settle_fr {
     local af_use = alpha_fast
     if af_use <= 0.0 {
         if use_v2 != 0 {
-            af_use = 0.012
+            af_use = 0.035
         }
     }
     if af_use > 0.0 {
@@ -149,35 +154,48 @@ if v2_aw > v2_max { v2_max = v2_aw }
 if v2_as > v2_max { v2_max = v2_as }
 
 # Chromatic sign peak magnitude, contrast & opposite-sign summary (for Stage-1-only guards)
-local sg_ae = abs(sg_e)
-local sg_an = abs(sg_n)
-local sg_aw = abs(sg_w)
-local sg_as = abs(sg_s)
-local sg_pk_val = sg_e
+local eff_now = age_fr - settle_fr
+local dsg_e = sg_e
+local dsg_n = sg_n
+local dsg_w = sg_w
+local dsg_s = sg_s
+if use_v2 == 0 {
+    if eff_now > 0 {
+        dsg_e = sg_e - sg_base_e
+        dsg_n = sg_n - sg_base_n
+        dsg_w = sg_w - sg_base_w
+        dsg_s = sg_s - sg_base_s
+    }
+}
+local sg_ae = abs(dsg_e)
+local sg_an = abs(dsg_n)
+local sg_aw = abs(dsg_w)
+local sg_as = abs(dsg_s)
+local sg_pk_val = dsg_e
 local sg_pk_abs = sg_ae
-local sg_o1 = sg_n
-local sg_o2 = sg_w
-local sg_o3 = sg_s
+local sg_o1 = dsg_n
+local sg_o2 = dsg_w
+local sg_o3 = dsg_s
 if sg_an > sg_pk_abs {
-    sg_pk_val = sg_n
+    sg_pk_val = dsg_n
     sg_pk_abs = sg_an
-    sg_o1 = sg_e
-    sg_o2 = sg_w
-    sg_o3 = sg_s
+    sg_o1 = dsg_e
+    sg_o2 = dsg_w
+    sg_o3 = dsg_s
 }
 if sg_aw > sg_pk_abs {
-    sg_pk_val = sg_w
+    sg_pk_val = dsg_w
     sg_pk_abs = sg_aw
-    sg_o1 = sg_e
-    sg_o2 = sg_n
-    sg_o3 = sg_s
+    sg_o1 = dsg_e
+    sg_o2 = dsg_n
+    sg_o3 = dsg_s
 }
 if sg_as > sg_pk_abs {
-    sg_pk_val = sg_s
+    sg_pk_val = dsg_s
     sg_pk_abs = sg_as
-    sg_o1 = sg_e
-    sg_o2 = sg_n
-    sg_o3 = sg_w
+    sg_o1 = dsg_e
+    sg_o2 = dsg_n
+    sg_o3 = dsg_w
 }
 local sg_pk_dir = 1.0
 if sg_pk_val < 0.0 { sg_pk_dir = -1.0 }
@@ -192,7 +210,6 @@ if sg_pk_dir * sg_o1 < 0.0 {
 }
 
 # 3. Online quiescent baseline tracker (clamped & strictly frozen during wraps / verification)
-local eff_now = age_fr - settle_fr
 local dev_sn  = 0.0
 local dev_ew  = 0.0
 local dev_adj = 0.0
@@ -207,26 +224,49 @@ if enable != 0 {
         if trial_p < 0 {
             if eff_now >= 150 {
                 local quiet_ok = 1
+                local sg_quiet_ok = 1
+                local ev_rate_scale = 1.0
                 local bg_lim = base_guard
                 local init_n = 200
                 if use_v2 != 0 {
-                    if v2_max > 0.25 {
+                    if v2_max > 0.30 {
                         quiet_ok = 0
-                    } elif v2_max < 0.20 {
+                    } elif v2_max < 0.25 {
                         # Stage-2 Vernier independently confirms no wrap; allow wide re-centering
                         bg_lim = 0.65
                     }
                 } else {
                     # Stage-1-only mode: wide initial lock onto static ADC/plate bias (400 fr),
-                    # then 0.45 guard (tracks slow LWE bridge drift) + chromatic wrap freeze
-                    # (sg_pk_con > 1.40) so baseline never chases 1w wraps.
+                    # then freeze sg_base tightly (|dev| >= 0.28 or sg_pk_con >= 1.00) so real
+                    # wraps are never chased by ev_base/sg_base, while permitting slow ev_base
+                    # re-centering up to 0.55 ONLY when chromatic contrast is clearly quiet (<0.85).
                     init_n = 400
                     if base_n < 400 {
                         bg_lim = 0.65
                     } else {
-                        bg_lim = 0.45
-                        if sg_pk_con > 1.40 {
-                            quiet_ok = 0
+                        bg_lim = 0.55
+                        if sg_pk_con >= 1.00 {
+                            sg_quiet_ok = 0
+                            if abs(dev_sn) > 0.22 {
+                                quiet_ok = 0
+                            } elif abs(dev_ew) > 0.22 {
+                                quiet_ok = 0
+                            }
+                        }
+                        if abs(dev_sn) >= 0.28 {
+                            sg_quiet_ok = 0
+                            if sg_pk_con >= 0.85 {
+                                quiet_ok = 0
+                            } else {
+                                ev_rate_scale = 0.5
+                            }
+                        } elif abs(dev_ew) >= 0.28 {
+                            sg_quiet_ok = 0
+                            if sg_pk_con >= 0.85 {
+                                quiet_ok = 0
+                            } else {
+                                ev_rate_scale = 0.5
+                            }
                         }
                     }
                 }
@@ -236,7 +276,7 @@ if enable != 0 {
                     base_n = base_n + 1
                     # Cap warmup rate to 0.005 so a single noisy frame can never slam ev_base
                     # into +-base_max and permanently latch quiet_ok=0.
-                    local ab = base_alpha
+                    local ab = base_alpha * ev_rate_scale
                     if base_n < init_n {
                         if ab < 0.005 {
                             ab = 0.005
@@ -252,6 +292,29 @@ if enable != 0 {
                     if ev_base_ew < -base_max { ev_base_ew = -base_max }
                     if ev_base_adj > base_max  { ev_base_adj = base_max }
                     if ev_base_adj < -base_max { ev_base_adj = -base_max }
+                    if use_v2 == 0 {
+                        if sg_quiet_ok != 0 {
+                            local ab_sg = base_alpha
+                            if base_n < init_n {
+                                if ab_sg < 0.005 {
+                                    ab_sg = 0.005
+                                }
+                            }
+                            local om_sg = 1.0 - ab_sg
+                            sg_base_e = om_sg * sg_base_e + ab_sg * aol1_petal_raw[3]
+                            sg_base_n = om_sg * sg_base_n + ab_sg * aol1_petal_raw[4]
+                            sg_base_w = om_sg * sg_base_w + ab_sg * aol1_petal_raw[5]
+                            sg_base_s = om_sg * sg_base_s + ab_sg * aol1_petal_raw[6]
+                            if sg_base_e > sg_base_max  { sg_base_e = sg_base_max }
+                            if sg_base_e < -sg_base_max { sg_base_e = -sg_base_max }
+                            if sg_base_n > sg_base_max  { sg_base_n = sg_base_max }
+                            if sg_base_n < -sg_base_max { sg_base_n = -sg_base_max }
+                            if sg_base_w > sg_base_max  { sg_base_w = sg_base_max }
+                            if sg_base_w < -sg_base_max { sg_base_w = -sg_base_max }
+                            if sg_base_s > sg_base_max  { sg_base_s = sg_base_max }
+                            if sg_base_s < -sg_base_max { sg_base_s = -sg_base_max }
+                        }
+                    }
                 }
             }
         }
@@ -267,12 +330,24 @@ if eff_now > 0 {
     ev_adj  = raw_ema_adj - ev_base_adj
     fdev_sn = fev_sn - ev_base_sn
     fdev_ew = fev_ew - ev_base_ew
+    if use_v2 == 0 {
+        dsg_e = sg_e - sg_base_e
+        dsg_n = sg_n - sg_base_n
+        dsg_w = sg_w - sg_base_w
+        dsg_s = sg_s - sg_base_s
+    }
 } else {
     ev_sn  = 0.0
     ev_ew  = 0.0
     ev_adj = 0.0
+    if use_v2 == 0 {
+        dsg_e = 0.0
+        dsg_n = 0.0
+        dsg_w = 0.0
+        dsg_s = 0.0
+    }
 }
-local sg_waf = 0.421 * ((sg_n + sg_s) - (sg_e + sg_w))
+local sg_waf = 0.421 * ((dsg_n + dsg_s) - (dsg_e + dsg_w))
 
 # 4. State machine (only applies jumps & offload when enable != 0)
 if enable != 0 {
@@ -314,22 +389,22 @@ if enable != 0 {
             if trial_p == 3 {
                 ev_chk = ev_sn
                 fev_chk = fdev_sn
-                sg_chk = sg_s
+                sg_chk = dsg_s
                 v2_chk = v2_s
             } elif trial_p == 1 {
                 ev_chk = -ev_sn
                 fev_chk = -fdev_sn
-                sg_chk = sg_n
+                sg_chk = dsg_n
                 v2_chk = v2_n
             } elif trial_p == 0 {
                 ev_chk = ev_ew
                 fev_chk = fdev_ew
-                sg_chk = sg_e
+                sg_chk = dsg_e
                 v2_chk = v2_e
             } elif trial_p == 2 {
                 ev_chk = -ev_ew
                 fev_chk = -fdev_ew
-                sg_chk = sg_w
+                sg_chk = dsg_w
                 v2_chk = v2_w
             }
             # Fast Stage-2 Vernier early confirmation & instant false-alarm rollback (~100 ms)
@@ -407,6 +482,16 @@ if enable != 0 {
                         } elif opp_sg > 0.50 {
                             do_rb = 1
                         }
+                    } elif use_v2 == 0 {
+                        if use_sign != 0 {
+                            if ev_chk > 0.35 {
+                                if opp_sg > 0.90 {
+                                    # Jump failed to clear Even and created strong opposite-sign
+                                    # chromatic signature -> false alarm on unwrapped petal.
+                                    do_rb = 1
+                                }
+                            }
+                        }
                     }
                     if do_rb != 0 {
                         jpet = trial_p
@@ -466,15 +551,17 @@ if enable != 0 {
                         vc_dir = -1
                     }
                     local v2_ok = 0
+                    local v2_is_adj = 0
                     if vc_abs > v2_th {
-                        local max_o = abs(vo1)
-                        if abs(vo2) > max_o { max_o = abs(vo2) }
-                        if abs(vo3) > max_o { max_o = abs(vo3) }
+                        local max_o = 0.0
+                        if vc_dir * vo1 > max_o { max_o = vc_dir * vo1 }
+                        if vc_dir * vo2 > max_o { max_o = vc_dir * vo2 }
+                        if vc_dir * vo3 > max_o { max_o = vc_dir * vo3 }
                         local vc_margin = vc_abs - max_o
                         if vc_margin > 0.25 {
-                            if vc_dir * vo1 < 0.12 {
-                                if vc_dir * vo2 < 0.12 {
-                                    if vc_dir * vo3 < 0.12 {
+                            if vc_dir * vo1 < 0.18 {
+                                if vc_dir * vo2 < 0.18 {
+                                    if vc_dir * vo3 < 0.18 {
                                         local s1_ev = 0.0
                                         if vc_p == 3 { s1_ev = fdev_sn }
                                         elif vc_p == 1 { s1_ev = -fdev_sn }
@@ -488,8 +575,52 @@ if enable != 0 {
                             }
                         }
                     }
+                    # Also detect 2-petal adjacent-pair wraps (S+E vs N+W or S+W vs N+E) where
+                    # Stage-2 Vernier sees all 4 quadrants split +-0.85 waves (vc_margin ~ 0).
+                    if v2_ok == 0 {
+                        local v2_se = 0.25 * ((v2_s + v2_e) - (v2_n + v2_w))
+                        local v2_sw = 0.25 * ((v2_s + v2_w) - (v2_n + v2_e))
+                        if abs(v2_se) > v2_th {
+                            local d_se = 1
+                            if v2_se < 0.0 { d_se = -1 }
+                            if d_se * v2_s > 0.35 {
+                                if d_se * v2_e > 0.35 {
+                                    if d_se * v2_n < -0.35 {
+                                        if d_se * v2_w < -0.35 {
+                                            if ev_adj > v2_ev_th {
+                                                v2_ok = 1
+                                                v2_is_adj = 1
+                                                vc_p = 3
+                                                vc_dir = d_se
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } elif abs(v2_sw) > v2_th {
+                            local d_sw = 1
+                            if v2_sw < 0.0 { d_sw = -1 }
+                            if d_sw * v2_s > 0.35 {
+                                if d_sw * v2_w > 0.35 {
+                                    if d_sw * v2_n < -0.35 {
+                                        if d_sw * v2_e < -0.35 {
+                                            if ev_adj < -v2_ev_th {
+                                                v2_ok = 1
+                                                v2_is_adj = 2
+                                                vc_p = 3
+                                                vc_dir = d_sw
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if v2_ok != 0 {
                         local vc_key = vc_p * 2
+                        if v2_is_adj != 0 {
+                            vc_key = 8 + v2_is_adj * 2
+                        }
                         if vc_dir > 0 { vc_key = vc_key + 1 }
                         if vc_key == v2_cand {
                             v2_streak = v2_streak + 1
@@ -500,12 +631,14 @@ if enable != 0 {
                         if v2_streak >= v2_dwell {
                             jpet = vc_p
                             jdir = vc_dir
-                            next_verify_p = vc_p
-                            next_verify_dir = vc_dir
-                            if vc_p == 3 { next_verify_ev0 = fdev_sn }
-                            elif vc_p == 1 { next_verify_ev0 = -fdev_sn }
-                            elif vc_p == 0 { next_verify_ev0 = fdev_ew }
-                            elif vc_p == 2 { next_verify_ev0 = -fdev_ew }
+                            if v2_is_adj == 0 {
+                                next_verify_p = vc_p
+                                next_verify_dir = vc_dir
+                                if vc_p == 3 { next_verify_ev0 = fdev_sn }
+                                elif vc_p == 1 { next_verify_ev0 = -fdev_sn }
+                                elif vc_p == 0 { next_verify_ev0 = fdev_ew }
+                                elif vc_p == 2 { next_verify_ev0 = -fdev_ew }
+                            }
                             v2_streak = 0
                             v2_cand = -1
                             jump_src = 2
@@ -597,8 +730,10 @@ if enable != 0 {
                                                     elif fc_p == 2 { v2_fc = v2_w }
                                                     elif fc_p == 3 { v2_fc = v2_s }
                                                     if fc_dir * v2_fc < 0.30 {
-                                                        if fc_ev < 1.80 {
-                                                            v2_veto_ok = 0
+                                                        if abs(v2_fc) < 1.00 {
+                                                            if fc_ev < 1.80 {
+                                                                v2_veto_ok = 0
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -666,18 +801,26 @@ if enable != 0 {
                         local sn_p = -1
                         local sn_sg = 0.0
                         local sn_dir = 0
+                        local sn_ev_try = 0
                         if a_sn > th_even {
-                            local sn_o1 = sg_e
-                            local sn_o2 = sg_w
-                            local sn_o3 = sg_n
+                            sn_ev_try = 1
+                        } elif a_sn > 0.12 {
+                            if a_ew > 0.55 {
+                                sn_ev_try = 2
+                            }
+                        }
+                        if sn_ev_try != 0 {
+                            local sn_o1 = dsg_e
+                            local sn_o2 = dsg_w
+                            local sn_o3 = dsg_n
                             if ev_sn > 0.0 {
                                 sn_p = 3
-                                sn_sg = sg_s
-                                sn_o3 = sg_n
+                                sn_sg = dsg_s
+                                sn_o3 = dsg_n
                             } else {
                                 sn_p = 1
-                                sn_sg = sg_n
-                                sn_o3 = sg_s
+                                sn_sg = dsg_n
+                                sn_o3 = dsg_s
                             }
                             if sn_sg >= 0.0 { sn_dir = 1 } else { sn_dir = -1 }
                             local sn_asg = sn_dir * sn_sg
@@ -685,14 +828,24 @@ if enable != 0 {
                             if abs(sn_o2) > sn_maxo { sn_maxo = abs(sn_o2) }
                             if abs(sn_o3) > sn_maxo { sn_maxo = abs(sn_o3) }
                             local sn_con = sn_dir * (sn_sg - 0.33333333 * (sn_o1 + sn_o2 + sn_o3))
-                            if sn_asg > th_sign {
-                                if sn_asg >= sn_maxo + 0.35 {
-                                    if sn_con > 2.10 {
-                                        sn_ok = 1
+                            if sn_ev_try == 1 {
+                                if sn_asg > th_sign {
+                                    if sn_asg >= sn_maxo + 0.35 {
+                                        if sn_con > 2.10 {
+                                            sn_ok = 1
+                                        }
+                                    }
+                                } elif a_sn > 2.20 {
+                                    sn_ok = 1
+                                }
+                            } else {
+                                if sn_asg > 1.45 {
+                                    if sn_asg >= sn_maxo + 0.45 {
+                                        if sn_con > 2.20 {
+                                            sn_ok = 1
+                                        }
                                     }
                                 }
-                            } elif a_sn > 2.20 {
-                                sn_ok = 1
                             }
                         }
 
@@ -700,18 +853,26 @@ if enable != 0 {
                         local ew_p = -1
                         local ew_sg = 0.0
                         local ew_dir = 0
+                        local ew_ev_try = 0
                         if a_ew > th_even {
-                            local ew_o1 = sg_n
-                            local ew_o2 = sg_s
-                            local ew_o3 = sg_w
+                            ew_ev_try = 1
+                        } elif a_ew > 0.12 {
+                            if a_sn > 0.55 {
+                                ew_ev_try = 2
+                            }
+                        }
+                        if ew_ev_try != 0 {
+                            local ew_o1 = dsg_n
+                            local ew_o2 = dsg_s
+                            local ew_o3 = dsg_w
                             if ev_ew > 0.0 {
                                 ew_p = 0
-                                ew_sg = sg_e
-                                ew_o3 = sg_w
+                                ew_sg = dsg_e
+                                ew_o3 = dsg_w
                             } else {
                                 ew_p = 2
-                                ew_sg = sg_w
-                                ew_o3 = sg_e
+                                ew_sg = dsg_w
+                                ew_o3 = dsg_e
                             }
                             if ew_sg >= 0.0 { ew_dir = 1 } else { ew_dir = -1 }
                             local ew_asg = ew_dir * ew_sg
@@ -719,14 +880,24 @@ if enable != 0 {
                             if abs(ew_o2) > ew_maxo { ew_maxo = abs(ew_o2) }
                             if abs(ew_o3) > ew_maxo { ew_maxo = abs(ew_o3) }
                             local ew_con = ew_dir * (ew_sg - 0.33333333 * (ew_o1 + ew_o2 + ew_o3))
-                            if ew_asg > th_sign {
-                                if ew_asg >= ew_maxo + 0.35 {
-                                    if ew_con > 2.10 {
-                                        ew_ok = 1
+                            if ew_ev_try == 1 {
+                                if ew_asg > th_sign {
+                                    if ew_asg >= ew_maxo + 0.35 {
+                                        if ew_con > 2.10 {
+                                            ew_ok = 1
+                                        }
+                                    }
+                                } elif a_ew > 2.20 {
+                                    ew_ok = 1
+                                }
+                            } else {
+                                if ew_asg > 1.45 {
+                                    if ew_asg >= ew_maxo + 0.45 {
+                                        if ew_con > 2.20 {
+                                            ew_ok = 1
+                                        }
                                     }
                                 }
-                            } elif a_ew > 2.20 {
-                                ew_ok = 1
                             }
                         }
 
@@ -806,9 +977,9 @@ if enable != 0 {
                         cand_p = 3
                         cand_ev = a_adj
                         if ev_adj > 0.0 {
-                            cand_sg = 0.36 * ((sg_s + sg_e) - (sg_n + sg_w))
+                            cand_sg = 0.36 * ((dsg_s + dsg_e) - (dsg_n + dsg_w))
                         } else {
-                            cand_sg = 0.36 * ((sg_s + sg_w) - (sg_n + sg_e))
+                            cand_sg = 0.36 * ((dsg_s + dsg_w) - (dsg_n + dsg_e))
                         }
                     }
                 }
@@ -849,10 +1020,12 @@ if enable != 0 {
                                 elif jpet == 1 { v2_sl = v2_n }
                                 elif jpet == 2 { v2_sl = v2_w }
                                 elif jpet == 3 { v2_sl = v2_s }
-                                if jdir * v2_sl < 0.25 {
-                                    if cand_ev < 1.80 {
-                                        jpet = -1
-                                        jdir = 0
+                                if jdir * v2_sl < 0.40 {
+                                    if abs(v2_sl) < 1.00 {
+                                        if cand_ev < 1.80 {
+                                            jpet = -1
+                                            jdir = 0
+                                        }
                                     }
                                 }
                             }
@@ -875,10 +1048,10 @@ if enable != 0 {
                                 if waf_tot_th < 2.60 { waf_tot_th = 2.60 }
                             }
                             if sg_waf > waf_tot_th {
-                                if sg_n > waf_sg_th {
-                                    if sg_s > waf_sg_th {
-                                        if sg_e < -waf_sg_th {
-                                            if sg_w < -waf_sg_th {
+                                if dsg_n > waf_sg_th {
+                                    if dsg_s > waf_sg_th {
+                                        if dsg_e < -waf_sg_th {
+                                            if dsg_w < -waf_sg_th {
                                                 jpet = 4
                                                 jdir = 1
                                                 next_verify_p = 4
@@ -889,10 +1062,10 @@ if enable != 0 {
                                     }
                                 }
                             } elif sg_waf < -waf_tot_th {
-                                if sg_e > waf_sg_th {
-                                    if sg_w > waf_sg_th {
-                                        if sg_n < -waf_sg_th {
-                                            if sg_s < -waf_sg_th {
+                                if dsg_e > waf_sg_th {
+                                    if dsg_w > waf_sg_th {
+                                        if dsg_n < -waf_sg_th {
+                                            if dsg_s < -waf_sg_th {
                                                 jpet = 4
                                                 jdir = -1
                                                 next_verify_p = 4
@@ -900,6 +1073,18 @@ if enable != 0 {
                                                 next_verify_ev0 = -sg_waf
                                             }
                                         }
+                                    }
+                                }
+                            }
+                            if jpet == 4 {
+                                if use_v2 != 0 {
+                                    local v2_waf = 0.25 * ((v2_n + v2_s) - (v2_e + v2_w))
+                                    if jdir * v2_waf < 0.30 {
+                                        jpet = -1
+                                        jdir = 0
+                                        next_verify_p = -1
+                                        next_verify_dir = 0
+                                        next_verify_ev0 = 0.0
                                     }
                                 }
                             }
@@ -1071,8 +1256,8 @@ if enable != 0 {
 }
 
 # 7. Publish persistent SHM state & atomic 1 kHz telemetry streams
-aol1_petal_bstate = vec(raw_ema_sn, raw_ema_ew, raw_ema_adj, ev_base_adj)
-aol1_petal_ema    = vec(ev_sn, ev_ew, ev_adj, sg_e, sg_n, sg_w, sg_s)
+aol1_petal_bstate = raw_ema_sn * aol1_petal_eye[:, 0] + raw_ema_ew * aol1_petal_eye[:, 1] + raw_ema_adj * aol1_petal_eye[:, 2] + ev_base_adj * aol1_petal_eye[:, 3] + sg_base_e * aol1_petal_eye[:, 4] + sg_base_n * aol1_petal_eye[:, 5] + sg_base_w * aol1_petal_eye[:, 6] + sg_base_s * aol1_petal_eye[:, 7]
+aol1_petal_ema    = vec(ev_sn, ev_ew, ev_adj, dsg_e, dsg_n, dsg_w, dsg_s)
 aol1_petal_v2     = vec(v2_e, v2_n, v2_w, v2_s)
 aol1_petal_off    = vec(off_e, off_n, off_w, off_s)
 aol1_petal_cmd    = w_e * aol1_petal_eye[:, 0] + w_n * aol1_petal_eye[:, 1] + w_w * aol1_petal_eye[:, 2] + w_s * aol1_petal_eye[:, 3] + n_jumps * aol1_petal_eye[:, 4] + n_aborts * aol1_petal_eye[:, 5] + n_rollbacks * aol1_petal_eye[:, 6] + trial_p * aol1_petal_eye[:, 7]

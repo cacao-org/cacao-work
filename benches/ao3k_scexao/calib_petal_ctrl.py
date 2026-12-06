@@ -98,7 +98,7 @@ def compute_wfs1_spectrum(bench: dict[str, dict[str, str]]) -> tuple[list[float]
 
     tel_diam = bfloat(b, "tel_diam_m", 7.95)
     cobs = bfloat(b, "cobs", 0.307)
-    star_mag = bfloat(b, "star_mag", 6.0)
+    star_mag = bfloat(b, "star_mag", 8.0)
     star_teff = bfloat(b, "star_teff", 9600.0)
     tput_tel = bfloat(b, "tput_tel", 0.20)
     dm_tput = bfloat(dm, "tput", 0.98)
@@ -502,6 +502,15 @@ def solve_static_plate_dm(cmd_2d: np.ndarray, dm_sec: dict[str, str]) -> np.ndar
     return w
 
 
+def is_force_plate_dm(dm_sec: dict[str, str] | None) -> bool:
+    """Return True when `[dm.ao3k]` uses continuous force-driven plate PDE dynamics."""
+    if dm_sec is None:
+        return False
+    dm_dyn = dm_sec.get("dyn_mode", "").strip().lower()
+    dm_drv = dm_sec.get("plate_drive", "force").strip().lower()
+    return (dm_dyn in ("plate", "3")) and (dm_drv in ("force", "1", ""))
+
+
 def build_voronoi_dm_petal_modes(
     strict_petals: list[np.ndarray],
     nact_x: int,
@@ -533,6 +542,124 @@ def build_voronoi_dm_petal_modes(
     for p in range(4):
         modes[p] = np.where(act_petal == p, +0.75 * step_surf, -0.25 * step_surf)
     return modes
+
+
+def build_plate_optimal_dm_petal_modes(
+    full_petals: list[np.ndarray],
+    pup_amp: np.ndarray,
+    st_idx: np.ndarray,
+    st_w: np.ndarray,
+    nact_x: int,
+    nact_y: int,
+    p_eq_um: float,
+    dm_sec: dict[str, str],
+    reg_lambda: float = 0.0010,
+    n_iter: int = 80,
+    pup_diam: float = 0.9375,
+    edge_boost: float = 5.0,
+    edge_width_px: float = 3.0,
+) -> tuple[np.ndarray, float, float]:
+    """Build 4 pupil-only edge-weighted plate-optimal DM1 petal modes (4, nact_y, nact_x) [um surface].
+
+    For a force-driven continuous elastic plate DM (`dyn_mode=plate`, `plate_drive=force`),
+    a flat Voronoi step smears across the spiders and pulls up the narrow inner V-spider
+    wedges by hundreds of nm. Solving the weighted SPD normal equations over illuminated pupil
+    pixels ONLY — with extra weight on inner-spider/central-obstruction edge pixels so
+    multi-wave LWE steps stay inside the unmodulated PyWFS linear capture range — leaves
+    obscured actuators free to smoothly pre-accentuate the step while keeping peak actuator
+    stroke well below `max_stroke`:
+
+        min_{u_p}  0.5 * mean_{pup}(w * (R(P(u_p)) - y_p)^2) + 0.5 * reg_lambda * mean(u_p^2)
+
+    Returns (modes, median_1w_rms_nm, max_1w_peak_um).
+    """
+    pm = pup_amp > 0.5
+    pm_flat = pm.ravel()
+    n_pup = int(pm_flat.sum())
+    idx_flat = st_idx.reshape(-1, st_idx.shape[-1])[pm_flat]
+    w_flat = st_w.reshape(-1, st_w.shape[-1])[pm_flat]
+    n_act = nact_y * nact_x
+
+    # Upweight illuminated pixels adjacent to spiders & central obstruction (r < 0.94 R_pup)
+    if edge_boost > 0.0 and edge_width_px > 0.0:
+        nwf = int(pup_amp.shape[0])
+        dist_edge = distance_transform_edt(pm)
+        yy_w, xx_w = np.indices((nwf, nwf), dtype=np.float64)
+        rr_w = np.hypot(xx_w - 0.5 * (nwf - 1.0), yy_w - 0.5 * (nwf - 1.0)) / (
+            0.5 * float(nwf) * float(pup_diam)
+        )
+        w_pix = 1.0 + float(edge_boost) * np.exp(-(((dist_edge - 1.0) / float(edge_width_px)) ** 2)) * (
+            rr_w < 0.94
+        )
+        wp = w_pix[pm]
+        wp = wp / float(np.mean(wp))
+    else:
+        wp = np.ones(n_pup, dtype=np.float64)
+    wp_sum = float(np.sum(wp))
+
+    yy, xx = np.indices((nact_y, nact_x), dtype=np.float64)
+    r_rim = 0.5 * float(min(nact_x, nact_y)) + 0.5
+    dm_circ = ((xx - 0.5 * (nact_x - 1.0)) ** 2 + (yy - 0.5 * (nact_y - 1.0)) ** 2) <= (r_rim * r_rim)
+
+    def render_pup(w_2d: np.ndarray) -> np.ndarray:
+        return np.sum(w_2d.ravel()[idx_flat] * w_flat, axis=1)
+
+    def render_pup_t(r_pup: np.ndarray) -> np.ndarray:
+        out = np.zeros(n_act, dtype=np.float64)
+        for k in range(idx_flat.shape[1]):
+            np.add.at(out, idx_flat[:, k], r_pup * w_flat[:, k])
+        return out.reshape(nact_y, nact_x)
+
+    lam_act = float(reg_lambda) / float(n_act)
+
+    def apply_h(u_2d: np.ndarray) -> np.ndarray:
+        u_m = np.where(dm_circ, u_2d, 0.0)
+        w_2d = solve_static_plate_dm(u_m, dm_sec)
+        r = render_pup(w_2d)
+        r = r - float(np.sum(wp * r) / wp_sum)
+        g = solve_static_plate_dm(render_pup_t((wp * r) / float(n_pup)), dm_sec) + lam_act * u_m
+        return np.where(dm_circ, g, 0.0)
+
+    modes = np.zeros((4, nact_y, nact_x), dtype=np.float64)
+    rms_list: list[float] = []
+    for p in range(4):
+        tgt = np.where(full_petals[p], +0.75 * p_eq_um, -0.25 * p_eq_um)
+        y_t = tgt[pm] - float(np.sum(wp * tgt[pm]) / wp_sum)
+        b_rhs = np.where(
+            dm_circ,
+            solve_static_plate_dm(render_pup_t((wp * y_t) / float(n_pup)), dm_sec),
+            0.0,
+        )
+        b_norm2 = float(np.sum(b_rhs * b_rhs))
+        u = np.zeros((nact_y, nact_x), dtype=np.float64)
+        r_cg = b_rhs.copy()
+        p_cg = r_cg.copy()
+        rr = float(np.sum(r_cg * r_cg))
+        tol = 1.0e-10 * max(b_norm2, 1.0e-30)
+        for _ in range(max(int(n_iter), 1)):
+            if rr <= tol:
+                break
+            ap_v = apply_h(p_cg)
+            pap = float(np.sum(p_cg * ap_v))
+            if pap <= 1.0e-30:
+                break
+            alpha = rr / pap
+            u += alpha * p_cg
+            r_cg -= alpha * ap_v
+            rr_new = float(np.sum(r_cg * r_cg))
+            p_cg = r_cg + (rr_new / rr) * p_cg
+            rr = rr_new
+        u = np.where(dm_circ, u - float(np.mean(u[dm_circ])), 0.0)
+        modes[p] = u
+        opd_p = render_pup(solve_static_plate_dm(u, dm_sec))
+        res_p = opd_p - y_t
+        res_p -= float(np.mean(res_p))
+        rms_list.append(float(np.sqrt(np.mean(res_p * res_p)) * 1000.0))
+
+    # Enforce exact zero-sum across the 4 modes (sum_p modes[p] == 0)
+    modes -= np.mean(modes, axis=0, keepdims=True)
+    modes = np.where(dm_circ[None, :, :], modes, 0.0)
+    return modes, float(np.median(rms_list)), float(np.max(np.abs(modes)))
 
 
 def build_dm_petal_projector(
@@ -843,20 +970,17 @@ def build_filter_matrix(
     # When AO3k tracks large incoming thermal petaling on a continuous facesheet, the island
     # interiors remain phased but the DM creates a steep spider-edge ramp whose Even & Odd WFS
     # imprints otherwise leak strongly into ev_ew / ev_sn. Project out both Even and Odd parts.
-    is_plate = False
-    if dm_sec is not None:
-        dm_dyn = dm_sec.get("dyn_mode", "").strip().lower()
-        dm_drv = dm_sec.get("plate_drive", "force").strip().lower()
-        is_plate = (dm_dyn in ("plate", "3")) and (dm_drv in ("force", "1", ""))
+    is_plate = is_force_plate_dm(dm_sec)
 
     bridge_specs = []
     for p in range(4):
         opd_sharp = np.where(full_petals[p], +0.75 * p_eq_um, -0.25 * p_eq_um)
-        opd_dm_g = render_dm_opd(dm_modes[p], st_idx, st_w)
-        bridge_specs.append((opd_dm_g - opd_sharp) * pup_pos)
         if is_plate and dm_sec is not None:
             opd_dm_p = render_dm_opd(solve_static_plate_dm(dm_modes[p], dm_sec), st_idx, st_w)
             bridge_specs.append((opd_dm_p - opd_sharp) * pup_pos)
+        else:
+            opd_dm_g = render_dm_opd(dm_modes[p], st_idx, st_w)
+            bridge_specs.append((opd_dm_g - opd_sharp) * pup_pos)
     for pa, pb in ((0, 2), (3, 1)):
         cmd_ab = dm_modes[pa] - dm_modes[pb]
         opd_sharp_ab = np.where(full_petals[pa], +p_eq_um, np.where(full_petals[pb], -p_eq_um, 0.0))
@@ -1075,7 +1199,8 @@ def build_filter_matrix(
     for p, pn in enumerate(pnames):
         d_sh = dsig(np.where(full_petals[p], +p_eq_um, 0.0)).ravel()
         resp_sharp[f"{pn}+1w"] = [round(float(x), 4) for x in (w_mat @ d_sh)]
-        d_dm = dsig(render_dm_opd(dm_modes[p], st_idx, st_w)).ravel()
+        dm_surf_p = solve_static_plate_dm(dm_modes[p], dm_sec) if (is_plate and dm_sec is not None) else dm_modes[p]
+        d_dm = dsig(render_dm_opd(dm_surf_p, st_idx, st_w)).ravel()
         resp_dm1[f"{pn}+1w_dm"] = [round(float(x), 4) for x in (w_mat @ d_dm)]
     d_se = dsig(np.where(full_petals[3] | full_petals[0], +p_eq_um, 0.0)).ravel()
     resp_sharp["S+E+1w"] = [round(float(x), 4) for x in (w_mat @ d_se)]
@@ -1154,6 +1279,11 @@ def main() -> None:
     ap.add_argument("--cm-wfs", type=Path, default=None, help="Optional Stage-1 CMmodesWFS.fits for AO-mode orthogonalization")
     ap.add_argument("--cm-dm", type=Path, default=None, help="Optional Stage-1 CMmodesDM.fits for Voronoi-vs-KL bridge projection")
     ap.add_argument("--gopt", type=float, default=1.0, help="Expected on-sky PyWFS optical gain g_opt (scales M by 1/g_opt)")
+    ap.add_argument("--wfs2-mask", type=Path, default=None, help="Optional Stage-2 Vis PyWFS wfsmask.fits for direct WFS2 Vernier")
+    ap.add_argument("--wfs2-ref", type=Path, default=None, help="Optional Stage-2 Vis PyWFS wfsref.fits for direct WFS2 Vernier")
+    ap.add_argument("--wfs2-bias", type=Path, default=None, help="Optional Stage-2 wfsbias_in.fits to orthogonalize WFS2 Vernier against")
+    ap.add_argument("--gopt2", type=float, default=0.70, help="Expected Stage-2 Vis PyWFS optical gain for WFS2 Vernier scaling")
+    ap.add_argument("--plate-petal-reg", type=float, default=0.0010, help="Tikhonov reg for pupil-only edge-weighted plate-optimal DM1 petal modes (0=flat Voronoi)")
     ap.add_argument("--outdir", required=True, type=Path, help="Output directory")
     ap.add_argument("--test-tlm", type=Path, default=None, help="Optional telemetry dir to replay")
     ap.add_argument("--test-dark-adu", type=float, default=0.0, help="Dark ADU subtracted in acquireWFSim during replay")
@@ -1208,7 +1338,26 @@ def main() -> None:
     p_eq_um = find_eq_lock(wfs, full_petals[3], eff_lam, wfsmask, beta)
 
     st_idx, st_w, x0, y0, px, py = build_dm1_stencil(nwf, nact_x, nact_y, dm_diam, if_coupling, refl_scale)
-    dm_modes = build_voronoi_dm_petal_modes(strict_petals, nact_x, nact_y, x0, y0, px, py, p_eq_um, refl_scale)
+    dm_petal_mode = "voronoi"
+    plate_1w_rms_nm = 0.0
+    plate_1w_peak_um = 0.0
+    if is_force_plate_dm(dm_sec) and args.plate_petal_reg > 0.0:
+        dm_modes, plate_1w_rms_nm, plate_1w_peak_um = build_plate_optimal_dm_petal_modes(
+            full_petals,
+            pup_amp,
+            st_idx,
+            st_w,
+            nact_x,
+            nact_y,
+            p_eq_um,
+            dm_sec,
+            reg_lambda=args.plate_petal_reg,
+            pup_diam=pup_diam,
+        )
+        dm_petal_mode = "plate_opt"
+    else:
+        dm_modes = build_voronoi_dm_petal_modes(strict_petals, nact_x, nact_y, x0, y0, px, py, p_eq_um, refl_scale)
+        plate_1w_peak_um = float(np.max(np.abs(dm_modes)))
 
     cm_wfs = None
     if args.cm_wfs is not None and args.cm_wfs.exists():
@@ -1240,7 +1389,8 @@ def main() -> None:
         g_opt=args.gopt,
     )
 
-    # Build Stage-2 Visible Vernier DM2 projector & Stage-1 continuous LWE offload DM1 projector
+    # Build Stage-2 Visible Vernier projector (direct WFS2 odd filter when Stage-2 WFS mask/ref
+    # are supplied, or legacy DM2 projector fallback) & Stage-1 continuous LWE offload projector.
     dm2_sec = bench.get("dm.scexao", {})
     wfs2_sec = bench.get("pyrwfs.wfs_vis", {})
     nact2_x = bint(dm2_sec, "nact_x", 50)
@@ -1250,9 +1400,96 @@ def main() -> None:
     lam_vis = bfloat(wfs2_sec, "lambda_um", 0.75)
     v2_opd_um = p_eq_um - round(p_eq_um / lam_vis) * lam_vis
     v2_surf_um = v2_opd_um / refl2  # e.g. -0.1473 um surface on DM2 for +1 lambda_J residual wrap
-    m_v2, v2_cond, v2_nact = build_dm_petal_projector(
-        strict_petals, nact2_x, nact2_y, dm2_diam, v2_surf_um, mode="step"
-    )
+    v2_source = "dm2"
+    v2_ref_corr = 0.0
+    if args.wfs2_mask is not None and args.wfs2_ref is not None and args.wfs2_mask.is_file() and args.wfs2_ref.is_file():
+        wmask2 = np.asarray(fits.getdata(args.wfs2_mask), dtype=np.float64)
+        wref2 = np.asarray(fits.getdata(args.wfs2_ref), dtype=np.float64)
+        wmask2_b = wmask2 > 0.5
+        ncam2 = int(wmask2.shape[0])
+        bw2 = bfloat(wfs2_sec, "bw_frac", 0.20)
+        nlam2 = max(1, bint(wfs2_sec, "nlambda", 5))
+        mod2 = bfloat(wfs2_sec, "mod_rad", 0.0)
+        mod2_npts = bint(wfs2_sec, "mod_npts", 16)
+        teff_star = bfloat(b_sec, "star_teff", 9600.0)
+        lmin2 = max(0.05, lam_vis * (1.0 - 0.5 * bw2))
+        lmax2 = lam_vis * (1.0 + 0.5 * bw2)
+        dl2 = (lmax2 - lmin2) / nlam2
+        lams2 = [lmin2 + (c + 0.5) * dl2 for c in range(nlam2)]
+        wts2 = [planck_photon_rel(lc, teff_star) for lc in lams2]
+        wfs2_model = PolyPyWFSModel(
+            pup_amp,
+            ncam=ncam2,
+            lam0_um=lam_vis,
+            chan_lam_um=lams2,
+            chan_weight=wts2,
+            pup_diam=bfloat(b_sec, "pup_diam", 0.9375),
+            pup_sep=bfloat(wfs2_sec, "pup_sep", 0.5),
+            fstop_frac=bfloat(wfs2_sec, "fstop_frac", 0.45),
+            chrom_sep=bfloat(wfs2_sec, "chrom_sep", 0.0),
+            mod_rad_ld=mod2,
+            mod_npts=mod2_npts,
+        )
+
+        def _imwfs2(opd_um: np.ndarray) -> np.ndarray:
+            img = wfs2_model.forward_unit(opd_um)
+            return ((img / max(float(img.sum()), 1e-12)) * wmask2 - wref2)[wmask2_b]
+
+        i0_2 = wfs2_model.forward_unit(np.zeros_like(pup_amp))
+        i0_2n = (i0_2 / max(float(i0_2.sum()), 1e-12)) * wmask2
+        v2_ref_corr = float(np.corrcoef(i0_2n[wmask2_b], wref2[wmask2_b])[0, 1])
+
+        pup_b2 = pup_amp > 0.5
+        pk2 = [(strict_petals[k] - float(np.mean(strict_petals[k][pup_b2]))) * pup_b2 for k in range(4)]
+        d_p2 = [_imwfs2(+p_eq_um * pk2[k]) for k in range(4)]
+        d_m2 = [_imwfs2(-p_eq_um * pk2[k]) for k in range(4)]
+        d_e2 = [0.5 * (d_p2[k] + d_m2[k]) for k in range(4)]
+        d_o2 = [0.5 * (d_p2[k] - d_m2[k]) for k in range(4)]
+
+        yy2, xx2 = np.indices(pup_amp.shape, dtype=np.float64) - 0.5 * (pup_amp.shape[0] - 1)
+        ys2, xs2 = np.where(pup_b2)
+        rad2 = 0.5 * max(float(xs2.max() - xs2.min()), float(ys2.max() - ys2.min()))
+        ux2, uy2 = xx2 / rad2, yy2 / rad2
+        rr2 = np.hypot(ux2, uy2)
+        th2 = np.arctan2(uy2, ux2)
+        z_nuis = [
+            ux2,
+            uy2,
+            2.0 * rr2**2 - 1.0,
+            rr2**2 * np.sin(2.0 * th2),
+            rr2**2 * np.cos(2.0 * th2),
+            (3.0 * rr2**3 - 2.0 * rr2) * np.sin(th2),
+            (3.0 * rr2**3 - 2.0 * rr2) * np.cos(th2),
+            rr2**3 * np.sin(3.0 * th2),
+            rr2**3 * np.cos(3.0 * th2),
+            6.0 * rr2**4 - 6.0 * rr2**2 + 1.0,
+        ]
+        nuis2 = []
+        for z in z_nuis:
+            zm = (z - float(z[pup_b2].mean())) * pup_b2
+            zm /= max(float(np.std(zm[pup_b2])), 1e-12)
+            nuis2.append(0.5 * (_imwfs2(+0.05 * zm) - _imwfs2(-0.05 * zm)))
+        if args.wfs2_bias is not None and args.wfs2_bias.is_file():
+            nuis2.append(np.asarray(fits.getdata(args.wfs2_bias), dtype=np.float64)[wmask2_b])
+        n_mat2 = np.column_stack(nuis2 + d_e2)
+        u_n2, s_n2, _ = np.linalg.svd(n_mat2, full_matrices=False)
+        u_n2 = u_n2[:, s_n2 > 1e-5 * s_n2[0]]
+        s_o2 = np.column_stack(d_o2)
+        s_o2_orth = s_o2 - u_n2 @ (u_n2.T @ s_o2)
+        t_v2 = np.full((4, 4), -1.0 / 3.0)
+        np.fill_diagonal(t_v2, 1.0)
+        gopt2_eff = max(0.1, float(args.gopt2))
+        m_v2_mask = (t_v2 @ np.linalg.pinv(s_o2_orth, rcond=1e-4)) / gopt2_eff  # (4, n_mask)
+        m_v2 = np.zeros((4, ncam2 * ncam2), dtype=np.float64)
+        m_v2[:, wmask2_b.ravel()] = m_v2_mask
+        sv_v2 = np.linalg.svd(s_o2_orth, compute_uv=False)
+        v2_cond = float(sv_v2[0] / max(float(sv_v2[2]), 1e-12))
+        v2_nact = int(wmask2_b.sum())
+        v2_source = "wfs2"
+    else:
+        m_v2, v2_cond, v2_nact = build_dm_petal_projector(
+            strict_petals, nact2_x, nact2_y, dm2_diam, v2_surf_um, mode="step"
+        )
     m_off1, off1_cond, off1_nact = build_dm_petal_projector(
         strict_petals, nact_x, nact_y, dm_diam, p_eq_um / refl_scale, mode="zm"
     )
@@ -1284,6 +1521,8 @@ def main() -> None:
         "nact_stg2": [nact2_x, nact2_y],
         "lambda0_um": lam0,
         "eff_lambda_um": eff_lam,
+        "vernier_source": v2_source,
+        "vernier_wfsref_corr": round(v2_ref_corr, 6),
         "vernier_lam_vis_um": round(lam_vis, 6),
         "vernier_dm2_step_surf_um": round(v2_surf_um, 6),
         "vernier_cond": round(v2_cond, 3),
@@ -1302,6 +1541,10 @@ def main() -> None:
         "wfsref_corr": round(ref_corr, 6),
         "p_eq_um": round(p_eq_um, 6),
         "dm_step_surface_um": round(p_eq_um / refl_scale, 6),
+        "dm_petal_mode": dm_petal_mode,
+        "plate_petal_reg": float(args.plate_petal_reg),
+        "plate_1w_rms_nm": round(plate_1w_rms_nm, 2),
+        "plate_1w_peak_um": round(plate_1w_peak_um, 3),
         "use_sign_recommended": use_sign_rec,
         "petal_order": ["E", "N", "W", "S"],
         "filter_rows": ["ev_sn", "ev_ew", "ev_adj", "sg_e", "sg_n", "sg_w", "sg_s"],
@@ -1314,7 +1557,9 @@ def main() -> None:
         f"[calib_petal_ctrl] Done in {elapsed:.2f}s | nlam={len(chan_lams)} chrom_sep={chrom_sep:+.4f} "
         f"mod={mod_rad:.2f} l/D | p_eq={p_eq_um*1000:.2f} nm | wfsref_corr={ref_corr:.6f} "
         f"(est_bias={beta*flux_e:.1f} ADU) | g_opt={diag['g_opt_scale']:.2f} "
-        f"bridge_plate={int(diag['bridge_plate_pde'])} | use_sign_rec={use_sign_rec}"
+        f"bridge_plate={int(diag['bridge_plate_pde'])} dm_petal={dm_petal_mode}"
+        f"(1w_rms={plate_1w_rms_nm:.1f}nm,pk={plate_1w_peak_um:.2f}um) | use_sign_rec={use_sign_rec} | "
+        f"v2={v2_source}(cond={v2_cond:.2f},corr={v2_ref_corr:.6f})"
     )
     print(f"  DM1 +1w South response: {diag['response_dm1']['S+1w_dm']}")
     print(f"  Sharp +1w South resp  : {diag['response_sharp']['S+1w']}")
