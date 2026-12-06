@@ -3006,11 +3006,11 @@ def _build_dm64_3drm_specs(out_dir: Path, src_dir: Path | None) -> dict[str, dic
 
 
 def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
-    """Build static-consistent dynamic chart specs for the Non-Modulated PyWFS Small-Aberration Hessian report."""
+    """Build static-consistent dynamic chart specs for the SCExAO Non-Modulated PyWFS Small-Aberration Hessian report."""
     out: dict[str, dict[str, object]] = {}
     mjson = load_json_safe(out_dir / "wfspsf_hessian_metrics.json")
 
-    # Figure 1: 2x2 Modal sensitivity vs sqrt(2), small-aberration scan, ideal coro, and mode truncation
+    # Figure 1: 2x2 SCExAO 120x120 sensitivity vs sqrt(2), small-amp scan, real 3 l/D Lyot + ideal coro, truncation
     _, srows = _read_csv_rows(out_dir / "wfspsf_unmod_sensitivity.csv")
     _, arows = _read_csv_rows(out_dir / "wfspsf_unmod_small_amp.csv")
     _, trows = _read_csv_rows(out_dir / "wfspsf_unmod_mode_truncation.csv")
@@ -3020,15 +3020,15 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
         f1_panels.append(
             {
                 "type": "line",
-                "title": "(a) Modal Photon Sensitivity vs. Quantum Limit (KL 0..79)",
-                "x_label": "Kolmogorov KL Mode Index (0,1 = Tip/Tilt; 2 = Defocus)",
+                "title": "(a) SCExAO 120×120 Close-Packed PyWFS Sensitivity (Subaru KL 0..79)",
+                "x_label": "Subaru Kolmogorov KL Mode Index (0,1 = Tip/Tilt; 2 = Defocus)",
                 "y_label": "Photon-Weighted Sensitivity [rad⁻¹]",
                 "x": xs_kl,
                 "hlines": [{"y": 1.4142, "label": "Quantum limit √2", "color": "#0f172a"}],
                 "series": [
-                    {"name": "mod = 0 + outer cross", "y": [_r(_sf(r.get("mod0_ext_sens")), 4) for r in srows], "color": "#0f766e", "width": 2.0},
-                    {"name": "mod = 0 tight 4-pupil", "y": [_r(_sf(r.get("mod0_tight_sens")), 4) for r in srows], "color": "#1d4ed8", "width": 2.4},
-                    {"name": "mod = 3 λ/D (baseline)", "y": [_r(_sf(r.get("mod3_sens")), 4) for r in srows], "color": "#dc2626", "dash": "dashed"},
+                    {"name": "SCExAO mod=0 full 120×120 (pupils + diamond)", "y": [_r(_sf(r.get("mod0_full_120_sens")), 4) for r in srows], "color": "#1d4ed8", "width": 2.4},
+                    {"name": "SCExAO mod=0 4-pupils only", "y": [_r(_sf(r.get("mod0_4pup_sens")), 4) for r in srows], "color": "#0f766e", "dash": "dashdot"},
+                    {"name": "SCExAO mod=3 λ/D (baseline)", "y": [_r(_sf(r.get("mod3_4pup_sens")), 4) for r in srows], "color": "#dc2626", "dash": "dashed"},
                 ],
             }
         )
@@ -3037,32 +3037,32 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
         f1_panels.append(
             {
                 "type": "line",
-                "title": "(b) Small-Aberration Regime (0.05–0.40 rad, 4–8 λ/D Halo)",
+                "title": "(b) Small-Aberration Regime on Subaru Pupil (0.05–0.40 rad, 4–8 λ/D)",
                 "x_label": "Wavefront Residual RMS σ [rad]",
                 "y_label": "Held-Out R²",
                 "x": xs_a,
                 "series": [
                     {"name": "Poisson speckle ceiling", "y": [_r(_sf(r.get("poisson_ceiling")), 4) for r in arows], "color": "#0f172a", "dash": "dotted"},
                     {"name": "Linear in mod=0 modes (4–8 λ/D)", "y": [_r(_sf(r.get("lin_4_8")), 4) for r in arows], "color": "#ea580c", "dash": "dashed", "points": True},
-                    {"name": "Hessian mod=0 K=80 (4–8 λ/D)", "y": [_r(_sf(r.get("mod0_k80_4_8")), 4) for r in arows], "color": "#1d4ed8", "points": True, "width": 2.4},
-                    {"name": "Hessian mod=0 K=85 (+5 O(φ²))", "y": [_r(_sf(r.get("mod0_k85_4_8")), 4) for r in arows], "color": "#059669", "points": True},
-                    {"name": "Hessian Oracle true modes", "y": [_r(_sf(r.get("oracle_k80_4_8")), 4) for r in arows], "color": "#7c3aed", "dash": "dotted", "points": True},
-                    {"name": "mod=0 PyWFS modal linearity R²", "y": [_r(_sf(r.get("wfs_mod0_linearity")), 4) for r in arows], "color": "#475569", "dash": "dashed"},
+                    {"name": "Hessian SCExAO mod=0 K=80 (4–8 λ/D)", "y": [_r(_sf(r.get("mod0_k80_4_8")), 4) for r in arows], "color": "#1d4ed8", "points": True, "width": 2.4},
+                    {"name": "Hessian SCExAO mod=0 K=85 (+5 O(φ²))", "y": [_r(_sf(r.get("mod0_k85_4_8")), 4) for r in arows], "color": "#059669", "points": True},
+                    {"name": "Hessian Oracle Subaru KL modes", "y": [_r(_sf(r.get("oracle_k80_4_8")), 4) for r in arows], "color": "#7c3aed", "dash": "dotted", "points": True},
+                    {"name": "SCExAO mod=0 modal linearity R²", "y": [_r(_sf(r.get("wfs_mod0_linearity")), 4) for r in arows], "color": "#475569", "dash": "dashed"},
                 ],
             }
         )
         f1_panels.append(
             {
                 "type": "line",
-                "title": "(c) Ideal Coronagraph (E − E_mean) in Small-Aberration Regime",
+                "title": "(c) SCExAO Coronagraphy: Real 3.0 λ/D Lyot & Rank-2 |E₁|² Channels",
                 "x_label": "Wavefront Residual RMS σ [rad]",
                 "y_label": "Held-Out Coronagraphic Speckle R²",
                 "x": xs_a,
                 "series": [
-                    {"name": "Rank-2 |E₁|² (4–8 λ/D, 2K params/px)", "y": [_r(_sf(r.get("coro_rank2_4_8")), 4) for r in arows], "color": "#dc2626", "points": True, "width": 2.3},
-                    {"name": "Rank-2 |E₁|² (1.25–4 λ/D)", "y": [_r(_sf(r.get("coro_rank2_1p25_4")), 4) for r in arows], "color": "#ea580c", "dash": "dashed", "points": True},
-                    {"name": "quad2 |E₁+E₂|² (4–8 λ/D)", "y": [_r(_sf(r.get("coro_quad2_4_8")), 4) for r in arows], "color": "#059669", "points": True, "width": 2.3},
-                    {"name": "quad2 |E₁+E₂|² (1.25–4 λ/D)", "y": [_r(_sf(r.get("coro_quad2_1p25_4")), 4) for r in arows], "color": "#0f766e", "dash": "dashed", "points": True},
+                    {"name": "Real SCExAO 3.0 λ/D Lyot (3.5–8 λ/D, mod=0 H)", "y": [_r(_sf(r.get("lyot3ld_3p5_8")), 4) for r in arows], "color": "#7c3aed", "points": True, "width": 2.4},
+                    {"name": "Ideal Subaru Coro Rank-2 |E₁|² (1.25–4 λ/D)", "y": [_r(_sf(r.get("coro_rank2_1p25_4")), 4) for r in arows], "color": "#1d4ed8", "points": True},
+                    {"name": "Ideal Subaru Coro Rank-2 |E₁|² (4–8 λ/D)", "y": [_r(_sf(r.get("coro_rank2_4_8")), 4) for r in arows], "color": "#dc2626", "points": True, "width": 2.2},
+                    {"name": "Ideal Subaru Coro quad2 |E₁+E₂|² (4–8 λ/D)", "y": [_r(_sf(r.get("coro_quad2_4_8")), 4) for r in arows], "color": "#059669", "dash": "dashed", "points": True},
                 ],
             }
         )
@@ -3071,17 +3071,17 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
         f1_panels.append(
             {
                 "type": "line",
-                "title": "(d) Mode Truncation at 0.20 rad: mod=0 PCA Naturally Ranks Core First",
-                "x_label": "Kept WFS Modes K (of 80 Excited)",
+                "title": "(d) Mode Truncation at 0.20 rad on Subaru Pupil (K = 10..80)",
+                "x_label": "Kept WFS Modes K (of 80 Excited Subaru KL Modes)",
                 "y_label": "Held-Out R²",
                 "x": xs_k,
                 "series": [
-                    {"name": "Oracle KL modes (core)", "y": [_r(_sf(r.get("oracle_core")), 4) for r in trows], "color": "#475569", "dash": "dotted", "points": True},
-                    {"name": "mod = 0 native WFS-PCA (core)", "y": [_r(_sf(r.get("mod0_pca_core")), 4) for r in trows], "color": "#1d4ed8", "points": True, "width": 2.5},
-                    {"name": "mod = 3 native WFS-PCA (core collapses)", "y": [_r(_sf(r.get("mod3_pca_core")), 4) for r in trows], "color": "#dc2626", "dash": "dashed", "points": True},
-                    {"name": "mod = 0 native WFS-PCA (1.25–4 λ/D)", "y": [_r(_sf(r.get("mod0_pca_1p25_4")), 4) for r in trows], "color": "#059669", "points": True},
-                    {"name": "mod = 3 native WFS-PCA (1.25–4 λ/D)", "y": [_r(_sf(r.get("mod3_pca_1p25_4")), 4) for r in trows], "color": "#ea580c", "dash": "dotted", "points": True},
-                    {"name": "mod = 3 + passive PLS rescue (core)", "y": [_r(_sf(r.get("mod3_pls_core")), 4) for r in trows], "color": "#7c3aed", "dash": "dashed"},
+                    {"name": "Oracle Subaru KL modes (core)", "y": [_r(_sf(r.get("oracle_core")), 4) for r in trows], "color": "#475569", "dash": "dotted", "points": True},
+                    {"name": "SCExAO mod=0 whitened PCA (core)", "y": [_r(_sf(r.get("mod0_pca_core")), 4) for r in trows], "color": "#1d4ed8", "points": True, "width": 2.5},
+                    {"name": "SCExAO mod=3 whitened PCA (core)", "y": [_r(_sf(r.get("mod3_pca_core")), 4) for r in trows], "color": "#dc2626", "dash": "dashed", "points": True},
+                    {"name": "SCExAO mod=0 whitened PCA (1.25–4 λ/D)", "y": [_r(_sf(r.get("mod0_pca_1p25_4")), 4) for r in trows], "color": "#059669", "points": True},
+                    {"name": "SCExAO mod=3 whitened PCA (1.25–4 λ/D)", "y": [_r(_sf(r.get("mod3_pca_1p25_4")), 4) for r in trows], "color": "#ea580c", "dash": "dotted", "points": True},
+                    {"name": "SCExAO mod=3 + passive PLS (core)", "y": [_r(_sf(r.get("mod3_pls_core")), 4) for r in trows], "color": "#7c3aed", "dash": "dashed"},
                 ],
             }
         )
@@ -3094,7 +3094,7 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
             "panels": f1_panels,
         }
 
-    # Figure 2: 2x2 Photon-noise breakthrough (core, halo, Wiener denoising, faint mod=0 self-sync)
+    # Figure 2: 2x2 Photon-noise breakthrough + 1/sqrt(I_ref) whitening gain + Wiener + self-sync
     _, prows = _read_csv_rows(out_dir / "wfspsf_unmod_photon_noise.csv")
     _, wrows = _read_csv_rows(out_dir / "wfspsf_unmod_wiener_ts.csv")
     f2_panels: list[dict[str, object]] = []
@@ -3103,31 +3103,33 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
         f2_panels.append(
             {
                 "type": "line",
-                "title": "(a) PSF Core (<1.25 λ/D) at 0.20 rad: ~10–30× Photon Advantage",
+                "title": "(a) Subaru PSF Core (<1.25 λ/D) at 0.20 rad: ~10–30× Photon Gain",
                 "x_label": "Photons per WFS Frame (total)",
                 "y_label": "Held-Out Core R²",
                 "log_x": True,
                 "x": xs_p,
                 "series": [
-                    {"name": "mod = 0 + outer cross (core)", "y": [_r(_sf(r.get("mod0_ext_core")), 4) for r in prows], "color": "#0f766e", "dash": "dashed", "points": True},
-                    {"name": "mod = 0 tight 4-pupil (core)", "y": [_r(_sf(r.get("mod0_core")), 4) for r in prows], "color": "#1d4ed8", "points": True, "width": 2.5},
-                    {"name": "mod = 3 λ/D (core)", "y": [_r(_sf(r.get("mod3_core")), 4) for r in prows], "color": "#dc2626", "points": True, "width": 2.2},
+                    {"name": "SCExAO mod=0 120×120 whitened (core)", "y": [_r(_sf(r.get("mod0_full_core")), 4) for r in prows], "color": "#1d4ed8", "points": True, "width": 2.5},
+                    {"name": "SCExAO mod=0 4-pupils whitened (core)", "y": [_r(_sf(r.get("mod0_4pup_core")), 4) for r in prows], "color": "#0f766e", "dash": "dashed", "points": True},
+                    {"name": "SCExAO mod=0 120×120 raw unweighted", "y": [_r(_sf(r.get("mod0_raw_core")), 4) for r in prows], "color": "#7c3aed", "dash": "dotted", "points": True},
+                    {"name": "SCExAO mod=3 λ/D whitened (core)", "y": [_r(_sf(r.get("mod3_full_core")), 4) for r in prows], "color": "#dc2626", "points": True, "width": 2.2},
                 ],
             }
         )
         f2_panels.append(
             {
                 "type": "line",
-                "title": "(b) Speckle Halo (1.25–8 λ/D) at 0.20 rad: mod=0 vs. mod=3",
+                "title": "(b) Speckle Halo (1.25–8 λ/D): mod=0 & 1/√I_ref Whitening Gain",
                 "x_label": "Photons per WFS Frame (total)",
                 "y_label": "Held-Out Halo R²",
                 "log_x": True,
                 "x": xs_p,
                 "series": [
-                    {"name": "mod = 0 (1.25–4 λ/D)", "y": [_r(_sf(r.get("mod0_1p25_4")), 4) for r in prows], "color": "#1d4ed8", "points": True, "width": 2.3},
-                    {"name": "mod = 3 (1.25–4 λ/D)", "y": [_r(_sf(r.get("mod3_1p25_4")), 4) for r in prows], "color": "#dc2626", "dash": "dashed", "points": True},
-                    {"name": "mod = 0 (4–8 λ/D)", "y": [_r(_sf(r.get("mod0_4_8")), 4) for r in prows], "color": "#059669", "points": True, "width": 2.2},
-                    {"name": "mod = 3 (4–8 λ/D)", "y": [_r(_sf(r.get("mod3_4_8")), 4) for r in prows], "color": "#ea580c", "dash": "dashed", "points": True},
+                    {"name": "mod=0 whitened (1.25–4 λ/D)", "y": [_r(_sf(r.get("mod0_full_1p25_4")), 4) for r in prows], "color": "#1d4ed8", "points": True, "width": 2.4},
+                    {"name": "mod=0 raw unweighted (1.25–4 λ/D)", "y": [_r(_sf(r.get("mod0_raw_1p25_4")), 4) for r in prows], "color": "#7c3aed", "dash": "dotted", "points": True},
+                    {"name": "mod=3 whitened (1.25–4 λ/D)", "y": [_r(_sf(r.get("mod3_full_1p25_4")), 4) for r in prows], "color": "#dc2626", "dash": "dashed", "points": True},
+                    {"name": "mod=0 whitened (4–8 λ/D)", "y": [_r(_sf(r.get("mod0_full_4_8")), 4) for r in prows], "color": "#059669", "points": True, "width": 2.2},
+                    {"name": "mod=3 whitened (4–8 λ/D)", "y": [_r(_sf(r.get("mod3_full_4_8")), 4) for r in prows], "color": "#ea580c", "dash": "dashed", "points": True},
                 ],
             }
         )
@@ -3136,7 +3138,7 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
         f2_panels.append(
             {
                 "type": "line",
-                "title": "(c) Faint-Star Temporal Wiener Denoising on mod=0 (0.20 rad, K=30)",
+                "title": "(c) Faint-Star Temporal Wiener Denoising on SCExAO mod=0 (K=30)",
                 "x_label": "Photons per WFS Frame (total)",
                 "y_label": "Held-Out R²",
                 "log_x": True,
@@ -3171,7 +3173,7 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
             f2_panels.append(
                 {
                     "type": "line",
-                    "title": "(d) Sub-Frame Self-Sync on Faint mod=0 Stream (10⁴ ph/fr, 0.20 rad)",
+                    "title": "(d) Sub-Frame Self-Sync on Faint SCExAO mod=0 Stream (10⁴ ph/fr)",
                     "x_label": "Trial Lag − True Lag [WFS frames]",
                     "y_label": "Held-Out R² (Top 15 PSF PCA Modes)",
                     "x": xs_sy,
@@ -3188,53 +3190,61 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
             "panels": f2_panels,
         }
 
-    # Figure 5: Static default (contains 2D NCPA phase & 2D coro DH images) + interactive quantitative curves
+    # Figure 5: Static default (contains 2D Subaru NCPA & real 3 l/D Lyot DH images) + interactive curves
     _, urows = _read_csv_rows(out_dir / "wfspsf_unmod_unified_control.csv")
     _, ogrows = _read_csv_rows(out_dir / "wfspsf_unmod_physical_og.csv")
     f5_panels: list[dict[str, object]] = []
     if urows:
-        xs_u = [_r(_sf(r.get("iter")), 0) for r in urows]
-        f5_panels.append(
-            {
-                "type": "line",
-                "title": "(c) Passive Newton Strehl Lock at 10⁴ ph/fr: mod=0 vs. mod=3",
-                "x_label": "Passive Telemetry Iteration",
-                "y_label": "Static Strehl Ratio [%]",
-                "y_unit": "%",
-                "y2_label": "mod=0 Residual NCPA [rad RMS]",
-                "y2_unit": "rad",
-                "x": xs_u,
-                "series": [
-                    {"name": "mod = 0 noiseless Strehl [%]", "y": [_r((_sf(r.get("mod0_clean_strehl")) or 0.0) * 100.0, 2) for r in urows], "color": "#0f766e", "dash": "dotted", "points": True},
-                    {"name": "mod = 0 @ 10⁴ ph/fr Strehl [%]", "y": [_r((_sf(r.get("mod0_1e4_strehl")) or 0.0) * 100.0, 2) for r in urows], "color": "#1d4ed8", "points": True, "width": 2.4},
-                    {"name": "mod = 3 @ 10⁴ ph/fr Strehl [%]", "y": [_r((_sf(r.get("mod3_1e4_strehl")) or 0.0) * 100.0, 2) for r in urows], "color": "#dc2626", "dash": "dashed", "points": True},
-                    {"name": "mod = 0 Residual NCPA [rad]", "y": [_r(_sf(r.get("mod0_1e4_ncpa_rad")), 4) for r in urows], "color": "#ea580c", "points": True, "y_axis": 2},
-                ],
-            }
-        )
-        f5_panels.append(
-            {
-                "type": "line",
-                "title": "(h) Passive Coronagraphic Dark-Hole Contrast (1.5–6 λ/D) at 10⁴ ph/fr",
-                "x_label": "Passive Telemetry Iteration",
-                "y_label": "Mean DH Contrast (I / I_DL,peak)",
-                "log_y": True,
-                "x": xs_u,
-                "series": [
-                    {"name": "mod = 0 noiseless DH", "y": [_r(_sf(r.get("mod0_clean_dh_contrast")), 6) for r in urows], "color": "#0f766e", "dash": "dotted", "points": True},
-                    {"name": "mod = 0 @ 10⁴ ph/fr DH", "y": [_r(_sf(r.get("mod0_1e4_dh_contrast")), 6) for r in urows], "color": "#1d4ed8", "points": True, "width": 2.4},
-                    {"name": "mod = 3 @ 10⁴ ph/fr DH", "y": [_r(_sf(r.get("mod3_1e4_dh_contrast")), 6) for r in urows], "color": "#dc2626", "dash": "dashed", "points": True},
-                ],
-            }
-        )
+        u_a = [r for r in urows if _sf(r.get("mod0_1e4_strehl")) is not None]
+        if u_a:
+            xs_ua = [_r(_sf(r.get("iter")), 0) for r in u_a]
+            f5_panels.append(
+                {
+                    "type": "line",
+                    "title": "(c) Passive Newton Strehl Lock at 10⁴ ph/fr: SCExAO mod=0 vs. mod=3",
+                    "x_label": "Passive Telemetry Iteration",
+                    "y_label": "Static Strehl Ratio [%]",
+                    "y_unit": "%",
+                    "y2_label": "mod=0 Residual NCPA [rad RMS]",
+                    "y2_unit": "rad",
+                    "x": xs_ua,
+                    "series": [
+                        {"name": "mod=0 noiseless Strehl [%]", "y": [_r((_sf(r.get("mod0_clean_strehl")) or 0.0) * 100.0, 2) for r in u_a], "color": "#0f766e", "dash": "dotted", "points": True},
+                        {"name": "mod=0 @ 10⁴ ph/fr Strehl [%]", "y": [_r((_sf(r.get("mod0_1e4_strehl")) or 0.0) * 100.0, 2) for r in u_a], "color": "#1d4ed8", "points": True, "width": 2.4},
+                        {"name": "mod=3 @ 10⁴ ph/fr Strehl [%]", "y": [_r((_sf(r.get("mod3_1e4_strehl")) or 0.0) * 100.0, 2) for r in u_a], "color": "#dc2626", "dash": "dashed", "points": True},
+                        {"name": "mod=0 Residual NCPA [rad]", "y": [_r(_sf(r.get("mod0_1e4_ncpa_rad")), 4) for r in u_a], "color": "#ea580c", "points": True, "y_axis": 2},
+                    ],
+                }
+            )
+        u_b = [r for r in urows if _sf(r.get("mod0_1e4_dh_contrast")) is not None]
+        if u_b:
+            xs_ub = [_r(_sf(r.get("iter")), 0) for r in u_b]
+            dl_v = _sf(u_b[0].get("lyot_dl_dh_contrast"))
+            hlines_b = [{"y": _r(dl_v, 6), "label": f"Unaberrated Lyot DL ({dl_v:.1e})", "color": "#475569"}] if dl_v else []
+            f5_panels.append(
+                {
+                    "type": "line",
+                    "title": "(h) Real SCExAO 3.0 λ/D Lyot One-Sided Dark-Hole Digging (0 DM Probes)",
+                    "x_label": "Passive Telemetry Iteration",
+                    "y_label": "Mean One-Sided DH Contrast (I / I_DL,peak)",
+                    "log_y": True,
+                    "x": xs_ub,
+                    "hlines": hlines_b,
+                    "series": [
+                        {"name": "mod=0 noiseless DH", "y": [_r(_sf(r.get("mod0_clean_dh_contrast")), 6) for r in u_b], "color": "#0f766e", "dash": "dotted", "points": True},
+                        {"name": "mod=0 @ 10⁴ ph/fr DH", "y": [_r(_sf(r.get("mod0_1e4_dh_contrast")), 6) for r in u_b], "color": "#1d4ed8", "points": True, "width": 2.4},
+                        {"name": "mod=3 @ 10⁴ ph/fr DH", "y": [_r(_sf(r.get("mod3_1e4_dh_contrast")), 6) for r in u_b], "color": "#dc2626", "dash": "dashed", "points": True},
+                    ],
+                }
+            )
     if ogrows:
         xs_og = [_r(_sf(r.get("wf_rms_rad")), 2) for r in ogrows]
         f5_panels.append(
             {
                 "type": "line",
-                "title": "(d) Physical Unmod-PyWFS Optical Gain g_opt(σ) Anchoring (No DM Probes)",
+                "title": "(d) Physical SCExAO mod=0 Optical Gain g_opt(σ) Anchoring (0 DM Probes)",
                 "x_label": "Atmospheric Residual RMS σ [rad]",
-                "y_label": "Physical Optical Gain g_opt(σ)",
+                "y_label": "Median Physical Optical Gain g_opt(σ)",
                 "x": xs_og,
                 "series": [
                     {"name": "True physical g_opt(σ)", "y": [_r(_sf(r.get("g_true_unmod_pywfs")), 4) for r in ogrows], "color": "#0f172a", "points": True, "width": 2.3},

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .experiments import run_all_experiments
 from .markdown import write_report_outputs
-from .plots import render_all_figures
+from .plots import generate_all_figures
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -41,12 +41,10 @@ def main(argv: list[str] | None = None) -> int:
     cache_dir = out_dir / "_cache"
 
     print(f"[wfspsf_hessian] Running/loading experiments (cache={cache_dir})...")
-    bundle = run_all_experiments(cache_dir, force=not args.reuse_data)
-    meta = bundle["meta"]
-    arrays = bundle["arrays"]
+    meta, arrays = run_all_experiments(cache_dir=cache_dir, force=not args.reuse_data)
 
     print("[wfspsf_hessian] Rendering and staging figures...")
-    figs = render_all_figures(out_dir, meta, arrays)
+    figs = generate_all_figures(out_dir=out_dir, meta=meta, arrays=arrays)
     for fp in figs:
         print(f"[wfspsf_hessian]   - {fp.name}")
 

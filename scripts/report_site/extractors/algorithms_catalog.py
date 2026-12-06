@@ -1736,34 +1736,36 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
     },
     {
         "code": "HESS/CORO",
-        "name": "Non-Modulated PyWFS-to-PSF Quadratic / Hessian Model",
+        "name": "SCExAO Non-Modulated PyWFS-to-PSF Quadratic / Hessian Model",
         "role": "planned",
         "status": "planned",
         "stages": ["stg2", "2stg"],
-        "summary": "Unifies PSF reconstruction, passive NCPA/dark-hole control & optical-gain anchoring on non-modulated PyWFS in the small-aberration ExAO regime.",
+        "summary": "Unifies PSF reconstruction, passive NCPA/sub-DL Lyot dark-hole digging & optical-gain anchoring on SCExAO's close-packed non-modulated PyWFS.",
         "details": [
             "Unifies PSF/speckle reconstruction and focal-plane wavefront control inside one passively "
             "learned Linear + Hessian (`I = c + g.a + a^T H a`) or compact rank-2 coronagraphic operator "
-            "tailored to the non-modulated Pyramid WFS (`mod = 0 l/D`) in the small-aberration ExAO "
-            "regime (`sigma <= 0.25-0.30 rad RMS`, Strehl >= 91-99.8%). Non-modulated PyWFS delivers "
-            "near-quantum-limited sensitivity (`1.36` median vs `sqrt(2) = 1.414`, `11.4x` higher "
-            "tip/tilt sensitivity than `mod = 3 l/D`), naturally orders tip/tilt/defocus as PCA ranks "
-            "`0, 1, 2` (`core R^2 = 0.996` with just `K = 10` modes vs `0.006` for `mod = 3`), and "
-            "unlocks a 10-30x photon-noise advantage (`R^2 = 0.979 / 0.911 / 0.715` at `10^4 ph/frame` "
-            "vs `0.144 / 0.441 / 0.435` for `mod = 3`).",
+            "evaluated directly on the exact `cacaosim` SCExAO optical bench (Subaru 7.95 m Nasmyth-IR "
+            "pupil with `30.7%` central obstruction and 4 offset-V spiders, close-packed `120x120` "
+            "non-modulated PyWFS with `pup_sep = 0.50` / `3.75 px` inter-pupil gap and bright central "
+            "diffraction diamond, and H-band `3.0 l/D` Subaru Lyot coronagraph) in the small-aberration "
+            "ExAO regime (`sigma <= 0.25-0.30 rad RMS`). Including SCExAO's close-packed central diamond "
+            "boosts tip/tilt sensitivity to `1.390` (`98.3%` of `sqrt(2)`, `7.8x` over `mod = 3 l/D`) "
+            "and defocus by `+29%`, while unsupervised `1/sqrt(I_ref)` photon-noise whitening boosts "
+            "faint-star `1.25-4 l/D` halo `R^2` by `+21.8 pp` at `3,000 ph/frame` (`0.978` core vs `0.180` for `mod = 3`).",
             "Averaging quadratic features `z(a)` over slow science exposures preserves exactness even "
-            "when closed-loop predictive control whitens linear residuals, while summing `(g, H)` over "
-            "the PSF core or coronagraphic dark hole yields closed-form passive Newton NCPA + self-induced "
-            "PyWFS bias nulling (`a* = -0.5 H^-1 g`, zero DM probes: Strehl `96.2% -> 99.997%` and DH "
-            "`1.68e-4 -> 3.40e-7`, 494x deeper at `10^4 ph/frame` where `mod = 3` diverges) plus "
-            "zero-probe physical optical-gain tracking (`0.09%` max error for `<= 0.25 rad`). Real 30 s "
-            "unmodulated AO3k+SCExAO telemetry validates 43-feature multi-sensor structured quadratic fusion.",
+            "when closed-loop `Block-EOF` whitens linear residuals, while summing `(g, H)` over the PSF "
+            "core or one-sided Lyot dark hole yields zero-probe passive Newton NCPA + PyWFS-bias nulling "
+            "(Strehl `96.1% -> 99.90%` at `10^4 ph/frame`), sub-diffraction-limit dark-hole digging on "
+            "the real SCExAO `3.0 l/D` Lyot coronagraph (`2.50e-4 -> 8.68e-6`, `9.9x` below unaberrated "
+            "Lyot DL at `10^4 ph/frame` with zero DM probes), and zero-probe physical optical-gain tracking "
+            "(`<= 0.78%` across `0.05-0.35 rad`). Real 30 s unmodulated AO3k+SCExAO telemetry validates "
+            "43-feature multi-sensor structured quadratic fusion.",
         ],
         "units": ["algo/wfspsf_hessian", "scripts/studies/wfspsf_hessian (milk-mltools C port planned)"],
         "variants": [
             {
                 "code": "HESS/QUAD",
-                "summary": "Non-modulated PyWFS full quadratic expansion + streaming normal-eq accumulator (`<= 0.30 rad`, `K <= 80`, Wiener faint-star denoising).",
+                "summary": "SCExAO close-packed `mod=0` PyWFS (`1/sqrt(I_ref)` whitened PCA) + streaming normal-eq accumulator (`<= 0.30 rad`, `K <= 80`, Wiener faint-star denoising).",
                 "flags": ["--save-telemetry"],
             },
             {
@@ -1773,7 +1775,7 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
             },
             {
                 "code": "HESS/2CH",
-                "summary": "Compact rank-2 coronagraphic `|E_1|^2` (`2K` params/px, `R^2 = 0.947-0.997` for `<= 0.20 rad`) and `quad2` (`R^2 >= 0.994` to `0.30 rad`).",
+                "summary": "Compact rank-2 coronagraphic `|E_1|^2` (`2K` params/px, `R^2 = 0.88-0.995` for `<= 0.25 rad`) and real `3.0 l/D` Lyot `poly2` (`0.91-0.998`).",
                 "flags": ["--save-telemetry"],
             },
         ],
@@ -1786,12 +1788,13 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "fps_refs": [],
         "sources": [
             ("cacao-work", "algo/wfspsf_hessian/README.md"),
+            ("cacao-work", "scripts/studies/wfspsf_hessian/scexao_optics.py"),
             ("cacao-work", "scripts/studies/wfspsf_hessian/experiments.py"),
         ],
-        "tests": ["TP-6a (planned): live cacaosim unmod-PyWFS NCPA passive Newton nulling & milk-mltools C unit"],
+        "tests": ["TP-6a (planned): live cacaosim SCExAO unmod-PyWFS NCPA/Lyot DH passive Newton nulling & milk-mltools C unit"],
         "metrics": [
-            "mod=0 PyWFS @ 0.20 rad (SR 96.1%): R^2 = 1.000/0.996/0.986 clean; 0.979/0.911/0.715 @ 10^4 ph/fr (vs 0.144 core for mod=3), 0.002-fr sync",
-            "Passive unified control @ 10^4 ph/fr: Strehl 96.2%->99.997%, DH 1.68e-4->3.40e-7 (494x), zero-probe physical OG err <= 0.15%",
+            "SCExAO 120x120 mod=0 @ 0.20 rad: R^2 = 1.000/1.000/0.993 (K=85) clean; 0.993/0.929/0.633 @ 10^4 ph/fr; 0.978/0.791 @ 3k ph/fr (vs 0.180/0.085 mod=3)",
+            "Passive unified control @ 10^4 ph/fr: Strehl 96.1%->99.90%, real 3 l/D Lyot DH 2.50e-4->8.68e-6 (9.9x below DL, 0 probes), OG err <= 0.78%",
             "Real 30 s unmod AO3k+SCExAO (100-200 ms, 43-feat multi-sensor): R^2 = 0.97-0.98 Vis, 0.88-0.91 H-band, 0.30-0.43 Lyot Coro",
         ],
         "related_reports": ["wfspsf_hessian_report"],
