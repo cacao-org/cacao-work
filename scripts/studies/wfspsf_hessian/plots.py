@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Olivier Guyon et al
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Generate all publication-quality figures for the WFS-to-PSF Linear + Hessian report."""
+"""Generate publication-quality figures for the Non-Modulated PyWFS Small-Aberration
+Linear + Hessian Unification Technical Report.
+"""
 
 from __future__ import annotations
 
@@ -19,15 +21,6 @@ import numpy as np  # noqa: E402
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ALGO_DIR = REPO_ROOT / "algo" / "wfspsf_hessian"
 
-# Curated baseline toy-study figures staged directly from algo/wfspsf_hessian/
-STAGED_TOY_FIGURES = (
-    ("fig1_model_quality.png", "fig1_toy_model_quality.png"),
-    ("gallery_rms0.3.png", "fig2_toy_gallery_0p3rad.png"),
-    ("fig3_requirements.png", "fig3_toy_requirements.png"),
-    ("fig4_channels.png", "fig4_toy_hessian_channels.png"),
-    ("fig6_sync.png", "fig5_toy_sync_exposure.png"),
-)
-
 C_BLUE = "#1d4ed8"
 C_SKY = "#2563eb"
 C_ORANGE = "#ea580c"
@@ -36,6 +29,7 @@ C_RED = "#dc2626"
 C_PURPLE = "#7c3aed"
 C_SLATE = "#475569"
 C_DARK = "#0f172a"
+C_TEAL = "#0f766e"
 
 
 def _set_style() -> None:
@@ -43,12 +37,12 @@ def _set_style() -> None:
         {
             "font.family": "DejaVu Sans",
             "font.size": 9.5,
-            "axes.titlesize": 10.5,
+            "axes.titlesize": 10.3,
             "axes.titleweight": "bold",
-            "axes.labelsize": 9.3,
-            "xtick.labelsize": 8.5,
-            "ytick.labelsize": 8.5,
-            "legend.fontsize": 7.9,
+            "axes.labelsize": 9.2,
+            "xtick.labelsize": 8.4,
+            "ytick.labelsize": 8.4,
+            "legend.fontsize": 7.6,
             "axes.edgecolor": "#334155",
             "axes.linewidth": 0.9,
             "axes.spines.top": False,
@@ -71,186 +65,357 @@ def _pupil_image(vec: np.ndarray, pidx: np.ndarray, npb: int) -> np.ndarray:
     return img.reshape(npb, npb)
 
 
-def _plot_fig6_physics_ceiling_and_fixes(out_dir: Path, meta: dict[str, Any]) -> Path:
-    """2x2: (a) Hermite/Poisson diffraction ceiling, (b) Ideal coronagraph, (c) Fixed quad2,
-    (d) PyWFS sensitivity & PSF-guided PLS vs WFS-PCA mode truncation."""
-    phys = meta["physics_audit"]
-    hrows = phys["hermite_scan"]
-    qrows = phys["fixed_quad2"]
-    trows = phys["mode_truncation"]
-    psens = phys["pywfs_sensitivity"]
+def _plot_fig1_sensitivity_and_small_amp(out_dir: Path, meta: dict[str, Any]) -> Path:
+    """2x2: (a) Quantum-limit sensitivity, (b) Small-aberration scan, (c) Ideal coro, (d) Mode truncation."""
+    un = meta["unmod_small_aberration"]
+    sens = un["sensitivity"]
+    arows = un["small_amp_scan"]
+    trows = un["mode_truncation_0p2rad"]
 
-    fig, axes = plt.subplots(2, 2, figsize=(13.2, 9.2), constrained_layout=True)
+    fig, axes = plt.subplots(2, 2, figsize=(13.4, 9.2), constrained_layout=True)
 
-    rms = np.array([r["wf_rms_rad"] for r in hrows], dtype=float)
-    r_grid = np.linspace(0.08, 1.05, 160)
-    poiss_curve = (r_grid**2 / (np.exp(r_grid**2) - 1.0)) ** 2
-
-    # (a) Non-coronagraphic diffraction ceiling (4-8 l/D)
+    # (a) Modal sensitivity vs quantum limit sqrt(2)
     ax = axes[0, 0]
-    ax.plot(r_grid, poiss_curve, color=C_DARK, ls=":", lw=1.6, label=r"Poisson ceiling $(\sigma^2 / (e^{\sigma^2}-1))^2$")
-    ax.plot(rms, [r["lin"]["4-8"] for r in hrows], "o--", color=C_ORANGE, lw=1.8, ms=5.5, label="Linear (deg 1)")
-    ax.plot(rms, [r["poly2"]["4-8"] for r in hrows], "s-", color=C_BLUE, lw=2.3, ms=6.0, label="Hessian poly2 (deg 2)")
-    ax.plot(rms, [r["poly2_plus_e1e2"]["4-8"] for r in hrows], "^-", color=C_PURPLE, lw=2.0, ms=5.8, label="poly2 + 2Re(E1* E2) [single cubic term]")
-    ax.plot(rms, [r["quad2_exact"]["4-8"] for r in hrows], "D-", color=C_GREEN, lw=2.1, ms=5.2, label="Exact quad2 |E0+E1+E2|²")
-    ax.plot(rms, [r["cub2_exact"]["4-8"] for r in hrows], "-", color="#0f766e", lw=1.5, alpha=0.8, label="Exact cub2 |E0..E3|²")
-    ax.axvspan(0.08, 0.32, color="#dbeafe", alpha=0.35, zorder=0)
-    ax.text(0.105, 0.48, "H-band ExAO\n(≤0.3 rad)", fontsize=7.8, color=C_BLUE, fontweight="bold")
-    # Annotate cubic share at 0.5 and 0.7 rad
-    for target_rms in (0.5, 0.7):
-        row_t = next(r for r in hrows if abs(r["wf_rms_rad"] - target_rms) < 1e-6)
-        y_p2 = row_t["poly2"]["4-8"]
-        y_c = row_t["poly2_plus_e1e2"]["4-8"]
-        sh = 100.0 * row_t["odd_error_share_4_8"]
-        ax.annotate(
-            "",
-            xy=(target_rms, y_c),
-            xytext=(target_rms, y_p2),
-            arrowprops={"arrowstyle": "<->", "color": C_PURPLE, "lw": 1.3},
-        )
-        ax.text(
-            target_rms + 0.025,
-            0.5 * (y_p2 + y_c),
-            f"{sh:.0f}% odd\n(deg 3)",
-            fontsize=7.6,
-            color=C_PURPLE,
-            va="center",
-            fontweight="bold",
-        )
-    ax.set_title("(a) Diffraction Ceiling in Halo (4–8 λ/D): Single Cubic Term Dominates")
-    ax.set_xlabel("Wavefront Residual RMS σ [rad]")
-    ax.set_ylabel("Held-Out Variance Explained R²")
-    ax.set_xlim(0.07, 1.04)
-    ax.set_ylim(0.0, 1.04)
+    kl = np.array(sens["kl_index"], dtype=float)
+    q_lim = float(sens["quantum_limit_sqrt2"])
+    ax.axhline(q_lim, color=C_DARK, ls=":", lw=1.6, label=f"Quantum photon limit √2 = {q_lim:.3f}")
+    ax.plot(kl, sens["mod0_ext"]["sens"], "-", color=C_TEAL, lw=2.1, label=f"mod = 0 + cross ({sens['mod0_ext']['median_sens']:.2f} med, {sens['mod0_ext']['max_min_ratio']:.2f}× flat)")
+    ax.plot(kl, sens["mod0_tight"]["sens"], "-", color=C_BLUE, lw=2.3, label=f"mod = 0 4-pupil ({sens['mod0_tight']['median_sens']:.2f} med, {sens['mod0_tight']['max_min_ratio']:.2f}× flat)")
+    ax.plot(kl, sens["mod3"]["sens"], "--", color=C_RED, lw=2.1, label=f"mod = 3 λ/D ({sens['mod3']['median_sens']:.2f} med, {sens['mod3']['max_min_ratio']:.1f}× hole)")
+    tt_gain = sens["mod0_tight"]["tip_sens"] / sens["mod3"]["tip_sens"]
+    ax.annotate(
+        f"Tip/Tilt: {tt_gain:.1f}× higher\n({tt_gain**2:.0f}× photon gain!)\nPCA ranks 0,1 vs 77,79",
+        xy=(1.5, sens["mod0_tight"]["tip_sens"]),
+        xytext=(24, 0.28),
+        fontsize=7.8,
+        fontweight="bold",
+        color="#1e3a8a",
+        bbox={"boxstyle": "round,pad=0.35", "facecolor": "#eff6ff", "edgecolor": "#93c5fd"},
+        arrowprops={"arrowstyle": "->", "color": C_BLUE, "lw": 1.2},
+    )
+    ax.set_title("(a) Modal Photon Sensitivity vs. Quantum Limit (KL 0..79)")
+    ax.set_xlabel("Kolmogorov KL Mode Index (0,1 = Tip/Tilt; 2 = Defocus)")
+    ax.set_ylabel("Photon-Weighted WFS Sensitivity [rad⁻¹]")
+    ax.set_xlim(-1, 80)
+    ax.set_ylim(0.0, 1.62)
     ax.grid(True)
-    ax.legend(loc="lower left", frameon=True, framealpha=0.92)
+    ax.legend(loc="lower right", frameon=True, framealpha=0.93)
 
-    # (b) Ideal Coronagraph (E - E_mean) vs Non-Coronagraphic
+    # (b) Small-aberration amplitude scan (4-8 l/D halo)
     ax = axes[0, 1]
-    ax.plot(rms, [r["poly2"]["4-8"] for r in hrows], "s--", color=C_BLUE, lw=1.7, ms=5.0, alpha=0.75, label="Unocculted poly2 (has pinned E0*E1)")
-    ax.plot(rms, [r["coro_poly2"]["4-8"] for r in hrows], "o-", color=C_RED, lw=2.3, ms=6.0, label="Ideal Coro poly2 == aff2 |E1|² (rank-2)")
-    ax.plot(rms, [r["coro_quad2"]["4-8"] for r in hrows], "D-", color=C_GREEN, lw=2.3, ms=5.5, label="Ideal Coro quad2 |E1+E2|²")
-    ax.plot(rms, [r["coro_cub2"]["4-8"] for r in hrows], "^-", color="#0f766e", lw=1.7, ms=5.0, label="Ideal Coro cub2 |E1+E2+E3|²")
-    ax.plot(r_grid, poiss_curve, color=C_DARK, ls=":", lw=1.4, label="Poisson speckle ceiling")
-    for tr in (0.3, 0.5, 0.7):
-        row_t = next(r for r in hrows if abs(r["wf_rms_rad"] - tr) < 1e-6)
+    rms = np.array([r["wf_rms_rad"] for r in arows], dtype=float)
+    r_grid = np.linspace(0.04, 0.42, 120)
+    poiss = (r_grid**2 / (np.exp(r_grid**2) - 1.0)) ** 2
+    ax.axvspan(0.04, 0.25, color="#ecfdf5", alpha=0.55, zorder=0)
+    ax.text(0.055, 0.56, "Golden ExAO\nSweet Spot\n(≤0.25 rad,\nSR ≥ 94%)", fontsize=7.8, color="#065f46", fontweight="bold")
+    ax.plot(r_grid, poiss, color=C_DARK, ls=":", lw=1.5, label="Poisson speckle ceiling")
+    ax.plot(rms, [r["lin"]["4-8"] for r in arows], "o--", color=C_ORANGE, lw=1.8, ms=5.2, label="Linear in mod=0 modes (4–8 λ/D)")
+    ax.plot(rms, [r["mod0_k80"]["4-8"] for r in arows], "s-", color=C_BLUE, lw=2.4, ms=6.0, label="Hessian, mod=0 PyWFS K=80 (4–8 λ/D)")
+    ax.plot(rms, [r["mod0_k85"]["4-8"] for r in arows], "^-", color=C_GREEN, lw=2.0, ms=5.5, label="Hessian, mod=0 PyWFS K=85 (+5 O(φ²))")
+    ax.plot(rms, [r["oracle_k80"]["4-8"] for r in arows], "D:", color=C_PURPLE, lw=1.7, ms=4.8, label="Hessian, Oracle true modes")
+    ax.plot(rms, [r["wfs_mod0_linearity"] for r in arows], "--", color=C_SLATE, lw=1.5, label="mod=0 PyWFS modal linearity R²")
+    ax.set_title("(b) Small-Aberration Regime (0.05–0.40 rad, 4–8 λ/D Halo)")
+    ax.set_xlabel("Wavefront Residual RMS σ [rad] (0.20 rad ≈ 53 nm @ H-band)")
+    ax.set_ylabel("Held-Out Variance Explained R²")
+    ax.set_xlim(0.035, 0.415)
+    ax.set_ylim(0.32, 1.03)
+    ax.grid(True)
+    ax.legend(loc="lower left", fontsize=7.2, frameon=True, framealpha=0.93)
+
+    # (c) Ideal Coronagraph in small-aberration regime
+    ax = axes[1, 0]
+    ax.axvspan(0.04, 0.25, color="#ecfdf5", alpha=0.55, zorder=0)
+    ax.plot(rms, [r["coro_rank2"]["1.25-4"] for r in arows], "o-", color=C_BLUE, lw=2.2, ms=5.8, label="Rank-2 |E1|² (2K params): 1.25–4 λ/D")
+    ax.plot(rms, [r["coro_rank2"]["4-8"] for r in arows], "s-", color=C_RED, lw=2.2, ms=5.8, label="Rank-2 |E1|² (2K params): 4–8 λ/D")
+    ax.plot(rms, [r["coro_quad2"]["1.25-4"] for r in arows], "D--", color=C_TEAL, lw=2.0, ms=5.0, label="Quad-2 |E1+E2|²: 1.25–4 λ/D")
+    ax.plot(rms, [r["coro_quad2"]["4-8"] for r in arows], "^--", color=C_GREEN, lw=2.0, ms=5.0, label="Quad-2 |E1+E2|²: 4–8 λ/D")
+    for tr in (0.10, 0.20, 0.30):
+        rt = next(r for r in arows if abs(r["wf_rms_rad"] - tr) < 1e-6)
         ax.annotate(
-            f"{row_t['coro_poly2']['4-8']:.2f}",
-            xy=(tr, row_t["coro_poly2"]["4-8"]),
-            xytext=(tr - 0.03, row_t["coro_poly2"]["4-8"] - 0.11),
-            fontsize=7.8,
+            f"{rt['coro_rank2']['4-8']:.3f}",
+            xy=(tr, rt["coro_rank2"]["4-8"]),
+            xytext=(tr - 0.02, rt["coro_rank2"]["4-8"] - 0.045),
+            fontsize=7.6,
             color=C_RED,
             fontweight="bold",
         )
-        ax.annotate(
-            f"{row_t['coro_quad2']['4-8']:.2f}",
-            xy=(tr, row_t["coro_quad2"]["4-8"]),
-            xytext=(tr + 0.02, row_t["coro_quad2"]["4-8"] + 0.03),
-            fontsize=7.8,
-            color=C_GREEN,
-            fontweight="bold",
-        )
-    ax.set_title("(b) Ideal Coronagraph (4–8 λ/D): Rank-2 Structure vs. Lower poly2 R²")
+    ax.set_title("(c) Ideal Coronagraph: Rank-2 Linear Channels Excel at ≤0.25 rad")
     ax.set_xlabel("Wavefront Residual RMS σ [rad]")
-    ax.set_ylabel("Held-Out Variance Explained R²")
-    ax.set_xlim(0.07, 1.04)
-    ax.set_ylim(0.0, 1.05)
+    ax.set_ylabel("Held-Out Coronagraph Speckle R²")
+    ax.set_xlim(0.035, 0.415)
+    ax.set_ylim(0.70, 1.02)
     ax.grid(True)
-    ax.legend(loc="lower left", frameon=True, framealpha=0.92)
+    ax.legend(loc="lower left", fontsize=7.5, frameon=True, framealpha=0.93)
 
-    # (c) Fixed per-pixel regularized quad2 vs buggy joint L-BFGS in exp_channels.py
-    ax = axes[1, 0]
-    q_rms = np.array([r["wf_rms_rad"] for r in qrows], dtype=float)
-    ax.plot(q_rms, [r["poly2_med"]["4-8"] for r in qrows], "s--", color=C_BLUE, lw=1.8, ms=5.5, label="Hessian polynomial (poly2)")
-    ax.plot(q_rms, [r["quad2_old_buggy_med"]["4-8"] for r in qrows], "v--", color=C_ORANGE, lw=2.0, ms=6.2, label="Original exp_channels.py (joint L-BFGS + 1/α bug)")
-    ax.plot(q_rms, [r["quad2_fixed_med"]["4-8"] for r in qrows], "o-", color=C_GREEN, lw=2.5, ms=6.5, label="Fixed per-pixel regularized quad2")
-    ax.plot(q_rms, [r["quad2_exact_med"]["4-8"] for r in qrows], "D:", color=C_DARK, lw=1.8, ms=5.0, label="Theoretical exact quad2 ceiling (same 35 px)")
-    for r in qrows:
-        xr = r["wf_rms_rad"]
-        if xr >= 0.5:
-            y_old = r["quad2_old_buggy_med"]["4-8"]
-            y_fix = r["quad2_fixed_med"]["4-8"]
-            gain = 100.0 * (y_fix - y_old)
-            txt = f"{gain:+.1f} pp" if xr < 0.9 else f"{gain:+.1f} pp\n(60k fr)"
-            dx = 0.045 if xr < 0.9 else -0.135
-            dy = -0.025 if xr == 0.5 else (-0.01 if xr == 0.7 else -0.05)
-            ax.annotate(
-                txt,
-                xy=(xr, y_fix),
-                xytext=(xr + dx, 0.5 * (y_old + y_fix) + dy),
-                fontsize=7.8,
-                color=C_GREEN if gain >= 0 else C_SLATE,
-                fontweight="bold",
-                arrowprops={"arrowstyle": "->", "color": C_GREEN if gain >= 0 else C_SLATE, "lw": 1.1},
-            )
-    ax.set_title("(c) Fixing quad2 Optimization (Radial Cut 4–8 λ/D Median R²)")
-    ax.set_xlabel("Wavefront Residual RMS σ [rad]")
-    ax.set_ylabel("Median Per-Pixel R² (4–8 λ/D)")
-    ax.set_xlim(0.25, 1.06)
-    ax.set_ylim(0.15, 1.04)
-    ax.grid(True)
-    ax.legend(loc="lower left", frameon=True, framealpha=0.92)
-
-    # (d) Curing Modulated PyWFS PCA Ordering via PSF-Guided Passive PLS/CCA
+    # (d) Mode truncation at 0.20 rad RMS
     ax = axes[1, 1]
     ks = np.array([r["k_kept"] for r in trows], dtype=float)
-    ax.plot(ks, [r["true_modes"]["core"] for r in trows], "^:", color=C_SLATE, lw=1.6, ms=5.5, label="Oracle true KL modes (core)")
-    ax.plot(ks, [r["wfs_pca"]["core"] for r in trows], "s--", color=C_RED, lw=2.2, ms=6.2, label="Naive WFS-variance PCA (core — loses TT!)")
-    ax.plot(ks, [r["psf_guided"]["core"] for r in trows], "o-", color=C_BLUE, lw=2.5, ms=6.5, label="Passive PSF-guided PLS/CCA (core)")
-    ax.plot(ks, [r["wfs_pca"]["1.25-4"] for r in trows], "s:", color=C_ORANGE, lw=1.6, ms=5.0, alpha=0.85, label="Naive WFS-variance PCA (1.25–4 λ/D)")
-    ax.plot(ks, [r["psf_guided"]["1.25-4"] for r in trows], "D-", color=C_GREEN, lw=2.1, ms=5.5, label="Passive PSF-guided PLS/CCA (1.25–4 λ/D)")
-    ax.text(
-        14,
-        0.38,
-        f"Modulated PyWFS (3 λ/D):\nmax/min sens = {psens['max_min_sens_ratio']:.1f}×\n"
-        f"Tip/Tilt PCA ranks: {psens['tip_rank']} & {psens['tilt_rank']} / 79",
-        fontsize=7.9,
-        bbox={"boxstyle": "round,pad=0.35", "facecolor": "#fef2f2", "edgecolor": "#fca5a5"},
-        color="#991b1b",
-    )
-    ax.set_title("(d) Mode Truncation at 0.3 rad: Passive PSF-Guided Ranking Saves Core")
-    ax.set_xlabel("Number of Kept WFS Modes K (of 80 Excited)")
+    ax.plot(ks, [r["oracle"]["core"] for r in trows], "^:", color=C_SLATE, lw=1.6, ms=5.0, label="Oracle KL modes (core)")
+    ax.plot(ks, [r["mod0_pca"]["core"] for r in trows], "o-", color=C_BLUE, lw=2.5, ms=6.2, label="mod = 0 native WFS-PCA (core — natural!)")
+    ax.plot(ks, [r["mod3_pca"]["core"] for r in trows], "s--", color=C_RED, lw=2.2, ms=6.0, label="mod = 3 native WFS-PCA (core collapses!)")
+    ax.plot(ks, [r["mod0_pca"]["1.25-4"] for r in trows], "D-", color=C_GREEN, lw=2.1, ms=5.5, label="mod = 0 native WFS-PCA (1.25–4 λ/D)")
+    ax.plot(ks, [r["mod3_pca"]["1.25-4"] for r in trows], "v:", color=C_ORANGE, lw=1.8, ms=5.2, label="mod = 3 native WFS-PCA (1.25–4 λ/D)")
+    ax.plot(ks, [r["mod3_pls"]["core"] for r in trows], "--", color=C_PURPLE, lw=1.7, label="mod = 3 + passive PLS rescue (core)")
+    ax.set_title("(d) Mode Truncation at 0.20 rad: mod=0 PCA Naturally Ranks Core First")
+    ax.set_xlabel("Kept WFS Modes K (of 80 Excited)")
     ax.set_ylabel("Held-Out PSF Variance Explained R²")
     ax.set_xlim(6, 84)
-    ax.set_ylim(-0.02, 1.05)
+    ax.set_ylim(-0.04, 1.05)
     ax.grid(True)
-    ax.legend(loc="lower right", frameon=True, framealpha=0.92)
+    ax.legend(loc="center right", fontsize=7.2, frameon=True, framealpha=0.93)
 
     fig.suptitle(
-        "Root-Cause Diffraction Ceiling, Fixed Channel Optimization & Passive PSF-Guided Mode Ranking",
-        fontsize=12.0,
+        "Non-Modulated Pyramid WFS (mod = 0 λ/D) in the Small-Aberration Regime: Quantum Sensitivity, Linearity & Mode Ranking",
+        fontsize=11.6,
         fontweight="bold",
     )
-    out_path = out_dir / "fig6_physics_ceiling_and_fixes.png"
+    out_path = out_dir / "fig1_unmod_sensitivity_and_small_amp.png"
     fig.savefig(out_path)
     plt.close(fig)
     return out_path
 
 
-def _plot_fig7_unified_control(
+def _plot_fig2_photon_noise_and_sync(out_dir: Path, meta: dict[str, Any]) -> Path:
+    """2x2: (a) Core photon noise, (b) Halo photon noise, (c) Faint-star Wiener denoising, (d) Faint mod=0 self-sync."""
+    un = meta["unmod_small_aberration"]
+    prows = [r for r in un["photon_noise_0p2rad"] if r["photons_per_frame"] > 0]
+    wrows = un["wiener_ts_0p2rad"]
+    sy = un["sync_faint_mod0"]
+
+    fig, axes = plt.subplots(2, 2, figsize=(13.4, 9.0), constrained_layout=True)
+    nph = np.array([r["photons_per_frame"] for r in prows], dtype=float)
+
+    # (a) PSF Core photon-noise breakthrough
+    ax = axes[0, 0]
+    ax.semilogx(nph, [r["mod0_ext"]["core"] for r in prows], "^--", color=C_TEAL, lw=2.0, ms=5.8, label="mod = 0 + outer cross (core)")
+    ax.semilogx(nph, [r["mod0"]["core"] for r in prows], "o-", color=C_BLUE, lw=2.6, ms=6.5, label="mod = 0 4-pupil (core)")
+    ax.semilogx(nph, [r["mod3"]["core"] for r in prows], "s-", color=C_RED, lw=2.2, ms=6.2, label="mod = 3 λ/D (core)")
+    r1e4 = next(r for r in prows if r["photons_per_frame"] == 1e4)
+    ax.annotate(
+        f"+{100*(r1e4['mod0']['core'] - r1e4['mod3']['core']):.0f} pp at 10⁴ ph/fr!\n({r1e4['mod0']['core']:.3f} vs {r1e4['mod3']['core']:.3f})",
+        xy=(1e4, r1e4["mod0"]["core"]),
+        xytext=(1.5e3, 0.42),
+        fontsize=8.0,
+        fontweight="bold",
+        color="#1e3a8a",
+        bbox={"boxstyle": "round,pad=0.32", "facecolor": "#eff6ff", "edgecolor": "#93c5fd"},
+        arrowprops={"arrowstyle": "->", "color": C_BLUE, "lw": 1.3},
+    )
+    ax.set_title("(a) PSF Core (<1.25 λ/D) at 0.20 rad: ~10–30× Photon Advantage")
+    ax.set_xlabel("Photons per WFS Frame (total)")
+    ax.set_ylabel("Held-Out Core Variance Explained R²")
+    ax.set_ylim(-0.08, 1.05)
+    ax.grid(True, which="both", alpha=0.5)
+    ax.legend(loc="lower right", frameon=True, framealpha=0.93)
+
+    # (b) Halo photon-noise comparison (1.25-4 & 4-8 l/D)
+    ax = axes[0, 1]
+    ax.semilogx(nph, [r["mod0"]["1.25-4"] for r in prows], "o-", color=C_BLUE, lw=2.4, ms=6.2, label="mod = 0 (1.25–4 λ/D)")
+    ax.semilogx(nph, [r["mod3"]["1.25-4"] for r in prows], "s--", color=C_RED, lw=2.0, ms=5.8, label="mod = 3 (1.25–4 λ/D)")
+    ax.semilogx(nph, [r["mod0"]["4-8"] for r in prows], "D-", color=C_GREEN, lw=2.2, ms=5.8, label="mod = 0 (4–8 λ/D)")
+    ax.semilogx(nph, [r["mod3"]["4-8"] for r in prows], "^--", color=C_ORANGE, lw=1.9, ms=5.5, label="mod = 3 (4–8 λ/D)")
+    ax.set_title("(b) Speckle Halo (1.25–8 λ/D) at 0.20 rad: mod=0 vs. mod=3")
+    ax.set_xlabel("Photons per WFS Frame (total)")
+    ax.set_ylabel("Held-Out Halo Variance Explained R²")
+    ax.set_ylim(-0.08, 1.05)
+    ax.grid(True, which="both", alpha=0.5)
+    ax.legend(loc="lower right", frameon=True, framealpha=0.93)
+
+    # (c) Faint-star Wiener temporal denoising on mod=0 time series (K=30, 0.20 rad)
+    ax = axes[1, 0]
+    wnph = np.array([r["photons_per_frame"] for r in wrows], dtype=float)
+    ax.semilogx(wnph, [r["raw"]["core"] for r in wrows], "o--", color=C_SKY, lw=1.6, ms=5.0, alpha=0.75, label="Raw mod=0 (core)")
+    ax.semilogx(wnph, [r["wiener"]["core"] for r in wrows], "o-", color=C_BLUE, lw=2.4, ms=6.2, label="Wiener-smoothed mod=0 (core)")
+    ax.semilogx(wnph, [r["raw"]["1.25-4"] for r in wrows], "s--", color=C_ORANGE, lw=1.7, ms=5.0, label="Raw mod=0 (1.25–4 λ/D)")
+    ax.semilogx(wnph, [r["wiener"]["1.25-4"] for r in wrows], "s-", color=C_GREEN, lw=2.4, ms=6.2, label="Wiener-smoothed mod=0 (1.25–4 λ/D)")
+    ax.semilogx(wnph, [r["raw"]["4-8"] for r in wrows], "^:", color=C_RED, lw=1.5, ms=4.8, alpha=0.75, label="Raw mod=0 (4–8 λ/D)")
+    ax.semilogx(wnph, [r["wiener"]["4-8"] for r in wrows], "^-", color=C_PURPLE, lw=2.2, ms=5.8, label="Wiener-smoothed mod=0 (4–8 λ/D)")
+    r3k = next(r for r in wrows if r["photons_per_frame"] == 3e3)
+    ax.annotate(
+        f"3k ph/fr halo:\n{r3k['raw']['4-8']:.2f} → {r3k['wiener']['4-8']:.2f}",
+        xy=(3e3, r3k["wiener"]["4-8"]),
+        xytext=(5.5e3, 0.30),
+        fontsize=7.8,
+        fontweight="bold",
+        color=C_PURPLE,
+        bbox={"boxstyle": "round,pad=0.28", "facecolor": "#f5f3ff", "edgecolor": "#c4b5fd"},
+        arrowprops={"arrowstyle": "->", "color": C_PURPLE, "lw": 1.2},
+    )
+    ax.set_title("(c) Faint-Star Temporal Wiener Denoising on mod=0 (0.20 rad, K=30)")
+    ax.set_xlabel("Photons per WFS Frame (total)")
+    ax.set_ylabel("Held-Out PSF Variance Explained R²")
+    ax.set_ylim(0.05, 1.04)
+    ax.grid(True, which="both", alpha=0.5)
+    ax.legend(loc="lower right", fontsize=7.1, frameon=True, framealpha=0.93)
+
+    # (d) Faint mod=0 self-synchronization lag scan (1e4 ph/fr, exposures 1, 4, 16)
+    ax = axes[1, 1]
+    cdict = sy["curves"]
+    dlags = np.array(cdict["lags_offset_fr"], dtype=float)
+    exp_cols = ((1, C_SKY), (4, C_BLUE), (16, C_DARK))
+    for m_exp, col in exp_cols:
+        srow = next(s for s in sy["summary"] if int(s["exposure_wfs_fr"]) == m_exp)
+        ax.plot(
+            dlags,
+            cdict[f"exp{m_exp}_r2"],
+            lw=2.2,
+            color=col,
+            label=f"Exp = {m_exp:2d} WFS fr (err = {srow['lag_err_fr']:+.3f} fr, R² = {srow['peak_r2']:.3f})",
+        )
+    ax.axvline(0.0, color=C_SLATE, ls=":", lw=1.3)
+    ax.set_title("(d) Sub-Frame Self-Sync on Faint mod=0 Stream (10⁴ ph/fr, 0.20 rad)")
+    ax.set_xlabel("Trial Lag − True Lag [WFS frames]")
+    ax.set_ylabel("Held-Out R² (Top 15 PSF PCA Modes)")
+    ax.set_ylim(0.0, 1.04)
+    ax.grid(True)
+    ax.legend(loc="lower center", fontsize=7.5, frameon=True, framealpha=0.93)
+
+    fig.suptitle(
+        "Faint-Star Photon-Noise Breakthrough: Non-Modulated PyWFS Unlocks 10³–10⁴ ph/frame Hessian Reconstruction & Sync",
+        fontsize=11.5,
+        fontweight="bold",
+    )
+    out_path = out_dir / "fig2_unmod_photon_noise_breakthrough.png"
+    fig.savefig(out_path)
+    plt.close(fig)
+    return out_path
+
+
+def _plot_fig3_unmod_vs_mod_gallery(
     out_dir: Path, meta: dict[str, Any], arrays: dict[str, np.ndarray]
 ) -> Path:
-    """2x4 composite proving Unified Wavefront Control + OG Anchoring + PSFR from ONE (c, g, H)."""
+    """4x6 visual comparison at 0.20 rad RMS, 1e4 ph/WFS frame: mod=0 vs mod=3 reconstructed PSFs."""
+    un = meta["unmod_small_aberration"]
+    phi = arrays["gal__phi"]
+    pidx = arrays["gal__pidx"]
+    npb = int(un["npb"])
+    half = float(un["psf_half_ld"])
+    psf_t = arrays["gal__psf_true"]
+    psf_m = arrays["gal__psf_mean"]
+    pred0 = arrays["gal__pred_mod0"]
+    pred3 = arrays["gal__pred_mod3"]
+    wfs0 = arrays["gal__wfs_mod0"]
+
+    nshow = len(psf_t)
+    pk0 = float(psf_m.max())
+    ext = [-half, half, -half, half]
+    vphi = float(np.percentile(np.abs(phi), 99.5))
+    vres = max(
+        float(np.percentile(np.abs(psf_t - pred3), 99.6)) / pk0,
+        float(np.percentile(np.abs(psf_t - psf_m[None]), 99.6)) / pk0,
+        8e-3,
+    )
+
+    fig, axes = plt.subplots(nshow, 6, figsize=(15.2, 10.2), constrained_layout=True)
+    titles = (
+        "True Wavefront [rad]",
+        "Unmod PyWFS (10⁴ ph)",
+        "True PSF (0.20 rad)",
+        "Rebuilt: mod = 0 PyWFS",
+        "Residual: True − mod=0",
+        "Residual: True − mod=3",
+    )
+    norm_psf = LogNorm(vmin=1e-5, vmax=1.0)
+    norm_res = SymLogNorm(linthresh=1.5e-3, vmin=-vres, vmax=vres)
+
+    for i in range(nshow):
+        dev = float(((psf_t[i] - psf_m) ** 2).sum())
+        f0 = 1.0 - float(((psf_t[i] - pred0[i]) ** 2).sum()) / dev
+        f3 = 1.0 - float(((psf_t[i] - pred3[i]) ** 2).sum()) / dev
+        wf_rms = float(np.sqrt(np.mean(phi[i] ** 2)))
+
+        im_phi = _pupil_image(phi[i], pidx, npb)
+        # Crop 4 pupils tightly by removing zero outer padding around the 144x144 WFS array
+        w_im = wfs0[i]
+        nz = np.argwhere(w_im > 0)
+        y0, x0 = nz.min(0)
+        y1, x1 = nz.max(0) + 1
+        w_crop = np.where(w_im[y0:y1, x0:x1] > 0, w_im[y0:y1, x0:x1], np.nan)
+        w_norm = w_crop / np.nanmedian(w_crop)
+
+        panels = (
+            (im_phi, "RdBu_r", None, -vphi, vphi, False),
+            (w_norm, "Blues", None, 0.0, 2.6, False),
+            (np.maximum(psf_t[i] / pk0, 1e-5), "inferno", norm_psf, None, None, True),
+            (np.maximum(pred0[i] / pk0, 1e-5), "inferno", norm_psf, None, None, True),
+            ((psf_t[i] - pred0[i]) / pk0, "RdBu_r", norm_res, None, None, True),
+            ((psf_t[i] - pred3[i]) / pk0, "RdBu_r", norm_res, None, None, True),
+        )
+        for j, (arr, cmap, norm, vmin, vmax, is_psf) in enumerate(panels):
+            ax = axes[i, j]
+            if norm is not None:
+                im = ax.imshow(arr, cmap=cmap, norm=norm, origin="lower", extent=ext if is_psf else None)
+            else:
+                im = ax.imshow(arr, cmap=cmap, vmin=vmin, vmax=vmax, origin="lower")
+            if i == 0:
+                ax.set_title(titles[j], fontsize=9.8)
+            if not is_psf:
+                ax.set_xticks([])
+                ax.set_yticks([])
+            else:
+                if i < nshow - 1:
+                    ax.set_xticklabels([])
+                else:
+                    ax.set_xlabel("x [λ/D]", fontsize=8.2)
+                if j > 2:
+                    ax.set_yticklabels([])
+                else:
+                    ax.set_ylabel("y [λ/D]", fontsize=8.2)
+            if j == 0:
+                ax.set_ylabel(
+                    f"Frame {i} ({wf_rms:.2f} rad)\nmod=0: {100*f0:.1f}%\nmod=3: {100*f3:.1f}%",
+                    fontsize=8.6,
+                    fontweight="bold",
+                )
+            if i == nshow - 1 and j in (0, 2, 5):
+                cb_ax = axes[:, j] if j == 0 else (axes[:, 2:4] if j == 2 else axes[:, 4:6])
+                cb = fig.colorbar(im, ax=cb_ax, orientation="horizontal", fraction=0.024, pad=0.04)
+                cb.set_label(
+                    "Phase [rad]" if j == 0 else ("Intensity / Peak" if j == 2 else "Residual / Peak (Same Scale)"),
+                    fontsize=8.0,
+                )
+                if j == 5:
+                    cb.set_ticks([-vres, 0.0, vres])
+                    cb.set_ticklabels([f"−{vres:.1g}", "0", f"+{vres:.1g}"])
+
+    fig.suptitle(
+        "Head-to-Head Faint-Star PSF Reconstruction (0.20 rad RMS, 10⁴ ph/WFS frame): mod = 0 Rebuilds Core & Halo While mod = 3 Fails",
+        fontsize=11.4,
+        fontweight="bold",
+    )
+    out_path = out_dir / "fig3_unmod_vs_mod_gallery_0p2rad.png"
+    fig.savefig(out_path)
+    plt.close(fig)
+    return out_path
+
+
+def _plot_fig5_unmod_unified_control(
+    out_dir: Path, meta: dict[str, Any], arrays: dict[str, np.ndarray]
+) -> Path:
+    """2x4 composite: Unified Passive Control + Physical unmod-PyWFS OG Anchoring + PSFR."""
     ctrl = meta["unified_control"]
-    ha = ctrl["task_a_history"]
-    hb = ctrl["task_b_history"]
-    og = ctrl["task_c_og_anchor"]
+    ha0 = ctrl["task_a_mod0_clean"]
+    ha1 = ctrl["task_a_mod0_1e4"]
+    ha3 = ctrl["task_a_mod3_1e4"]
+    hb0 = ctrl["task_b_mod0_clean"]
+    hb1 = ctrl["task_b_mod0_1e4"]
+    hb3 = ctrl["task_b_mod3_1e4"]
+    og = ctrl["task_c_physical_og"]
     pidx = arrays["ctrl__pidx"]
     npb = int(ctrl["npb"])
     half_ld = float(ctrl["psf_half_ld"])
     ext = [-half_ld, half_ld, -half_ld, half_ld]
 
-    fig, axes = plt.subplots(2, 4, figsize=(15.4, 7.8), constrained_layout=True)
+    fig, axes = plt.subplots(2, 4, figsize=(15.4, 8.0), constrained_layout=True)
 
-    # Row 1: Non-coronagraphic NCPA phase recovery, Strehl convergence, OG anchoring
+    # Row 1: NCPA + self-induced bias recovery (mod=0 @ 1e4 ph/fr), Strehl lock, physical OG(sigma)
     phi_true = _pupil_image(arrays["ctrl_a__phi_ncpa_true"], pidx, npb)
     phi_rec = _pupil_image(arrays["ctrl_a__phi_ncpa_recovered"], pidx, npb)
-    phi_res = _pupil_image(arrays["ctrl_a__phi_ncpa_residual"], pidx, npb)
     vlim = float(np.nanpercentile(np.abs(phi_true), 99.5))
 
     ax = axes[0, 0]
     im0 = ax.imshow(phi_true, cmap="RdBu_r", vmin=-vlim, vmax=vlim, origin="lower")
-    ax.set_title(f"(a) Injected Static NCPA\n({ha[0]['ncpa_rms_rad']:.3f} rad RMS, WFS-blind)")
+    ax.set_title(f"(a) WFS-Blind NCPA + PyWFS Bias\n({ha1[0]['ncpa_rms_rad']:.3f} rad RMS total)")
     ax.set_xticks([])
     ax.set_yticks([])
     cb0 = fig.colorbar(im0, ax=ax, fraction=0.046, pad=0.03)
@@ -258,142 +423,120 @@ def _plot_fig7_unified_control(
 
     ax = axes[0, 1]
     im1 = ax.imshow(phi_rec, cmap="RdBu_r", vmin=-vlim, vmax=vlim, origin="lower")
-    ax.set_title(f"(b) Passively Recovered NCPA\n(Residual: {ha[-1]['ncpa_rms_rad']:.3f} rad RMS)")
+    ax.set_title(f"(b) Recovered (mod=0, 10⁴ ph/fr)\n(Residual: {ha1[-1]['ncpa_rms_rad']:.3f} rad RMS)")
     ax.set_xticks([])
     ax.set_yticks([])
     cb1 = fig.colorbar(im1, ax=ax, fraction=0.046, pad=0.03)
     cb1.set_label("Phase [rad]", fontsize=8.0)
 
     ax = axes[0, 2]
-    its = [r["iter"] for r in ha]
-    ax.plot(its, [100.0 * r["strehl_static"] for r in ha], "o-", color=C_BLUE, lw=2.3, ms=6.2, label="Static Strehl [%]")
-    ax.plot(its, [100.0 * r["strehl_long_exp"] for r in ha], "s--", color=C_SKY, lw=1.9, ms=5.5, label="Long-exp Strehl [%]")
-    ax.set_title("(c) Passive Newton Strehl Lock\n(a* = −½ H_core⁻¹ g_core)")
+    its = [r["iter"] for r in ha1]
+    ax.plot(its, [100.0 * r["strehl_static"] for r in ha0], "o--", color=C_TEAL, lw=1.8, ms=5.2, label="mod=0 noiseless")
+    ax.plot(its, [100.0 * r["strehl_static"] for r in ha1], "o-", color=C_BLUE, lw=2.5, ms=6.2, label="mod=0 (10⁴ ph/fr)")
+    ax.plot(its, [100.0 * r["strehl_static"] for r in ha3], "s:", color=C_RED, lw=2.0, ms=5.8, label="mod=3 (10⁴ ph/fr)")
+    ax.set_title("(c) Passive Newton Strehl Lock\n(Cancels NCPA + PyWFS Bias)")
     ax.set_xlabel("Passive Telemetry Iteration")
-    ax.set_ylabel("Strehl Ratio [%]", color=C_BLUE)
-    ax.tick_params(axis="y", labelcolor=C_BLUE)
+    ax.set_ylabel("Static Strehl Ratio [%]")
     ax.set_xticks(its)
-    ax.set_ylim(75, 102)
+    ax.set_ylim(91.2, 101.4)
     ax.grid(True)
-    ax2 = ax.twinx()
-    ax2.spines["top"].set_visible(False)
-    ax2.plot(its, [r["ncpa_rms_rad"] for r in ha], "D-", color=C_RED, lw=2.0, ms=5.5, label="NCPA RMS [rad]")
-    ax2.set_ylabel("Residual NCPA [rad RMS]", color=C_RED)
-    ax2.tick_params(axis="y", labelcolor=C_RED)
-    ax2.set_ylim(0.0, 0.36)
     ax.text(
-        1.28,
-        79.2,
-        f"Simultaneous PSFR:\ncore R² = {ha[-1]['psfr_r2_core']:.4f}\nhalo R² = {ha[-1]['psfr_r2_1p25_4']:.3f}",
-        fontsize=7.5,
-        bbox={"boxstyle": "round,pad=0.3", "facecolor": "#eff6ff", "edgecolor": "#93c5fd"},
+        0.05,
+        92.0,
+        f"mod=0 (10⁴ ph/fr) PSFR:\ncore R² = {ha1[-1]['psfr_r2_core']:.3f}\nhalo R² = {ha1[-1]['psfr_r2_1p25_4']:.3f}",
+        fontsize=7.3,
+        bbox={"boxstyle": "round,pad=0.28", "facecolor": "#eff6ff", "edgecolor": "#93c5fd"},
         color="#1e3a8a",
     )
-    h1, l1 = ax.get_legend_handles_labels()
-    h2, l2 = ax2.get_legend_handles_labels()
-    ax.legend(h1 + h2, l1 + l2, loc="center right", fontsize=7.2, frameon=True, framealpha=0.92)
+    ax.legend(loc="center right", fontsize=7.3, frameon=True, framealpha=0.93)
 
     ax = axes[0, 3]
-    gt = np.array([r["g_true"] for r in og], dtype=float)
-    gl = np.array([r["g_est_linear"] for r in og], dtype=float)
-    gh = np.array([r["g_est_hessian"] for r in og], dtype=float)
-    ax.plot([0.45, 1.20], [0.45, 1.20], ":", color=C_SLATE, lw=1.4, label="Exact 1:1")
-    ax.plot(gt, gl, "o-", color=C_BLUE, lw=2.1, ms=6.0, label="From ||g_fit|| (linear)")
-    ax.plot(gt, gh, "s--", color=C_GREEN, lw=2.1, ms=5.8, label="From √||H_fit|| (Hessian)")
-    max_err_h = max(abs(r["err_pct_hessian"]) for r in og)
+    sig_og = np.array([r["wf_rms_rad"] for r in og], dtype=float)
+    ax.plot(sig_og, [r["g_true_unmod_pywfs"] for r in og], "o-", color=C_DARK, lw=2.4, ms=6.2, label="True unmod-PyWFS g_opt(σ)")
+    ax.plot(sig_og, [r["g_est_fp_linear"] for r in og], "s--", color=C_BLUE, lw=2.0, ms=5.5, label="Focal-plane ||g_fit||")
+    ax.plot(sig_og, [r["g_est_fp_hessian"] for r in og], "^:", color=C_GREEN, lw=2.2, ms=5.8, label="Focal-plane √||H_fit||")
+    max_err_25 = max(abs(r["err_pct_hessian"]) for r in og if r["wf_rms_rad"] <= 0.25)
+    max_err_all = max(abs(r["err_pct_hessian"]) for r in og)
     ax.text(
-        0.48,
-        1.05,
-        f"Max Hessian OG err:\n{max_err_h:.2f}% (no probes)",
-        fontsize=7.8,
-        bbox={"boxstyle": "round,pad=0.3", "facecolor": "#ecfdf5", "edgecolor": "#6ee7b7"},
+        0.05,
+        0.9795,
+        f"Hessian √||H|| max err:\n{max_err_25:.2f}% (≤0.25 rad)\n{max_err_all:.2f}% (≤0.35 rad, 0 probes)",
+        fontsize=7.3,
+        bbox={"boxstyle": "round,pad=0.28", "facecolor": "#ecfdf5", "edgecolor": "#6ee7b7"},
         color="#065f46",
     )
-    ax.set_title("(d) Focal-Plane Optical-Gain\nAnchoring (WFS Scale Drift)")
-    ax.set_xlabel("True WFS Optical Gain g_true")
-    ax.set_ylabel("Recovered Gain g_hat")
-    ax.set_xlim(0.46, 1.20)
-    ax.set_ylim(0.46, 1.20)
+    ax.set_title("(d) Physical unmod-PyWFS OG\nTracked via Focal Plane")
+    ax.set_xlabel("Wavefront Residual RMS σ [rad]")
+    ax.set_ylabel("Median Optical Gain g_opt(σ)")
+    ax.set_xlim(0.03, 0.37)
+    ax.set_ylim(0.962, 1.005)
     ax.grid(True)
-    ax.legend(loc="lower right", fontsize=7.5, frameon=True, framealpha=0.92)
+    ax.legend(loc="lower left", fontsize=7.2, frameon=True, framealpha=0.93)
 
-    # Row 2: Passive Coronagraphic Dark-Hole Nulling + Instantaneous Speckle Reconstruction
+    # Row 2: Coronagraphic DH nulling with mod=0 @ 1e4 ph/fr
     c_bef = np.maximum(arrays["ctrl_b__coro_before_static"], 1e-9)
     c_aft = np.maximum(arrays["ctrl_b__coro_after_static"], 1e-9)
-    c_inst_true = np.maximum(arrays["ctrl_b__coro_after_frame_true"], 1e-9)
-    c_inst_pred = np.maximum(arrays["ctrl_b__coro_after_frame_pred"], 1e-9)
-    vmax_c = max(float(c_bef.max()), 5e-3)
+    c_tr = np.maximum(arrays["ctrl_b__coro_after_frame_true"], 1e-9)
+    c_pr = np.maximum(arrays["ctrl_b__coro_after_frame_pred"], 1e-9)
+    vmax_c = max(float(c_bef.max()), 3e-3)
     norm_c = LogNorm(vmin=1e-6, vmax=vmax_c)
 
-    def _add_dh_circles(axis: plt.Axes) -> None:
+    def _add_dh(axis: plt.Axes) -> None:
         for rad in (1.5, 6.0):
-            circ = plt.Circle((0, 0), rad, fill=False, ec="#facc15", lw=1.1, ls="--", alpha=0.85)
-            axis.add_patch(circ)
+            axis.add_patch(plt.Circle((0, 0), rad, fill=False, ec="#facc15", lw=1.0, ls="--", alpha=0.85))
 
     ax = axes[1, 0]
-    im_b = ax.imshow(c_bef, cmap="inferno", norm=norm_c, origin="lower", extent=ext)
-    _add_dh_circles(ax)
-    ax.set_title(f"(e) Coro Static DH Before\n(Mean 1.5–6 λ/D: {hb[0]['dh_static_contrast']:.2e})")
+    ax.imshow(c_bef, cmap="inferno", norm=norm_c, origin="lower", extent=ext)
+    _add_dh(ax)
+    ax.set_title(f"(e) Coro Static DH Before\n(Mean 1.5–6 λ/D: {hb1[0]['dh_static_contrast']:.2e})")
     ax.set_xlabel("x [λ/D]")
     ax.set_ylabel("y [λ/D]")
 
     ax = axes[1, 1]
     im_a = ax.imshow(c_aft, cmap="inferno", norm=norm_c, origin="lower", extent=ext)
-    _add_dh_circles(ax)
-    ratio_dh = hb[0]["dh_static_contrast"] / max(hb[-1]["dh_static_contrast"], 1e-12)
-    ax.set_title(f"(f) Coro Static DH After 3× Newton\n({hb[-1]['dh_static_contrast']:.2e}, {ratio_dh:.0f}× deeper!)")
+    _add_dh(ax)
+    ratio_1e4 = hb1[0]["dh_static_contrast"] / max(hb1[-1]["dh_static_contrast"], 1e-12)
+    ax.set_title(f"(f) After 3× Newton (mod=0, 10⁴ ph)\n({hb1[-1]['dh_static_contrast']:.2e}, {ratio_1e4:.0f}× deeper!)")
     ax.set_xlabel("x [λ/D]")
     ax.set_ylabel("y [λ/D]")
     cb_c = fig.colorbar(im_a, ax=[axes[1, 0], axes[1, 1]], fraction=0.025, pad=0.02)
     cb_c.set_label("Contrast (I / I_DL,peak)", fontsize=8.0)
 
-    # (g) Split comparison: left half True instantaneous coro speckle frame, right half Hessian Rebuilt!
     ax = axes[1, 2]
-    mid = c_inst_true.shape[1] // 2
-    split_im = np.hstack([c_inst_true[:, :mid], c_inst_pred[:, mid:]])
-    ax.imshow(split_im, cmap="inferno", norm=norm_c, origin="lower", extent=ext)
-    _add_dh_circles(ax)
-    ax.axvline(0.0, color="#ffffff", lw=1.2, ls="-")
+    mid = c_tr.shape[1] // 2
+    ax.imshow(np.hstack([c_tr[:, :mid], c_pr[:, mid:]]), cmap="inferno", norm=norm_c, origin="lower", extent=ext)
+    _add_dh(ax)
+    ax.axvline(0.0, color="#ffffff", lw=1.2)
     ax.text(-half_ld + 0.5, half_ld - 1.3, "TRUE", color="#ffffff", fontsize=8.2, fontweight="bold")
     ax.text(0.5, half_ld - 1.3, "REBUILT", color="#a7f3d0", fontsize=8.2, fontweight="bold")
-    ax.set_title(f"(g) Simultaneous Coro Speckle\nRebuilt from WFS (DH R² = {hb[-1]['dh_speckle_r2']:.3f})")
+    ax.set_title(f"(g) Coro Speckle Rebuilt (10⁴ ph)\n(DH R² = {hb1[-1]['dh_speckle_r2']:.3f})")
     ax.set_xlabel("x [λ/D]")
     ax.set_ylabel("y [λ/D]")
 
-    # (h) Dark-hole contrast convergence curve (log scale)
     ax = axes[1, 3]
-    its_b = [r["iter"] for r in hb]
-    ax.semilogy(its_b, [r["dh_static_contrast"] for r in hb], "o-", color=C_RED, lw=2.4, ms=6.5, label="Static NCPA DH contrast")
-    ax.semilogy(its_b, [r["dh_le_contrast"] for r in hb], "s--", color=C_BLUE, lw=2.0, ms=5.8, label="Dynamic LE DH contrast (σ_turb=0.25)")
-    ax.set_title("(h) Passive Coronagraphic DH\nConvergence (Zero DM Probes)")
+    ax.semilogy(its, [r["dh_static_contrast"] for r in hb0], "o--", color=C_TEAL, lw=1.8, ms=5.2, label="mod=0 noiseless")
+    ax.semilogy(its, [r["dh_static_contrast"] for r in hb1], "o-", color=C_BLUE, lw=2.5, ms=6.2, label="mod=0 (10⁴ ph/fr)")
+    ax.semilogy(its, [r["dh_static_contrast"] for r in hb3], "s:", color=C_RED, lw=2.0, ms=5.8, label="mod=3 (10⁴ ph/fr)")
+    ax.set_title("(h) Passive Coro DH Convergence\n(Zero DM Probes, 1.5–6 λ/D)")
     ax.set_xlabel("Passive Telemetry Iteration")
-    ax.set_ylabel("Mean DH Contrast (1.5–6 λ/D)")
-    ax.set_xticks(its_b)
+    ax.set_ylabel("Static DH Contrast (I / I_DL,peak)")
+    ax.set_xticks(its)
     ax.grid(True, which="both", alpha=0.5)
-    ax.legend(loc="lower left", fontsize=7.5, frameon=True, framealpha=0.92)
-    ax.annotate(
-        f"{ratio_dh:.0f}× static\nsuppression",
-        xy=(its_b[-1], hb[-1]["dh_static_contrast"]),
-        xytext=(1.70, hb[-1]["dh_static_contrast"] * 22.0),
-        fontsize=7.9,
-        color=C_RED,
-        fontweight="bold",
-        arrowprops={"arrowstyle": "->", "color": C_RED, "lw": 1.2},
-    )
+    ax.legend(loc="lower left", fontsize=7.4, frameon=True, framealpha=0.93)
 
     fig.suptitle(
-        "Unified Wavefront Control & PSF Reconstruction from ONE Passively Learned Linear + Hessian Operator (Zero DM Probing)",
-        fontsize=11.8,
+        "Unified Passive Control, Physical Optical-Gain Anchoring & PSFR with Non-Modulated PyWFS (0.20 rad, 10⁴ ph/frame)",
+        fontsize=11.5,
         fontweight="bold",
     )
-    out_path = out_dir / "fig7_unified_ncpa_and_coro_control.png"
+    out_path = out_dir / "fig5_unmod_unified_control_and_og.png"
     fig.savefig(out_path)
     plt.close(fig)
     return out_path
 
 
-def _plot_fig8_real_telemetry_validation(out_dir: Path, meta: dict[str, Any]) -> Path:
-    """2x2 quantitative validation on real 30 s 3-stage Subaru AO3k+SCExAO telemetry."""
+def _plot_fig6_real_telemetry(out_dir: Path, meta: dict[str, Any]) -> Path:
+    """2x2 quantitative validation on real 30 s unmodulated Subaru AO3k+SCExAO telemetry."""
     rt = meta["real_telemetry"]
     ls = rt["lag_scan"]
     erows = rt["exposure_scaling"]
@@ -402,13 +545,12 @@ def _plot_fig8_real_telemetry_validation(out_dir: Path, meta: dict[str, Any]) ->
 
     fig, axes = plt.subplots(2, 2, figsize=(13.2, 9.0), constrained_layout=True)
 
-    # (a) Self-synchronization lag scan
     ax = axes[0, 0]
     lags = np.array(ls["lags_ms"], dtype=float)
     ax.plot(lags, ls["llowfs_to_nir_lin"], "o--", color=C_ORANGE, lw=1.8, ms=4.0, label="LLOWFS(14) → NIR PSF (Linear)")
     ax.plot(lags, ls["llowfs_to_nir_quad"], "s-", color=C_BLUE, lw=2.3, ms=4.5, label="LLOWFS(14) → NIR PSF (Hessian)")
-    ax.plot(lags, ls["wfs2_to_vis_lin"], "^:", color=C_RED, lw=1.7, ms=4.0, label="WFS2(25) → Vis PSF (Linear ≈ 0!)")
-    ax.plot(lags, ls["wfs2_to_vis_quad"], "D-", color=C_GREEN, lw=2.2, ms=4.2, label="WFS2(25) → Vis PSF (Hessian +0.45)")
+    ax.plot(lags, ls["wfs2_to_vis_lin"], "^:", color=C_RED, lw=1.7, ms=4.0, label="Unmod WFS2(25) → Vis PSF (Linear ≈ 0!)")
+    ax.plot(lags, ls["wfs2_to_vis_quad"], "D-", color=C_GREEN, lw=2.2, ms=4.2, label="Unmod WFS2(25) → Vis PSF (Hessian +0.45)")
     ax.axvline(rt["best_lag_llowfs_ms"], color=C_BLUE, ls=":", lw=1.2, alpha=0.8)
     ax.set_title("(a) Real 30 s Lag Scan: Hessian Survives EOF Whitening")
     ax.set_xlabel("Trial Lag τ (PSF lags WFS) [ms]")
@@ -417,7 +559,6 @@ def _plot_fig8_real_telemetry_validation(out_dir: Path, meta: dict[str, Any]) ->
     ax.grid(True)
     ax.legend(loc="lower right", frameon=True, framealpha=0.92)
 
-    # (b) Multi-exposure scaling across Vis, NIR, and Lyot Coro
     ax = axes[0, 1]
     exps = sorted({int(r["exposure_ms"]) for r in erows})
     styles = (
@@ -430,7 +571,6 @@ def _plot_fig8_real_telemetry_validation(out_dir: Path, meta: dict[str, Any]) ->
         xs = [r["exposure_ms"] for r in sub]
         ax.plot(xs, [r["r2_struct_all"] for r in sub], f"{mk}-", color=col, lw=2.3, ms=6.2, label=f"{lbl}: Struct Quad (43 f.)")
         ax.plot(xs, [r["r2_lin_all"] for r in sub], f"{mk}--", color=col, lw=1.4, ms=4.5, alpha=0.55, label=f"{lbl}: Linear LLOWFS")
-    # Also show coro 6-9.5 l/D outer halo
     sub_c = sorted([r for r in erows if r["camera"] == "psf_nir_coro"], key=lambda x: x["exposure_ms"])
     ax.plot(
         [r["exposure_ms"] for r in sub_c],
@@ -452,26 +592,21 @@ def _plot_fig8_real_telemetry_validation(out_dir: Path, meta: dict[str, Any]) ->
     ax.grid(True, which="both", alpha=0.5)
     ax.legend(loc="upper center", fontsize=6.9, ncol=2, frameon=True, framealpha=0.94)
 
-    # (c) 30 s held-out time-series tracking across R0 -> R1 -> R2 regimes
     ax = axes[1, 0]
     t_s = np.array(ts["t_s"], dtype=float)
     is_te = np.array(ts["is_test"], dtype=bool)
     nir_tr = np.array(ts["nir_peak_true"], dtype=float) / 1e3
     nir_pr = np.array(ts["nir_peak_pred"], dtype=float) / 1e3
-    vis_tr = np.array(ts["vis_peak_true"], dtype=float) / 1e3
-    vis_pr = np.array(ts["vis_peak_pred"], dtype=float) / 1e3
-
     ax.axvspan(0, 10, color="#f8fafc", alpha=0.8, zorder=0)
     ax.axvspan(10, 20, color="#fef2f2", alpha=0.45, zorder=0)
     ax.axvspan(20, 30, color="#ecfdf5", alpha=0.45, zorder=0)
     ax.text(5.0, 14.3, 'R0 (0.80")', ha="center", fontsize=8.0, color=C_SLATE, fontweight="bold")
     ax.text(15.0, 14.3, 'R1 (0.92", 1.35× wind)', ha="center", fontsize=8.0, color="#991b1b", fontweight="bold")
     ax.text(25.0, 14.3, 'R2 (0.56", 0.65× wind)', ha="center", fontsize=8.0, color="#065f46", fontweight="bold")
-
     ax.plot(t_s, nir_tr, color=C_DARK, lw=1.3, alpha=0.85, label="NIR H-band peak (True, 100 ms)")
     ax.plot(t_s, nir_pr, color=C_GREEN, lw=1.6, ls="--", label="NIR H-band peak (Rebuilt, 43-feat Quad)")
     ax.scatter(t_s[is_te], nir_pr[is_te], color=C_GREEN, s=16, zorder=5, edgecolor="white", lw=0.4, label="Held-out test blocks")
-    ax.set_title("(c) 30 s Peak Intensity Tracking Across Seeing/Wind Regimes (100 ms Cadence)")
+    ax.set_title("(c) 30 s Peak Intensity Tracking Across Seeing/Wind Regimes (100 ms)")
     ax.set_xlabel("Physical Simulation Time [s]")
     ax.set_ylabel("NIR H-Band Core Peak [kADU]")
     ax.set_xlim(0, 30)
@@ -479,7 +614,6 @@ def _plot_fig8_real_telemetry_validation(out_dir: Path, meta: dict[str, Any]) ->
     ax.grid(True)
     ax.legend(loc="lower left", fontsize=7.6, frameon=True, framealpha=0.92)
 
-    # (d) Model Architecture & Cross-Regime Comparison at 100 ms
     ax = axes[1, 1]
     cams = ("psf_vis_final", "psf_nir_final", "psf_nir_coro")
     cam_labels = ("Vis PSF\n(0.75 μm)", "NIR PSF\n(1.65 μm)", "Lyot Coro\n(1.65 μm)")
@@ -490,24 +624,15 @@ def _plot_fig8_real_telemetry_validation(out_dir: Path, meta: dict[str, Any]) ->
     v_str = [e100[c]["r2_struct_all"] for c in cams]
     v_ful = [e100[c]["r2_full_all"] for c in cams]
     v_corr = [cr[c]["peak_corr_r2"] for c in cams]
-
-    b1 = ax.bar(x_pos - 1.5 * w, v_lin, width=w, color=C_ORANGE, label="Linear LLOWFS (15 f., Block-CV R²)")
-    b2 = ax.bar(x_pos - 0.5 * w, v_str, width=w, color=C_BLUE, label="Struct Quad (43 f., Block-CV R²)")
-    b3 = ax.bar(x_pos + 0.5 * w, v_ful, width=w, color=C_PURPLE, label="Full Hessian (134 f., Block-CV R²)")
-    b4 = ax.bar(x_pos + 1.5 * w, v_corr, width=w, color=C_GREEN, label="Cross-Regime R0+R1→R2 Peak Corr r")
-
-    for bars in (b1, b2, b3, b4):
+    for bars in (
+        ax.bar(x_pos - 1.5 * w, v_lin, width=w, color=C_ORANGE, label="Linear LLOWFS (15 f., Block-CV R²)"),
+        ax.bar(x_pos - 0.5 * w, v_str, width=w, color=C_BLUE, label="Struct Quad (43 f., Block-CV R²)"),
+        ax.bar(x_pos + 0.5 * w, v_ful, width=w, color=C_PURPLE, label="Full Hessian (134 f., Block-CV R²)"),
+        ax.bar(x_pos + 1.5 * w, v_corr, width=w, color=C_GREEN, label="Cross-Regime R0+R1→R2 Peak Corr r"),
+    ):
         for bar in bars:
             h = bar.get_height()
-            ax.text(
-                bar.get_x() + bar.get_width() / 2.0,
-                max(h, 0.0) + 0.018,
-                f"{h:.2f}",
-                ha="center",
-                va="bottom",
-                fontsize=7.3,
-                fontweight="bold",
-            )
+            ax.text(bar.get_x() + bar.get_width() / 2.0, max(h, 0.0) + 0.018, f"{h:.2f}", ha="center", va="bottom", fontsize=7.3, fontweight="bold")
     ax.set_title("(d) 100 ms Model Comparison & Cross-Regime Generalization (R0+R1 → R2)")
     ax.set_xticks(x_pos)
     ax.set_xticklabels(cam_labels)
@@ -517,23 +642,22 @@ def _plot_fig8_real_telemetry_validation(out_dir: Path, meta: dict[str, Any]) ->
     ax.legend(loc="upper right", fontsize=7.3, frameon=True, framealpha=0.92)
 
     fig.suptitle(
-        "Real 30 s 3-Stage Polychromatic Subaru AO3k + SCExAO Telemetry Validation (mV = mH = 8.0, 0.80\"→0.92\"→0.56\")",
-        fontsize=11.6,
+        "Real 30 s Unmodulated (mod = 0 λ/D) 3-Stage Subaru AO3k + SCExAO Telemetry Validation (mV = mH = 8.0)",
+        fontsize=11.5,
         fontweight="bold",
     )
-    out_path = out_dir / "fig8_real_ao3k_scexao_validation.png"
+    out_path = out_dir / "fig6_real_ao3k_scexao_validation.png"
     fig.savefig(out_path)
     plt.close(fig)
     return out_path
 
 
-def _plot_fig9_real_reconstructions(
+def _plot_fig7_real_reconstructions(
     out_dir: Path, meta: dict[str, Any], arrays: dict[str, np.ndarray]
 ) -> Path:
     """3x4 2D held-out 100 ms PSF & Coronagraph reconstructions from AO3k+SCExAO telemetry."""
     rt = meta["real_telemetry"]
     e100 = {r["camera"]: r for r in rt["exposure_scaling"] if r["exposure_ms"] == 100}
-
     rows_cfg = (
         ("psf_vis_final", "Vis I-band PSF (0.75 μm)", float(rt["roi_half_vis_ld"]), 1e-3),
         ("psf_nir_final", "NIR H-band PSF (1.65 μm)", float(rt["roi_half_nir_ld"]), 1e-3),
@@ -547,7 +671,6 @@ def _plot_fig9_real_reconstructions(
         "True − Mean PSF (Variation)",
         "Residual (True − Rebuilt)",
     )
-
     for r_i, (cam, label, half_ld, min_frac) in enumerate(rows_cfg):
         tr = arrays[f"real__{cam}_true"]
         pr = arrays[f"real__{cam}_pred"]
@@ -559,10 +682,8 @@ def _plot_fig9_real_reconstructions(
         vmin = max(vmax * min_frac, 1e-4)
         dv = max(float(np.percentile(np.abs(diff_t), 99.5)), 1e-3)
         linth = max(dv * 0.08, 1e-4)
-
         norm_i = LogNorm(vmin=vmin, vmax=vmax)
         norm_d = SymLogNorm(linthresh=linth, vmin=-dv, vmax=dv)
-
         imgs = (
             (np.maximum(tr, vmin), "inferno", norm_i),
             (np.maximum(pr, vmin), "inferno", norm_i),
@@ -573,15 +694,12 @@ def _plot_fig9_real_reconstructions(
             ax = axes[r_i, c_i]
             im = ax.imshow(arr, cmap=cmap, norm=norm, origin="lower", extent=ext)
             if cam == "psf_nir_coro":
-                circ = plt.Circle((0, 0), 3.0, fill=False, ec="#facc15", lw=1.0, ls="--", alpha=0.85)
-                ax.add_patch(circ)
+                ax.add_patch(plt.Circle((0, 0), 3.0, fill=False, ec="#facc15", lw=1.0, ls="--", alpha=0.85))
             if r_i == 0:
                 ax.set_title(col_titles[c_i], fontsize=10.0)
             if c_i == 0:
-                r2_all = e100[cam]["r2_struct_all"]
-                r2_lin = e100[cam]["r2_lin_all"]
                 ax.set_ylabel(
-                    f"{label}\nStruct Quad R²={r2_all:.3f}\n(Linear={r2_lin:.3f})\ny [λ/D]",
+                    f"{label}\nStruct Quad R²={e100[cam]['r2_struct_all']:.3f}\n(Linear={e100[cam]['r2_lin_all']:.3f})\ny [λ/D]",
                     fontsize=8.6,
                     fontweight="bold",
                 )
@@ -599,11 +717,11 @@ def _plot_fig9_real_reconstructions(
                     cb.set_ticklabels([f"−{dv:.1g}", "0", f"+{dv:.1g}"])
 
     fig.suptitle(
-        "Held-Out 100 ms 2D PSF & Coronagraphic Speckle Reconstructions on Real AO3k + SCExAO Telemetry",
-        fontsize=11.8,
+        "Held-Out 100 ms 2D PSF & Coronagraphic Reconstructions on Real Unmodulated AO3k + SCExAO Telemetry",
+        fontsize=11.6,
         fontweight="bold",
     )
-    out_path = out_dir / "fig9_real_ao3k_psf_reconstructions.png"
+    out_path = out_dir / "fig7_real_ao3k_psf_reconstructions.png"
     fig.savefig(out_path)
     plt.close(fig)
     return out_path
@@ -612,20 +730,24 @@ def _plot_fig9_real_reconstructions(
 def render_all_figures(
     out_dir: Path, meta: dict[str, Any], arrays: dict[str, np.ndarray]
 ) -> list[Path]:
-    """Stage curated toy figures and render all new diagnostic/control/telemetry figures."""
+    """Clean stale figure PNGs and render/stage all 7 report figures."""
     _set_style()
     out_dir.mkdir(parents=True, exist_ok=True)
+    for old_png in out_dir.glob("fig*.png"):
+        old_png.unlink()
+
     written: list[Path] = []
+    written.append(_plot_fig1_sensitivity_and_small_amp(out_dir, meta))
+    written.append(_plot_fig2_photon_noise_and_sync(out_dir, meta))
+    written.append(_plot_fig3_unmod_vs_mod_gallery(out_dir, meta, arrays))
 
-    for src_name, dst_name in STAGED_TOY_FIGURES:
-        src = ALGO_DIR / src_name
-        dst = out_dir / dst_name
-        if src.is_file():
-            shutil.copy2(src, dst)
-            written.append(dst)
+    src_ch = ALGO_DIR / "fig4_channels.png"
+    if src_ch.is_file():
+        dst_ch = out_dir / "fig4_toy_hessian_channels.png"
+        shutil.copy2(src_ch, dst_ch)
+        written.append(dst_ch)
 
-    written.append(_plot_fig6_physics_ceiling_and_fixes(out_dir, meta))
-    written.append(_plot_fig7_unified_control(out_dir, meta, arrays))
-    written.append(_plot_fig8_real_telemetry_validation(out_dir, meta))
-    written.append(_plot_fig9_real_reconstructions(out_dir, meta, arrays))
+    written.append(_plot_fig5_unmod_unified_control(out_dir, meta, arrays))
+    written.append(_plot_fig6_real_telemetry(out_dir, meta))
+    written.append(_plot_fig7_real_reconstructions(out_dir, meta, arrays))
     return written

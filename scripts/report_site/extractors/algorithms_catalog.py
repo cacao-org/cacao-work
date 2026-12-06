@@ -1736,39 +1736,44 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
     },
     {
         "code": "HESS/CORO",
-        "name": "Coronagraphic WFS-to-PSF Quadratic / Hessian Model",
+        "name": "Non-Modulated PyWFS-to-PSF Quadratic / Hessian Model",
         "role": "planned",
         "status": "planned",
         "stages": ["stg2", "2stg"],
-        "summary": "Streaming quadratic WFS-to-focal-plane speckle model for NCPA & optical-gain anchoring.",
+        "summary": "Unifies PSF reconstruction, passive NCPA/dark-hole control & optical-gain anchoring on non-modulated PyWFS in the small-aberration ExAO regime.",
         "details": [
             "Unifies PSF/speckle reconstruction and focal-plane wavefront control inside one passively "
-            "learned Linear + Hessian (`I = c + g.a + a^T H a`) or structured two-channel operator. "
-            "Averaging the quadratic features `z(a)` over slow science exposures keeps the model exact "
-            "even when closed-loop predictive control whitens linear residuals, while summing `(g, H)` "
-            "over the PSF core or coronagraphic dark hole yields closed-form passive Newton NCPA / "
-            "dark-hole nulling steps (`a* = -0.5 H^-1 g`, zero DM probing) plus focal-plane optical-gain anchoring.",
-            "Toy study (`algo/wfspsf_hessian`) achieved R^2 = 0.953-0.999 at 0.3 rad RMS and 0.01-frame "
-            "lag recovery; root-cause Hermite audit identified the Poisson speckle ceiling above 0.5 rad, "
-            "fixed per-pixel `quad2` optimization (+10 pp at 0.7 rad), and cured modulated-PyWFS tip/tilt "
-            "truncation via passive PSF-guided PLS/CCA ranking. Real 30 s AO3k+SCExAO telemetry validation "
-            "demonstrated 43-feature multi-sensor structured quadratic fusion (`LLOWFS + WFS1/2` radial energies).",
+            "learned Linear + Hessian (`I = c + g.a + a^T H a`) or compact rank-2 coronagraphic operator "
+            "tailored to the non-modulated Pyramid WFS (`mod = 0 l/D`) in the small-aberration ExAO "
+            "regime (`sigma <= 0.25-0.30 rad RMS`, Strehl >= 91-99.8%). Non-modulated PyWFS delivers "
+            "near-quantum-limited sensitivity (`1.36` median vs `sqrt(2) = 1.414`, `11.4x` higher "
+            "tip/tilt sensitivity than `mod = 3 l/D`), naturally orders tip/tilt/defocus as PCA ranks "
+            "`0, 1, 2` (`core R^2 = 0.996` with just `K = 10` modes vs `0.006` for `mod = 3`), and "
+            "unlocks a 10-30x photon-noise advantage (`R^2 = 0.979 / 0.911 / 0.715` at `10^4 ph/frame` "
+            "vs `0.144 / 0.441 / 0.435` for `mod = 3`).",
+            "Averaging quadratic features `z(a)` over slow science exposures preserves exactness even "
+            "when closed-loop predictive control whitens linear residuals, while summing `(g, H)` over "
+            "the PSF core or coronagraphic dark hole yields closed-form passive Newton NCPA + self-induced "
+            "PyWFS bias nulling (`a* = -0.5 H^-1 g`, zero DM probes: Strehl `96.2% -> 99.997%` and DH "
+            "`1.68e-4 -> 3.40e-7`, 494x deeper at `10^4 ph/frame` where `mod = 3` diverges) plus "
+            "zero-probe physical optical-gain tracking (`0.09%` max error for `<= 0.25 rad`). Real 30 s "
+            "unmodulated AO3k+SCExAO telemetry validates 43-feature multi-sensor structured quadratic fusion.",
         ],
         "units": ["algo/wfspsf_hessian", "scripts/studies/wfspsf_hessian (milk-mltools C port planned)"],
         "variants": [
             {
                 "code": "HESS/QUAD",
-                "summary": "Full quadratic feature expansion + streaming normal-eq accumulator (K <= 80).",
+                "summary": "Non-modulated PyWFS full quadratic expansion + streaming normal-eq accumulator (`<= 0.30 rad`, `K <= 80`, Wiener faint-star denoising).",
                 "flags": ["--save-telemetry"],
             },
             {
                 "code": "HESS/STRUCT",
-                "summary": "Multi-sensor structured quadratic fusion (LLOWFS + WFS1/2 radial energy bands, 43 features, scales to K > 1000).",
+                "summary": "Multi-sensor structured quadratic fusion (`LLOWFS + unmod WFS1/2` radial energy bands, 43 features, scales to `K > 1000`).",
                 "flags": ["--save-telemetry"],
             },
             {
                 "code": "HESS/2CH",
-                "summary": "Per-pixel regularized two-channel (`quad2` / rank-2 coronagraphic) & differentiable MFT scaling path.",
+                "summary": "Compact rank-2 coronagraphic `|E_1|^2` (`2K` params/px, `R^2 = 0.947-0.997` for `<= 0.20 rad`) and `quad2` (`R^2 >= 0.994` to `0.30 rad`).",
                 "flags": ["--save-telemetry"],
             },
         ],
@@ -1783,10 +1788,11 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
             ("cacao-work", "algo/wfspsf_hessian/README.md"),
             ("cacao-work", "scripts/studies/wfspsf_hessian/experiments.py"),
         ],
-        "tests": ["TP-6a (planned): live cacaosim NCPA passive Newton nulling & milk-mltools C unit"],
+        "tests": ["TP-6a (planned): live cacaosim unmod-PyWFS NCPA passive Newton nulling & milk-mltools C unit"],
         "metrics": [
-            "Toy 0.3 rad RMS (K=80): R^2 = 0.953-0.999, 0.01-fr self-sync; passive zero-probe DH nulling & OG anchoring <= 1%",
-            "Real 30 s AO3k+SCExAO (100-200 ms, 43-feat multi-sensor): R^2 = 0.97-0.98 Vis, 0.88-0.91 H-band, 0.30-0.43 Lyot Coro",
+            "mod=0 PyWFS @ 0.20 rad (SR 96.1%): R^2 = 1.000/0.996/0.986 clean; 0.979/0.911/0.715 @ 10^4 ph/fr (vs 0.144 core for mod=3), 0.002-fr sync",
+            "Passive unified control @ 10^4 ph/fr: Strehl 96.2%->99.997%, DH 1.68e-4->3.40e-7 (494x), zero-probe physical OG err <= 0.15%",
+            "Real 30 s unmod AO3k+SCExAO (100-200 ms, 43-feat multi-sensor): R^2 = 0.97-0.98 Vis, 0.88-0.91 H-band, 0.30-0.43 Lyot Coro",
         ],
         "related_reports": ["wfspsf_hessian_report"],
     },
