@@ -3005,6 +3005,230 @@ def _build_dm64_3drm_specs(out_dir: Path, src_dir: Path | None) -> dict[str, dic
     return out
 
 
+def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
+    """Build static-consistent dynamic chart specs for the WFS-to-PSF Linear + Hessian report."""
+    out: dict[str, dict[str, object]] = {}
+
+    # Figure 6: 2x2 Physics Ceiling, Ideal Coronagraph, Fixed quad2, and PSF-Guided Mode Ranking
+    _, hrows = _read_csv_rows(out_dir / "wfspsf_hermite_ceiling.csv")
+    _, qrows = _read_csv_rows(out_dir / "wfspsf_quad2_fixed_channels.csv")
+    _, mrows = _read_csv_rows(out_dir / "wfspsf_mode_truncation_pls.csv")
+    f6_panels: list[dict[str, object]] = []
+    if hrows:
+        xs_h = [_r(_sf(r.get("wf_rms_rad")), 2) for r in hrows]
+        f6_panels.append(
+            {
+                "type": "line",
+                "title": "(a) Diffraction Ceiling in Halo (4–8 λ/D)",
+                "x_label": "Wavefront Residual RMS σ [rad]",
+                "y_label": "Held-Out R²",
+                "x": xs_h,
+                "series": [
+                    {"name": "Poisson ceiling (σ²/(e^σ²−1))²", "y": [_r(_sf(r.get("poisson_ceiling_deg1")), 4) for r in hrows], "color": "#0f172a", "dash": "dotted"},
+                    {"name": "Linear (deg 1)", "y": [_r(_sf(r.get("lin_4_8")), 4) for r in hrows], "color": "#ea580c", "dash": "dashed", "points": True},
+                    {"name": "Hessian poly2 (deg 2)", "y": [_r(_sf(r.get("poly2_4_8")), 4) for r in hrows], "color": "#1d4ed8", "points": True, "width": 2.3},
+                    {"name": "poly2 + 2Re(E1* E2) [cubic]", "y": [_r(_sf(r.get("poly2_plus_e1e2_4_8")), 4) for r in hrows], "color": "#7c3aed", "points": True},
+                    {"name": "Exact quad2 |E0+E1+E2|²", "y": [_r(_sf(r.get("quad2_exact_4_8")), 4) for r in hrows], "color": "#059669", "points": True},
+                    {"name": "Exact cub2 |E0..E3|²", "y": [_r(_sf(r.get("cub2_exact_4_8")), 4) for r in hrows], "color": "#0f766e"},
+                ],
+            }
+        )
+        f6_panels.append(
+            {
+                "type": "line",
+                "title": "(b) Ideal Coronagraph (4–8 λ/D) vs Unocculted",
+                "x_label": "Wavefront Residual RMS σ [rad]",
+                "y_label": "Held-Out R²",
+                "x": xs_h,
+                "series": [
+                    {"name": "Unocculted poly2 (with E0*E1)", "y": [_r(_sf(r.get("poly2_4_8")), 4) for r in hrows], "color": "#1d4ed8", "dash": "dashed", "points": True},
+                    {"name": "Ideal Coro poly2 == aff2 |E1|²", "y": [_r(_sf(r.get("coro_poly2_4_8")), 4) for r in hrows], "color": "#dc2626", "points": True, "width": 2.3},
+                    {"name": "Ideal Coro quad2 |E1+E2|²", "y": [_r(_sf(r.get("coro_quad2_4_8")), 4) for r in hrows], "color": "#059669", "points": True, "width": 2.3},
+                    {"name": "Ideal Coro cub2 |E1+E2+E3|²", "y": [_r(_sf(r.get("coro_cub2_4_8")), 4) for r in hrows], "color": "#0f766e", "points": True},
+                ],
+            }
+        )
+    if qrows:
+        xs_q = [_r(_sf(r.get("wf_rms_rad")), 2) for r in qrows]
+        f6_panels.append(
+            {
+                "type": "line",
+                "title": "(c) Fixing quad2 Optimization (4–8 λ/D Median R²)",
+                "x_label": "Wavefront Residual RMS σ [rad]",
+                "y_label": "Median Per-Pixel R²",
+                "x": xs_q,
+                "series": [
+                    {"name": "Hessian poly2", "y": [_r(_sf(r.get("poly2_med_4_8")), 4) for r in qrows], "color": "#1d4ed8", "dash": "dashed", "points": True},
+                    {"name": "Original exp_channels.py (buggy)", "y": [_r(_sf(r.get("quad2_old_med_4_8")), 4) for r in qrows], "color": "#ea580c", "dash": "dashed", "points": True},
+                    {"name": "Fixed per-pixel regularized quad2", "y": [_r(_sf(r.get("quad2_fixed_med_4_8")), 4) for r in qrows], "color": "#059669", "points": True, "width": 2.5},
+                    {"name": "Exact quad2 ceiling", "y": [_r(_sf(r.get("quad2_exact_med_4_8")), 4) for r in qrows], "color": "#0f172a", "dash": "dotted", "points": True},
+                ],
+            }
+        )
+    if mrows:
+        xs_m = [_r(_sf(r.get("k_kept")), 0) for r in mrows]
+        f6_panels.append(
+            {
+                "type": "line",
+                "title": "(d) Mode Truncation at 0.3 rad: PLS/CCA vs WFS-PCA",
+                "x_label": "Kept WFS Modes K (of 80 Excited)",
+                "y_label": "Held-Out R²",
+                "x": xs_m,
+                "series": [
+                    {"name": "Oracle KL modes (core)", "y": [_r(_sf(r.get("true_core")), 4) for r in mrows], "color": "#475569", "dash": "dotted", "points": True},
+                    {"name": "Naive WFS-PCA (core — loses TT)", "y": [_r(_sf(r.get("wfs_pca_core")), 4) for r in mrows], "color": "#dc2626", "dash": "dashed", "points": True},
+                    {"name": "Passive PSF-guided PLS/CCA (core)", "y": [_r(_sf(r.get("psf_guided_core")), 4) for r in mrows], "color": "#1d4ed8", "points": True, "width": 2.5},
+                    {"name": "Naive WFS-PCA (1.25–4 λ/D)", "y": [_r(_sf(r.get("wfs_pca_1p25_4")), 4) for r in mrows], "color": "#ea580c", "dash": "dotted", "points": True},
+                    {"name": "Passive PSF-guided PLS/CCA (1.25–4 λ/D)", "y": [_r(_sf(r.get("psf_guided_1p25_4")), 4) for r in mrows], "color": "#059669", "points": True},
+                ],
+            }
+        )
+    if f6_panels:
+        out["fig6_physics_ceiling_and_fixes.png"] = {
+            "id": "wfspsf_fig6",
+            "type": "multi",
+            "cols": 2,
+            "share_x": False,
+            "panels": f6_panels,
+        }
+
+    # Figure 7: Static default (contains 2D pupil NCPA phase & 2D coro DH images) + interactive quantitative curves
+    _, urows = _read_csv_rows(out_dir / "wfspsf_unified_control_demo.csv")
+    _, ogrows = _read_csv_rows(out_dir / "wfspsf_og_anchoring.csv")
+    f7_panels: list[dict[str, object]] = []
+    if urows:
+        xs_u = [_r(_sf(r.get("iter")), 0) for r in urows]
+        f7_panels.append(
+            {
+                "type": "line",
+                "title": "(c) Passive Newton Strehl Lock & NCPA Collapse",
+                "x_label": "Passive Telemetry Iteration",
+                "y_label": "Strehl Ratio [%]",
+                "y_unit": "%",
+                "y2_label": "Residual NCPA [rad RMS]",
+                "y2_unit": "rad",
+                "x": xs_u,
+                "series": [
+                    {"name": "Static Strehl [%]", "y": [_r((_sf(r.get("strehl_static")) or 0.0) * 100.0, 2) for r in urows], "color": "#1d4ed8", "points": True, "width": 2.3},
+                    {"name": "Long-exp Strehl [%]", "y": [_r((_sf(r.get("strehl_long_exp")) or 0.0) * 100.0, 2) for r in urows], "color": "#2563eb", "dash": "dashed", "points": True},
+                    {"name": "Residual NCPA [rad]", "y": [_r(_sf(r.get("ncpa_rms_psf_rad")), 4) for r in urows], "color": "#dc2626", "points": True, "y_axis": 2},
+                ],
+            }
+        )
+        f7_panels.append(
+            {
+                "type": "line",
+                "title": "(h) Passive Coronagraphic Dark-Hole Contrast (1.5–6 λ/D)",
+                "x_label": "Passive Telemetry Iteration",
+                "y_label": "Mean DH Contrast (I / I_DL,peak)",
+                "log_y": True,
+                "x": xs_u,
+                "series": [
+                    {"name": "Static NCPA DH Contrast", "y": [_r(_sf(r.get("dh_static_contrast")), 6) for r in urows], "color": "#dc2626", "points": True, "width": 2.4},
+                    {"name": "Dynamic LE DH Contrast (σ_turb=0.25)", "y": [_r(_sf(r.get("dh_le_contrast")), 6) for r in urows], "color": "#1d4ed8", "dash": "dashed", "points": True},
+                ],
+            }
+        )
+    if ogrows:
+        xs_og = [_r(_sf(r.get("g_true")), 3) for r in ogrows]
+        f7_panels.append(
+            {
+                "type": "line",
+                "title": "(d) Focal-Plane Optical-Gain Anchoring (No DM Probes)",
+                "x_label": "True WFS Optical Gain g_true",
+                "y_label": "Recovered Optical Gain g_hat",
+                "x": xs_og,
+                "series": [
+                    {"name": "Exact 1:1", "y": xs_og, "color": "#475569", "dash": "dotted"},
+                    {"name": "From ||g_fit|| (linear)", "y": [_r(_sf(r.get("g_est_linear")), 4) for r in ogrows], "color": "#1d4ed8", "points": True},
+                    {"name": "From √||H_fit|| (Hessian)", "y": [_r(_sf(r.get("g_est_hessian")), 4) for r in ogrows], "color": "#059669", "dash": "dashed", "points": True},
+                ],
+            }
+        )
+    if f7_panels:
+        out["fig7_unified_ncpa_and_coro_control.png"] = {
+            "id": "wfspsf_fig7",
+            "default_view": "static",
+            "type": "multi",
+            "cols": 2,
+            "share_x": False,
+            "panels": f7_panels,
+        }
+
+    # Figure 8: Real 30 s AO3k+SCExAO telemetry validation (Lag scan, Exposure scaling, 30 s peak tracking)
+    _, lrows = _read_csv_rows(out_dir / "wfspsf_real_ao3k_lag_scan.csv")
+    _, erows = _read_csv_rows(out_dir / "wfspsf_real_ao3k_telemetry.csv")
+    mjson = load_json_safe(out_dir / "wfspsf_hessian_metrics.json")
+    f8_panels: list[dict[str, object]] = []
+    if lrows:
+        xs_l = [_r(_sf(r.get("lag_ms")), 2) for r in lrows]
+        f8_panels.append(
+            {
+                "type": "line",
+                "title": "(a) Real 30 s Telemetry Lag Scan",
+                "x_label": "Trial Lag τ [ms]",
+                "y_label": "Held-Out R² (Top 15 PSF PCA Modes)",
+                "x": xs_l,
+                "series": [
+                    {"name": "LLOWFS(14) → NIR (Linear)", "y": [_r(_sf(r.get("llowfs_to_nir_lin")), 4) for r in lrows], "color": "#ea580c", "dash": "dashed"},
+                    {"name": "LLOWFS(14) → NIR (Hessian)", "y": [_r(_sf(r.get("llowfs_to_nir_quad")), 4) for r in lrows], "color": "#1d4ed8", "width": 2.3},
+                    {"name": "WFS2(25) → Vis (Linear ≈ 0)", "y": [_r(_sf(r.get("wfs2_to_vis_lin")), 4) for r in lrows], "color": "#dc2626", "dash": "dotted"},
+                    {"name": "WFS2(25) → Vis (Hessian)", "y": [_r(_sf(r.get("wfs2_to_vis_quad")), 4) for r in lrows], "color": "#059669", "width": 2.2},
+                ],
+            }
+        )
+    if erows:
+        exp_series: list[dict[str, object]] = []
+        for cam, lbl, clr in (
+            ("psf_vis_final", "Vis I-band (0.75 μm)", "#1d4ed8"),
+            ("psf_nir_final", "NIR H-band (1.65 μm)", "#059669"),
+            ("psf_nir_coro", "H-band 3 λ/D Lyot Coro", "#dc2626"),
+        ):
+            sub = sorted([r for r in erows if r.get("camera") == cam], key=lambda x: float(x.get("exposure_ms") or 0))
+            if sub:
+                xs_e = [_r(_sf(r.get("exposure_ms")), 0) for r in sub]
+                exp_series.append({"name": f"{lbl} (Struct Quad 43 f.)", "x": xs_e, "y": [_r(_sf(r.get("r2_struct_all")), 4) for r in sub], "color": clr, "points": True, "width": 2.3})
+                exp_series.append({"name": f"{lbl} (Linear LLOWFS)", "x": xs_e, "y": [_r(_sf(r.get("r2_lin_all")), 4) for r in sub], "color": clr, "dash": "dashed", "points": True})
+        f8_panels.append(
+            {
+                "type": "line",
+                "title": "(b) Exposure Scaling Across Science Cameras",
+                "x_label": "Science Exposure [ms]",
+                "y_label": "Held-Out R²",
+                "log_x": True,
+                "series": exp_series,
+            }
+        )
+    ts_data = (mjson.get("real_telemetry") or {}).get("timeseries_100ms") if isinstance(mjson, dict) else None
+    if isinstance(ts_data, dict) and ts_data.get("t_s"):
+        t_vals = ts_data["t_s"]
+        idxs_t = _downsample_indices(len(t_vals), 260)
+        f8_panels.append(
+            {
+                "type": "line",
+                "title": "(c) 30 s NIR H-Band Peak Tracking (R0 → R1 → R2, 100 ms)",
+                "x_label": "Physical Simulation Time [s]",
+                "y_label": "NIR Core Peak [kADU]",
+                "y_unit": "kADU",
+                "x": [_r(_sf(t_vals[i]), 2) for i in idxs_t],
+                "series": [
+                    {"name": "NIR Peak True", "y": [_r((_sf(ts_data["nir_peak_true"][i]) or 0.0) / 1e3, 3) for i in idxs_t], "color": "#0f172a"},
+                    {"name": "NIR Peak Rebuilt (43-f. Quad)", "y": [_r((_sf(ts_data["nir_peak_pred"][i]) or 0.0) / 1e3, 3) for i in idxs_t], "color": "#059669", "dash": "dashed"},
+                ],
+            }
+        )
+    if f8_panels:
+        out["fig8_real_ao3k_scexao_validation.png"] = {
+            "id": "wfspsf_fig8",
+            "type": "multi",
+            "cols": 2,
+            "share_x": False,
+            "panels": f8_panels,
+        }
+
+    return out
+
+
 def _build_csv_pivot_spec(out_dir: Path, slug: str) -> dict[str, object] | None:
     """Build an interactive CSV Dataset Pivot Explorer for all CSVs in a tech report."""
     csv_paths = sorted(out_dir.glob("*.csv"))
@@ -3073,6 +3297,7 @@ def extract_tech_report_dynamic_charts(
     charts.update(_build_framerate_specs(out_slug_dir))
     charts.update(_build_predictive_report_specs(out_slug_dir))
     charts.update(_build_dm64_3drm_specs(out_slug_dir, src_dir))
+    charts.update(_build_wfspsf_hessian_specs(out_slug_dir))
 
     # Generic fallback ONLY for unknown future tech reports with exact <fig>.png <-> <fig>.csv stem match
     known_curated_slugs = {
@@ -3085,6 +3310,7 @@ def extract_tech_report_dynamic_charts(
         "dm_dynamics_report",
         "dm_preshaper_demo",
         "dm64_dyn_rm_calib",
+        "wfspsf_hessian_report",
     }
     if slug not in known_curated_slugs:
         for png in sorted(out_slug_dir.glob("*.png")):

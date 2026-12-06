@@ -1742,15 +1742,19 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "stages": ["stg2", "2stg"],
         "summary": "Streaming quadratic WFS-to-focal-plane speckle model for NCPA & optical-gain anchoring.",
         "details": [
-            "Models focal-plane speckle intensity as a streaming linear + quadratic Hessian "
-            "function of modal WFS residuals. Behind a Lyot coronagraph where unaberrated `E_0` "
-            "vanishes, rank-2 speckle channels dominate, providing a focal-plane truth anchor "
-            "that WFS-only self-learning cannot supply.",
-            "Offline feasibility study (`algo/wfspsf_hessian`) achieved R^2 = 0.95-0.999 and "
-            "0.01-frame lag recovery; next step is coronagraphic telemetry evaluation and "
-            "structured-channel deployment in `milk-mltools`.",
+            "Unifies PSF/speckle reconstruction and focal-plane wavefront control inside one passively "
+            "learned Linear + Hessian (`I = c + g.a + a^T H a`) or structured two-channel operator. "
+            "Averaging the quadratic features `z(a)` over slow science exposures keeps the model exact "
+            "even when closed-loop predictive control whitens linear residuals, while summing `(g, H)` "
+            "over the PSF core or coronagraphic dark hole yields closed-form passive Newton NCPA / "
+            "dark-hole nulling steps (`a* = -0.5 H^-1 g`, zero DM probing) plus focal-plane optical-gain anchoring.",
+            "Toy study (`algo/wfspsf_hessian`) achieved R^2 = 0.953-0.999 at 0.3 rad RMS and 0.01-frame "
+            "lag recovery; root-cause Hermite audit identified the Poisson speckle ceiling above 0.5 rad, "
+            "fixed per-pixel `quad2` optimization (+10 pp at 0.7 rad), and cured modulated-PyWFS tip/tilt "
+            "truncation via passive PSF-guided PLS/CCA ranking. Real 30 s AO3k+SCExAO telemetry validation "
+            "demonstrated 43-feature multi-sensor structured quadratic fusion (`LLOWFS + WFS1/2` radial energies).",
         ],
-        "units": ["algo/wfspsf_hessian (prototype -> milk-mltools planned)"],
+        "units": ["algo/wfspsf_hessian", "scripts/studies/wfspsf_hessian (milk-mltools C port planned)"],
         "variants": [
             {
                 "code": "HESS/QUAD",
@@ -1758,8 +1762,13 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
                 "flags": ["--save-telemetry"],
             },
             {
+                "code": "HESS/STRUCT",
+                "summary": "Multi-sensor structured quadratic fusion (LLOWFS + WFS1/2 radial energy bands, 43 features, scales to K > 1000).",
+                "flags": ["--save-telemetry"],
+            },
+            {
                 "code": "HESS/2CH",
-                "summary": "Scalable structured two-channel speckle model for coronagraphs (K > 80).",
+                "summary": "Per-pixel regularized two-channel (`quad2` / rank-2 coronagraphic) & differentiable MFT scaling path.",
                 "flags": ["--save-telemetry"],
             },
         ],
@@ -1770,10 +1779,16 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "cli_flags": ["--save-telemetry", "--psf-navg"],
         "env_vars": [],
         "fps_refs": [],
-        "sources": [("cacao-work", "algo/wfspsf_hessian/README.md")],
-        "tests": ["TP-6a (planned): sub-0.05 fr WFS-PSF lag & coronagraphic speckle R^2 > 0.85"],
-        "metrics": ["Toy benchmark: R^2 = 0.95-0.999 at 0.3 rad RMS, 0.01-frame lag recovery"],
-        "related_reports": [],
+        "sources": [
+            ("cacao-work", "algo/wfspsf_hessian/README.md"),
+            ("cacao-work", "scripts/studies/wfspsf_hessian/experiments.py"),
+        ],
+        "tests": ["TP-6a (planned): live cacaosim NCPA passive Newton nulling & milk-mltools C unit"],
+        "metrics": [
+            "Toy 0.3 rad RMS (K=80): R^2 = 0.953-0.999, 0.01-fr self-sync; passive zero-probe DH nulling & OG anchoring <= 1%",
+            "Real 30 s AO3k+SCExAO (100-200 ms, 43-feat multi-sensor): R^2 = 0.97-0.98 Vis, 0.88-0.91 H-band, 0.30-0.43 Lyot Coro",
+        ],
+        "related_reports": ["wfspsf_hessian_report"],
     },
 ]
 
