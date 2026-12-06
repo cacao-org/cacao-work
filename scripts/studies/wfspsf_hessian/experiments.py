@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Olivier Guyon et al
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Non-Modulated SCExAO Pyramid WFS (`mod = 0 lambda/D`) Small-Aberration Hessian Study.
+"""Non-Modulated SCExAO Pyramid WFS (`mod = 0 lambda/D`) Small-Aberration Hessian Study
+under the Per-Pixel E0-Aligned Complex Pupil Field (Real + Imaginary / Amplitude + Phase) Formalism.
 
 Uses the exact `cacaosim` SCExAO optical configuration (`ao3k_scexao.bench`,
 `ao3k_scexao_2stage_opt_ttm1hz`):
@@ -10,6 +11,10 @@ Uses the exact `cacaosim` SCExAO optical configuration (`ao3k_scexao.bench`,
     3.75 px inter-pupil gap + central diffraction diamond; r = 0.9990 vs `pyrwfs_ref_stg2.fits`)
   - SCExAO science focal plane (`2.50 px / (lambda/D)`) + real 3.0 l/D Babinet Lyot coronagraph
     (`lyot_outer = 0.85`, `lyot_obs = 0.38`, `lyot_spider_w = 0.040`)
+  - Joint real (m_k / amplitude) + imaginary (n_l / phase) pupil aberrations (Eq. 1 & Eq. 7)
+  - Per-pixel E0-aligned co-linear / perpendicular field decomposition (Eqs. 2-6):
+        E_tilde(u, t) = A0(u) + dE_par(u, t) + i * dE_perp(u, t)
+        I(u, t)       = A0(u)^2 + 2 A0(u) dE_par(u, t) + dE_par(u, t)^2 + dE_perp(u, t)^2
   - Real 30 s unmodulated 3-stage Subaru AO3k + SCExAO GPU HIL telemetry validation.
 """
 
@@ -43,9 +48,9 @@ from .scexao_optics import FastPCA, SCExAOOptics  # noqa: E402
 # ---------------------------------------------------------------------------
 
 
-def _mode_sigmas(k: int, rms_rad: float, exponent: float = 5.0 / 6.0) -> np.ndarray:
+def _mode_sigmas(k: int, rms_val: float, exponent: float = 5.0 / 6.0) -> np.ndarray:
     s = np.arange(1, k + 1, dtype=np.float64) ** (-exponent)
-    return s * (rms_rad / float(np.linalg.norm(s)))
+    return s * (rms_val / float(np.linalg.norm(s)))
 
 
 def _zone_r2(err_px: np.ndarray, sst_px: np.ndarray, r: np.ndarray) -> dict[str, float]:
@@ -70,9 +75,25 @@ def _add_photon_noise(wfs: np.ndarray, nph: float, rng: np.random.Generator) -> 
 
 
 def _whiten_poisson(wfs: np.ndarray, w_ref_mean: np.ndarray) -> np.ndarray:
-    """Unsupervised photon-noise whitening: `(w - <w>) / sqrt(<w> + eps)` makes Poisson variance isotropic."""
+    """Eq. (10) unsupervised photon-noise whitening: `(w - <w>) / sqrt(max(<w>, eps))`."""
     inv_sq = (1.0 / np.sqrt(np.maximum(w_ref_mean.astype(np.float64), 1e-6))).astype(np.float32)
     return (wfs - w_ref_mean.astype(np.float32)[None, :]) * inv_sq[None, :]
+
+
+def _fast_quad_solve(
+    z_tr: np.ndarray, y_tr: np.ndarray, ridge: float, *, g_pre: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Float32 BLAS sgemm -> float64 Cholesky solve (matches `hessmodel.QuadFit`, ~4x faster)."""
+    z32 = np.ascontiguousarray(z_tr, dtype=np.float32)
+    g = (z32.T @ z32).astype(np.float64) if g_pre is None else g_pre
+    if np.iscomplexobj(y_tr):
+        yr = (z32.T @ np.ascontiguousarray(y_tr.real, dtype=np.float32)).astype(np.float64)
+        yi = (z32.T @ np.ascontiguousarray(y_tr.imag, dtype=np.float32)).astype(np.float64)
+        th_r = hm.solve(g, yr, len(z32), ridge=ridge)
+        th_i = hm.solve(g, yi, len(z32), ridge=ridge)
+        return th_r + 1j * th_i, g
+    r_mat = (z32.T @ np.ascontiguousarray(y_tr, dtype=np.float32)).astype(np.float64)
+    return hm.solve(g, r_mat, len(z32), ridge=ridge), g
 
 
 def _fit_eval_quad(
@@ -87,8 +108,8 @@ def _fit_eval_quad(
 ) -> tuple[dict[str, float], np.ndarray | None]:
     z_tr = hm.quad_features(a_tr)
     z_te = hm.quad_features(a_te)
-    th = hm.solve(z_tr.T @ z_tr, z_tr.T @ y_tr, len(a_tr), ridge=ridge)
-    pred = z_te @ th
+    th, _ = _fast_quad_solve(z_tr, y_tr, ridge=ridge)
+    pred = (z_te.astype(np.float32) @ th.astype(np.float32)).astype(np.float64)
     err = hm.sse(pred, y_te)
     sst = hm.sse(y_te.mean(0)[None], y_te)
     res = _zone_r2(err, sst, r)
@@ -113,12 +134,38 @@ def _fit_eval_lin(
     return _zone_r2(hm.sse(pred, y_te), hm.sse(y_te.mean(0)[None], y_te), r)
 
 
-def _psf_guided_pls_basis(w_tr: np.ndarray, psf_tr: np.ndarray, k_out: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _linear_state_r2(
+    a_tr: np.ndarray,
+    a_te: np.ndarray,
+    b_tr: np.ndarray,
+    b_te: np.ndarray,
+    km: int,
+    ridge: float = 1e-5,
+) -> tuple[float, float, float]:
+    """Held-out linear recoverability R^2 of real (b_m), imag (b_n), and joint (b_m, b_n) states."""
+    k_in = a_tr.shape[1]
+    xl = np.column_stack([np.ones(len(a_tr)), a_tr])
+    xt = np.column_stack([np.ones(len(a_te)), a_te])
+    g = xl.T @ xl
+    g[1:, 1:] += ridge * len(a_tr) * np.eye(k_in)
+    w = np.linalg.solve(g, xl.T @ b_tr)
+    bh = xt @ w
+
+    def _r2(bt: np.ndarray, bp: np.ndarray) -> float:
+        den = float(((bt - bt.mean(0)) ** 2).sum())
+        return float(1.0 - float(((bt - bp) ** 2).sum()) / max(den, 1e-30))
+
+    return _r2(b_te[:, :km], bh[:, :km]), _r2(b_te[:, km:], bh[:, km:]), _r2(b_te, bh)
+
+
+def _psf_guided_pls_basis(
+    w_tr: np.ndarray, psf_tr: np.ndarray, k_out: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Passive PSF-guided PLS/CCA mode ranking (cures mod=3 tip/tilt truncation)."""
     w_mean = w_tr.mean(0, dtype=np.float64)
     w_c = (w_tr - w_mean.astype(np.float32)[None, :]).astype(np.float32)
     pca_w = FastPCA().fit(w_c, k_max=k_out)
-    u_w = pca_w.transform(w_c, k_out)  # (N, k_out) whitened
+    u_w = pca_w.transform(w_c, k_out)
     pca_p = FastPCA().fit(psf_tr.astype(np.float32), k_max=30)
     u_p = pca_p.transform(psf_tr.astype(np.float32), 30)
     cov_wp = (u_w.T @ u_p) / float(len(u_w))
@@ -129,51 +176,69 @@ def _psf_guided_pls_basis(w_tr: np.ndarray, psf_tr: np.ndarray, k_out: int) -> t
     return w_mean, basis_w.astype(np.float64), z_std
 
 
-def _ideal_coro_field_r2(
+def _ideal_coro_amp_phase_field_r2(
     opt: SCExAOOptics,
-    b_tr: np.ndarray,
-    b_te: np.ndarray,
-    coro_tr: np.ndarray,
-    coro_te: np.ndarray,
+    bm_tr: np.ndarray,
+    bn_tr: np.ndarray,
+    bm_te: np.ndarray,
+    bn_te: np.ndarray,
+    modes_m: np.ndarray,
+    modes_n: np.ndarray,
+    alpha0: np.ndarray,
+    phi0: np.ndarray,
 ) -> tuple[dict[str, float], dict[str, float]]:
-    """Exact rank-2 (`|E_1|^2`, 2K params/px) vs `quad2` (`|E_1+E_2|^2`) on ideal Subaru coronagraph."""
-    m32 = opt._modes32[: b_tr.shape[1]]
+    """Ideal Subaru coronagraph (`E - E_mean`) with joint amp+phase: Rank-2 `|E1|^2` vs `quad2`."""
+    mm32 = np.ascontiguousarray(modes_m.astype(np.float32))
+    mn32 = np.ascontiguousarray(modes_n.astype(np.float32))
+    a0 = alpha0.astype(np.float32)
+    p0 = phi0.astype(np.float32)
+    sc = np.float32(np.sqrt(opt.psf_norm))
 
-    def _foc_field(b_arr: np.ndarray, e_mean: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
-        nb = len(b_arr)
-        ef = np.empty((nb, opt.npsf), dtype=np.complex64)
+    def _pup_batch(bm_b: np.ndarray, bn_b: np.ndarray) -> np.ndarray:
+        nb = len(bm_b)
+        amp = np.maximum(1.0 + a0[None, :] + bm_b.astype(np.float32) @ mm32, 0.0)
+        phi = p0[None, :] + bn_b.astype(np.float32) @ mn32
+        ef = np.zeros((nb, opt.nwf * opt.nwf), dtype=np.complex64)
+        ef[:, opt.pidx] = (amp * opt.pamp[None, :]) * np.exp(1j * phi)
+        return ef.reshape(nb, opt.nwf, opt.nwf)
+
+    def _foc_field(
+        bm_a: np.ndarray, bn_a: np.ndarray, e_mean: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        nb = len(bm_a)
         if e_mean is None:
             es = np.zeros((opt.nwf, opt.nwf), dtype=np.complex128)
             for i0 in range(0, nb, 256):
-                es += opt._pupil_fields(b_arr[i0 : i0 + 256].astype(np.float32) @ m32).sum(0)
+                es += _pup_batch(bm_a[i0 : i0 + 256], bn_a[i0 : i0 + 256]).sum(0)
             e_mean = (es / float(nb)).astype(np.complex64)
-        sc = np.float32(np.sqrt(opt.psf_norm))
+        ef = np.empty((nb, opt.npsf), dtype=np.complex64)
         for i0 in range(0, nb, 256):
             i1 = min(nb, i0 + 256)
-            e2 = opt._pupil_fields(b_arr[i0:i1].astype(np.float32) @ m32) - e_mean[None, :, :]
+            e2 = _pup_batch(bm_a[i0:i1], bn_a[i0:i1]) - e_mean[None, :, :]
             fc = np.matmul(np.matmul(opt._mft_sci, e2), opt._mft_sci_t) * sc
             ef[i0:i1] = fc.reshape(i1 - i0, -1)
         return ef, e_mean
 
-    ef_tr, em = _foc_field(b_tr)
-    ef_te, _ = _foc_field(b_te, e_mean=em)
-    std_b = np.maximum(b_tr.std(0), 1e-12)
-    a_tr = b_tr / std_b[None, :]
-    a_te = b_te / std_b[None, :]
+    ef_tr, em = _foc_field(bm_tr, bn_tr)
+    ef_te, _ = _foc_field(bm_te, bn_te, e_mean=em)
+    coro_te = (ef_te.real**2 + ef_te.imag**2).astype(np.float64)
+    b_tr = np.hstack([bm_tr, bn_tr]).astype(np.float64)
+    b_te = np.hstack([bm_te, bn_te]).astype(np.float64)
+    sd = np.maximum(b_tr.std(0), 1e-12)
+    a_tr = b_tr / sd[None, :]
+    a_te = b_te / sd[None, :]
     sst = hm.sse(coro_te.mean(0)[None], coro_te)
 
-    # Rank-2 linear-in-field (`|E_1|^2`, 2K params/px)
     x1_tr = np.column_stack([np.ones(len(a_tr)), a_tr])
     x1_te = np.column_stack([np.ones(len(a_te)), a_te])
     w1 = np.linalg.solve(x1_tr.T @ x1_tr + 1e-6 * np.eye(x1_tr.shape[1]), x1_tr.T @ ef_tr)
-    p1 = np.abs(x1_te @ w1) ** 2
+    p1 = (np.abs(x1_te @ w1) ** 2).astype(np.float64)
     r2_rank2 = _zone_r2(hm.sse(p1, coro_te), sst, opt.psf_r)
 
-    # Quadratic-in-field (`|E_1 + E_2|^2`)
     z_tr = hm.quad_features(a_tr)
     z_te = hm.quad_features(a_te)
-    w2 = hm.solve(z_tr.T @ z_tr, z_tr.T @ ef_tr, len(a_tr), ridge=1e-6)
-    p2 = np.abs(z_te @ w2) ** 2
+    w2, _ = _fast_quad_solve(z_tr, ef_tr, ridge=1e-6)
+    p2 = (np.abs(z_te.astype(np.float32) @ w2.astype(np.complex64)) ** 2).astype(np.float64)
     r2_quad2 = _zone_r2(hm.sse(p2, coro_te), sst, opt.psf_r)
     return r2_rank2, r2_quad2
 
@@ -197,155 +262,273 @@ def _coro_ar1_timeseries(
 
 
 # ---------------------------------------------------------------------------
-# 1. Core SCExAO Non-Modulated Small-Aberration & Photon-Noise Study
+# 1. Core SCExAO Non-Modulated Complex-Field (Amp + Phase) Small-Aberration Study
 # ---------------------------------------------------------------------------
 
 
 def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
-    """Run all SCExAO close-packed non-modulated PyWFS small-aberration experiments."""
+    """Run all SCExAO close-packed non-modulated PyWFS experiments under the new E0-aligned
+    real (m_k / amplitude) + imaginary (n_l / phase) formalism (Eqs. 1-20)."""
     t0 = time.time()
     n_workers = int(os.environ.get("TOY_NPROC", "8"))
-    k = 80
-    opt0 = SCExAOOptics(mod_rad=0.0, kmodes=k, cache_dir=cache_dir, n_workers=n_workers)
-    opt3 = SCExAOOptics(mod_rad=3.0, mod_npts=16, kmodes=k, cache_dir=cache_dir, n_workers=n_workers)
+    km, kn = 40, 40
+    k_tot = km + kn  # 80 joint complex modes (40 real/amp m_k + 40 imag/phase n_l)
+    opt0 = SCExAOOptics(mod_rad=0.0, kmodes=80, cache_dir=cache_dir, n_workers=n_workers)
+    opt3 = SCExAOOptics(mod_rad=3.0, mod_npts=16, kmodes=80, cache_dir=cache_dir, n_workers=n_workers)
+    m_modes = opt0.modes[:km]
+    n_modes = opt0.modes[:kn]
+    r = opt0.psf_r
 
-    # 1A. Modal photon sensitivity & natural PCA rank on SCExAO 120x120 close-packed PyWFS
+    # 1A. Joint Real (m_k, bound 2.0) + Imaginary (n_l, bound sqrt(2)) Fisher & CRLB Sensitivity (Eq. 9)
     eps = 1e-3
-    b_poke = np.zeros((2 * k, k), dtype=np.float32)
-    for j in range(k):
-        b_poke[j, j] = eps
-        b_poke[k + j, j] = -eps
-    w0_poke = opt0.forward(b_poke, want_psf=False, want_wfs=True)["wfs"]
-    w3_poke = opt3.forward(b_poke, want_psf=False, want_wfs=True)["wfs"]
-    j0 = (w0_poke[:k].astype(np.float64) - w0_poke[k:].astype(np.float64)) / (2.0 * eps)
-    j3 = (w3_poke[:k].astype(np.float64) - w3_poke[k:].astype(np.float64)) / (2.0 * eps)
-    w0_ref = opt0.wfs_ref_2d.ravel()
-    w3_ref = opt3.wfs_ref_2d.ravel()
-    s_unit = _mode_sigmas(k, 1.0)
+    bm_p = np.zeros((2 * km, km), dtype=np.float32)
+    bn_p = np.zeros((2 * kn, kn), dtype=np.float32)
+    for k in range(km):
+        bm_p[k, k] = eps
+        bm_p[km + k, k] = -eps
+    for l in range(kn):
+        bn_p[l, l] = eps
+        bn_p[kn + l, l] = -eps
 
-    def _sens_stats(j_mat: np.ndarray, w_ref: np.ndarray, idx: np.ndarray) -> dict[str, Any]:
-        jm = j_mat[:, idx]
-        i0 = np.maximum(w_ref[idx], 1e-12)
-        sens = np.sqrt((jm**2 / i0[None, :]).sum(1))
-        # Exact photon-whitened PCA ordering under Kolmogorov modal variance s_unit^2
-        jm_w = jm / np.sqrt(i0)[None, :]
-        cov_m = (jm_w * s_unit[:, None]) @ (jm_w * s_unit[:, None]).T
-        ev, vec = np.linalg.eigh(cov_m)
-        order = np.argsort(ev)[::-1]
-        vec_ord = vec[:, order]
-        pca_rank = [int(np.argmax(np.abs(vec_ord[m, :]))) for m in range(k)]
+    def _joint_sens_stats(opt: SCExAOOptics, idx: np.ndarray) -> dict[str, Any]:
+        wm = opt.forward_complex(bm_p, None, modes_m=m_modes, want_psf=False, want_wfs=True)["wfs"].astype(np.float64)
+        wn = opt.forward_complex(None, bn_p, modes_n=n_modes, want_psf=False, want_wfs=True)["wfs"].astype(np.float64)
+        wref = np.maximum(opt.wfs_ref_2d.ravel()[idx], 1e-12)
+        jm = ((wm[:km, idx] - wm[km:, idx]) / (2.0 * eps)) / np.sqrt(wref)[None, :]
+        jn = ((wn[:kn, idx] - wn[kn:, idx]) / (2.0 * eps)) / np.sqrt(wref)[None, :]
+        sm_single = np.sqrt((jm**2).sum(1))
+        sn_single = np.sqrt((jn**2).sum(1))
+        # Joint Cramér-Rao Bound when simultaneously estimating ALL km amp + kn phase modes!
+        j_all = np.vstack([jm, jn])
+        cov_inv = np.linalg.inv(j_all @ j_all.T + 1e-12 * np.eye(k_tot))
+        sm_crlb = 1.0 / np.sqrt(np.maximum(np.diag(cov_inv)[:km], 1e-18))
+        sn_crlb = 1.0 / np.sqrt(np.maximum(np.diag(cov_inv)[km:], 1e-18))
+        # Subspace cross-talk principal cosines between m and n blocks
+        u_m, _, _ = np.linalg.svd(jm.T, full_matrices=False)
+        u_n, _, _ = np.linalg.svd(jn.T, full_matrices=False)
+        cross_sv = np.linalg.svd(u_m.T @ u_n, compute_uv=False)
+        # Normalized-slope singular-value ratio (shows amplitude blindness of classical slopes!)
+        sm_sl = opt.wfs_normalized_slopes(wm)
+        sn_sl = opt.wfs_normalized_slopes(wn)
+        jm_sl = (sm_sl[:km] - sm_sl[km:]) / (2.0 * eps)
+        jn_sl = (sn_sl[:kn] - sn_sl[kn:]) / (2.0 * eps)
+        sv_m_sl = np.linalg.svd(jm_sl, compute_uv=False)
+        sv_n_sl = np.linalg.svd(jn_sl, compute_uv=False)
         return {
             "nwfs_px": int(idx.size),
-            "flux_frac": float(w_ref[idx].sum()),
-            "sens": [float(v) for v in sens],
-            "pca_rank": pca_rank,
-            "median_sens": float(np.median(sens)),
-            "tip_sens": float(sens[0]),
-            "tilt_sens": float(sens[1]),
-            "defocus_sens": float(sens[2]),
-            "tip_rank": pca_rank[0],
-            "tilt_rank": pca_rank[1],
-            "defocus_rank": pca_rank[2],
-            "max_min_ratio": float(sens.max() / max(sens.min(), 1e-9)),
+            "flux_frac": float(opt.wfs_ref_2d.ravel()[idx].sum()),
+            "sm_single": [float(v) for v in sm_single],
+            "sn_single": [float(v) for v in sn_single],
+            "sm_crlb": [float(v) for v in sm_crlb],
+            "sn_crlb": [float(v) for v in sn_crlb],
+            "median_sm_single": float(np.median(sm_single)),
+            "median_sn_single": float(np.median(sn_single)),
+            "median_sm_crlb": float(np.median(sm_crlb)),
+            "median_sn_crlb": float(np.median(sn_crlb)),
+            "tip_sn_single": float(sn_single[0]),
+            "tip_sn_crlb": float(sn_crlb[0]),
+            "defocus_sn_single": float(sn_single[2]),
+            "defocus_sm_single": float(sm_single[2]),
+            "max_min_sn": float(sn_single.max() / max(sn_single.min(), 1e-9)),
+            "max_min_sm": float(sm_single.max() / max(sm_single.min(), 1e-9)),
+            "cross_cos_median": float(np.median(cross_sv)),
+            "cross_cos_max": float(cross_sv.max()),
+            "slope_sv_amp_over_phase": float(np.median(sv_m_sl) / max(float(np.median(sv_n_sl)), 1e-12)),
         }
 
-    sens_mod0_full = _sens_stats(j0, w0_ref, opt0.mask_full_idx)
-    sens_mod0_4pup = _sens_stats(j0, w0_ref, opt0.mask_4pup_idx)
-    sens_mod3_full = _sens_stats(j3, w3_ref, opt3.mask_full_idx)
-    sens_mod3_4pup = _sens_stats(j3, w3_ref, opt3.mask_4pup_idx)
+    sens_mod0_full = _joint_sens_stats(opt0, opt0.mask_full_idx)
+    sens_mod0_4pup = _joint_sens_stats(opt0, opt0.mask_4pup_idx)
+    sens_mod3_full = _joint_sens_stats(opt3, opt3.mask_full_idx)
     print(
-        f"[scexao_study] Sensitivity: mod0_full={sens_mod0_full['median_sens']:.3f} "
-        f"(TT={sens_mod0_full['tip_sens']:.3f}, def={sens_mod0_full['defocus_sens']:.3f}, "
-        f"rank={sens_mod0_full['tip_rank']},{sens_mod0_full['tilt_rank']},{sens_mod0_full['defocus_rank']}) | "
-        f"mod0_4pup={sens_mod0_4pup['median_sens']:.3f} (def={sens_mod0_4pup['defocus_sens']:.3f}) | "
-        f"mod3={sens_mod3_4pup['median_sens']:.3f} (TT={sens_mod3_4pup['tip_sens']:.3f}, "
-        f"rank={sens_mod3_4pup['tip_rank']},{sens_mod3_4pup['tilt_rank']})",
+        f"[scexao_e0] Joint CRLB (40m+40n): mod0_full s_m={sens_mod0_full['median_sm_crlb']:.3f} "
+        f"s_n={sens_mod0_full['median_sn_crlb']:.3f} (TT={sens_mod0_full['tip_sn_crlb']:.3f}, "
+        f"def_n={sens_mod0_full['defocus_sn_single']:.3f}, cross_cos={sens_mod0_full['cross_cos_median']:.3f}) | "
+        f"mod3_full s_m={sens_mod3_full['median_sm_crlb']:.3f} s_n={sens_mod3_full['median_sn_crlb']:.3f} "
+        f"(TT={sens_mod3_full['tip_sn_crlb']:.3f}, cross_cos={sens_mod3_full['cross_cos_median']:.3f})",
         flush=True,
     )
 
-    # 1B. Small-aberration amplitude scan (0.05..0.40 rad RMS) on exact SCExAO Subaru optics
+    # 1B. Small-Aberration Joint Amplitude + Phase Scan (sigma_tot = 0.05..0.40, ratio sigma_m : sigma_n = 1 : 2)
+    # Includes mild static complex NCPA (0.06 amp + 0.12 phase) so E0(u) has non-trivial complex phase everywhere!
     rng = np.random.default_rng(42)
-    n_tr, n_te = 25000, 3000
+    s_unit40 = _mode_sigmas(km, 1.0)
+    b0_m = rng.standard_normal(km) * s_unit40
+    b0_m *= 0.06 / float(np.linalg.norm(b0_m))
+    b0_n = rng.standard_normal(kn) * s_unit40
+    b0_n *= 0.12 / float(np.linalg.norm(b0_n))
+    alpha0_pup = b0_m @ m_modes
+    phi0_pup = b0_n @ n_modes
+    e_pup0 = opt0.pamp.astype(np.complex128) * (1.0 + alpha0_pup) * np.exp(1j * phi0_pup)
+
+    # Exact E0-aligned analytic decomposition (Eqs. 2-5) on both PSF and real 3.0 l/D Lyot!
+    dec_psf = opt0.e0_aligned_decomposition(m_modes, n_modes, e_pup0=e_pup0, use_lyot=False, return_matrices=False)
+    dec_lyot = opt0.e0_aligned_decomposition(m_modes, n_modes, e_pup0=e_pup0, use_lyot=True, return_matrices=False)
+
+    n_tr, n_te = 16000, 2000
     n_tot = n_tr + n_te
-    x_base = rng.standard_normal((n_tot, k))
-    r = opt0.psf_r
+    xm_base = rng.standard_normal((n_tot, km))
+    xn_base = rng.standard_normal((n_tot, kn))
     dh_lyot_m = (r >= 3.5) & (r <= 8.0)
 
     amp_rows: list[dict[str, Any]] = []
     cached_0p2: dict[str, np.ndarray] = {}
 
-    for rms in (0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40):
-        sig = _mode_sigmas(k, rms)
-        b = (x_base * sig[None, :]).astype(np.float32)
-        out0 = opt0.forward(b, want_psf=True, want_wfs=True, want_lyot=True)
-        psf = out0["psf"].astype(np.float64)
-        w0 = out0["wfs"]
-        lyot_psf = out0["lyot"].astype(np.float64)
+    for sig_tot in (0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40):
+        # sigma_m : sigma_n = 1 : 2  =>  sigma_m^2 + sigma_n^2 = sig_tot^2
+        sig_m = sig_tot / np.sqrt(5.0)
+        sig_n = 2.0 * sig_tot / np.sqrt(5.0)
+        bm = (xm_base * (sig_m * s_unit40)[None, :]).astype(np.float32)
+        bn = (xn_base * (sig_n * s_unit40)[None, :]).astype(np.float32)
+        b_all = np.hstack([bm, bn]).astype(np.float64)
+        a_oracle = np.hstack([xm_base, xn_base])
 
-        w0_w = _whiten_poisson(w0, w0[:n_tr].mean(0))
-        pca0 = FastPCA().fit(w0_w[:n_tr], k_max=85)
-        a85 = pca0.transform(w0_w, 85)
-        a80 = a85[:, :k]
-        a_oracle = x_base
+        # (i) Exact Eq. (1) Complex Field forward propagation
+        out_cx = opt0.forward_complex(
+            bm, bn, modes_m=m_modes, modes_n=n_modes, e_pup0=e_pup0, want_psf=True, want_wfs=True, want_lyot=True
+        )
+        psf_cx = out_cx["psf"].astype(np.float64)
+        lyot_cx = out_cx["lyot"].astype(np.float64)
+        w0_cx = out_cx["wfs"]
 
-        # mod=0 PyWFS linear phase recoverability R^2
-        b_tr64, b_te64 = b[:n_tr].astype(np.float64), b[n_tr:].astype(np.float64)
-        xl = np.column_stack([np.ones(n_tr), a80[:n_tr]])
-        xt = np.column_stack([np.ones(n_te), a80[n_tr:]])
-        wl = np.linalg.solve(xl.T @ xl + 1e-6 * np.eye(k + 1), xl.T @ b_tr64)
-        b_hat = xt @ wl
-        wf_lin_r2 = float(
-            1.0 - ((b_te64 - b_hat) ** 2).sum() / max(float(((b_te64 - b_te64.mean(0)) ** 2).sum()), 1e-30)
+        # Exact Eq. (3) verification (A0 + dE_par)^2 + dE_perp^2 AND Co-linear only (A0 + dE_par)^2!
+        bm_te64, bn_te64 = bm[n_tr:].astype(np.float64), bn[n_tr:].astype(np.float64)
+        bm_tr64, bn_tr64 = bm[:n_tr].astype(np.float64), bn[:n_tr].astype(np.float64)
+
+        def _e0_exact_and_colin(dec: dict[str, np.ndarray], y_tr: np.ndarray, y_te: np.ndarray, msk: np.ndarray) -> tuple[float, float, float]:
+            dep_te = bm_te64 @ dec["M_par"][:, msk] + bn_te64 @ dec["N_par"][:, msk]
+            deq_te = bm_te64 @ dec["M_perp"][:, msk] + bn_te64 @ dec["N_perp"][:, msk]
+            a0 = dec["A0"][None, msk]
+            y_exact = (a0 + dep_te) ** 2 + deq_te**2
+            # Co-linear only (A0 + dE_par)^2 + E[dE_perp^2] (K+1 params/px!)
+            deq_tr = bm_tr64 @ dec["M_perp"][:, msk] + bn_tr64 @ dec["N_perp"][:, msk]
+            y_colin = (a0 + dep_te) ** 2 + np.mean(deq_tr**2, axis=0, keepdims=True)
+            # Pure linear c_mean + 2 A0 dE_par
+            y_lin = y_tr[:, msk].mean(0, keepdims=True) + 2.0 * a0 * dep_te
+            sst = float(hm.sse(y_te[:, msk].mean(0)[None], y_te[:, msk]).sum())
+            return (
+                float(1.0 - float(hm.sse(y_lin, y_te[:, msk]).sum()) / max(sst, 1e-30)),
+                float(1.0 - float(hm.sse(y_colin, y_te[:, msk]).sum()) / max(sst, 1e-30)),
+                float(1.0 - float(hm.sse(y_exact, y_te[:, msk]).sum()) / max(sst, 1e-30)),
+            )
+
+        _, colin_psf_4_8, exact_psf_4_8 = _e0_exact_and_colin(dec_psf, psf_cx[:n_tr], psf_cx[n_tr:], (r >= 4.0) & (r < 8.0))
+        _, colin_lyot, exact_lyot = _e0_exact_and_colin(dec_lyot, lyot_cx[:n_tr], lyot_cx[n_tr:], dh_lyot_m)
+
+        # SCExAO mod=0 PyWFS whitened PCA on Eq. (1) complex field
+        w0_cx_wh = _whiten_poisson(w0_cx, w0_cx[:n_tr].mean(0))
+        pca_cx = FastPCA().fit(w0_cx_wh[:n_tr], k_max=85)
+        a85_cx = pca_cx.transform(w0_cx_wh, 85)
+        a80_cx = a85_cx[:, :k_tot]
+        r2_bm_lin, r2_bn_lin, r2_joint_lin = _linear_state_r2(
+            a80_cx[:n_tr], a80_cx[n_tr:], b_all[:n_tr], b_all[n_tr:], km
+        )
+        r2_cx_lin = _fit_eval_lin(a80_cx[:n_tr], psf_cx[:n_tr], a80_cx[n_tr:], psf_cx[n_tr:], r)
+        # Reuse Gram matrix across PSF & Lyot solves for speed
+        z_tr80 = hm.quad_features(a80_cx[:n_tr])
+        z_te80 = hm.quad_features(a80_cx[n_tr:])
+        th_p_cx, g_cx80 = _fast_quad_solve(z_tr80, psf_cx[:n_tr], ridge=1e-5)
+        pred_p_cx = (z_te80.astype(np.float32) @ th_p_cx.astype(np.float32)).astype(np.float64)
+        r2_cx_k80 = _zone_r2(hm.sse(pred_p_cx, psf_cx[n_tr:]), hm.sse(psf_cx[n_tr:].mean(0)[None], psf_cx[n_tr:]), r)
+        r2_cx_k85, _ = _fit_eval_quad(a85_cx[:n_tr], psf_cx[:n_tr], a85_cx[n_tr:], psf_cx[n_tr:], r, ridge=1e-5)
+        th_ly_cx, _ = _fast_quad_solve(z_tr80, lyot_cx[:n_tr, dh_lyot_m], ridge=1e-5, g_pre=g_cx80)
+        sst_ly_cx = hm.sse(lyot_cx[n_tr:, dh_lyot_m].mean(0)[None], lyot_cx[n_tr:, dh_lyot_m]).sum()
+        r2_lyot_cx = float(1.0 - hm.sse(z_te80 @ th_ly_cx, lyot_cx[n_tr:, dh_lyot_m]).sum() / max(float(sst_ly_cx), 1e-30))
+
+        # (ii) Physical Eq. (7) Amp + Phase propagation: P * (1 + alpha0 + alpha) * exp(i (phi0 + phi))
+        out_ap = opt0.forward_amp_phase(
+            bm,
+            bn,
+            modes_amp=m_modes,
+            modes_phi=n_modes,
+            alpha0=alpha0_pup,
+            phi0=phi0_pup,
+            want_psf=True,
+            want_wfs=True,
+            want_lyot=True,
+        )
+        psf_ap = out_ap["psf"].astype(np.float64)
+        lyot_ap = out_ap["lyot"].astype(np.float64)
+        w0_ap = out_ap["wfs"]
+        w0_ap_wh = _whiten_poisson(w0_ap, w0_ap[:n_tr].mean(0))
+        a80_ap = FastPCA().fit(w0_ap_wh[:n_tr], k_max=k_tot).transform(w0_ap_wh, k_tot)
+        z_ap_tr = hm.quad_features(a80_ap[:n_tr])
+        z_ap_te = hm.quad_features(a80_ap[n_tr:])
+        th_p_ap, g_ap80 = _fast_quad_solve(z_ap_tr, psf_ap[:n_tr], ridge=1e-5)
+        pred_p_ap = (z_ap_te.astype(np.float32) @ th_p_ap.astype(np.float32)).astype(np.float64)
+        r2_ap_k80 = _zone_r2(hm.sse(pred_p_ap, psf_ap[n_tr:]), hm.sse(psf_ap[n_tr:].mean(0)[None], psf_ap[n_tr:]), r)
+        r2_ap_ora, _ = _fit_eval_quad(a_oracle[:n_tr], psf_ap[:n_tr], a_oracle[n_tr:], psf_ap[n_tr:], r, ridge=1e-5)
+        th_ly_ap, _ = _fast_quad_solve(z_ap_tr, lyot_ap[:n_tr, dh_lyot_m], ridge=1e-5, g_pre=g_ap80)
+        sst_ly_ap = hm.sse(lyot_ap[n_tr:, dh_lyot_m].mean(0)[None], lyot_ap[n_tr:, dh_lyot_m]).sum()
+        r2_lyot_ap = float(1.0 - hm.sse(z_ap_te @ th_ly_ap, lyot_ap[n_tr:, dh_lyot_m]).sum() / max(float(sst_ly_ap), 1e-30))
+
+        # (iii) Ideal Subaru coronagraph (E - E_mean) Rank-2 |E1|^2 vs quad2 on physical amp+phase
+        r2_cr2, r2_cq2 = _ideal_coro_amp_phase_field_r2(
+            opt0, bm[:n_tr], bn[:n_tr], bm[n_tr:], bn[n_tr:], m_modes, n_modes, alpha0_pup, phi0_pup
         )
 
-        r2_lin = _fit_eval_lin(a80[:n_tr], psf[:n_tr], a80[n_tr:], psf[n_tr:], r)
-        r2_k80, _ = _fit_eval_quad(a80[:n_tr], psf[:n_tr], a80[n_tr:], psf[n_tr:], r, ridge=1e-5)
-        r2_k85, _ = _fit_eval_quad(a85[:n_tr], psf[:n_tr], a85[n_tr:], psf[n_tr:], r, ridge=1e-5)
-        r2_ora, _ = _fit_eval_quad(a_oracle[:n_tr], psf[:n_tr], a_oracle[n_tr:], psf[n_tr:], r, ridge=1e-5)
-
-        # Real SCExAO 3.0 l/D Lyot coronagraph Hessian R^2 (3.5-8.0 l/D) from mod=0 PyWFS
-        z_tr80 = hm.quad_features(a80[:n_tr])
-        z_te80 = hm.quad_features(a80[n_tr:])
-        th_ly = hm.solve(z_tr80.T @ z_tr80, z_tr80.T @ lyot_psf[:n_tr], n_tr, ridge=1e-5)
-        err_ly = hm.sse(z_te80 @ th_ly, lyot_psf[n_tr:])
-        sst_ly = hm.sse(lyot_psf[n_tr:].mean(0)[None], lyot_psf[n_tr:])
-        r2_lyot_3p5_8 = float(1.0 - err_ly[dh_lyot_m].sum() / max(float(sst_ly[dh_lyot_m].sum()), 1e-30))
-
-        # Ideal coronagraph (E - E_mean) on Subaru pupil: compact rank-2 |E1|^2 vs quad2
-        coro_id, _ = opt0.forward_ideal_coro(b)
-        coro_id64 = coro_id.astype(np.float64)
-        r2_cr2, r2_cq2 = _ideal_coro_field_r2(opt0, b_tr64, b_te64, coro_id64[:n_tr], coro_id64[n_tr:])
-
         row = {
-            "wf_rms_rad": rms,
-            "hband_nm": float(rms * 1650.0 / (2.0 * np.pi)),
-            "vis_nm": float(rms * 750.0 / (2.0 * np.pi)),
-            "marechal_strehl": float(np.exp(-(rms**2))),
-            "poisson_ceiling": float((rms**2 / (np.exp(rms**2) - 1.0)) ** 2),
-            "wfs_mod0_linearity": wf_lin_r2,
-            "lin": r2_lin,
-            "mod0_k80": r2_k80,
-            "mod0_k85": r2_k85,
-            "oracle_k80": r2_ora,
-            "lyot3ld_3p5_8": r2_lyot_3p5_8,
+            "wf_rms_rad": sig_tot,
+            "sigma_m_amp": float(sig_m),
+            "sigma_n_phi": float(sig_n),
+            "hband_nm": float(sig_n * 1650.0 / (2.0 * np.pi)),
+            "vis_nm": float(sig_n * 750.0 / (2.0 * np.pi)),
+            "marechal_strehl": float(np.exp(-(sig_tot**2))),
+            "poisson_ceiling": float((sig_tot**2 / (np.exp(sig_tot**2) - 1.0)) ** 2),
+            "wfs_mod0_r2_bm": r2_bm_lin,
+            "wfs_mod0_r2_bn": r2_bn_lin,
+            "wfs_mod0_linearity": r2_joint_lin,
+            "e0_exact_psf_4_8": exact_psf_4_8,
+            "e0_colin_psf_4_8": colin_psf_4_8,
+            "e0_exact_lyot": exact_lyot,
+            "e0_colin_lyot": colin_lyot,
+            "lin": r2_cx_lin,
+            "cx_mod0_k80": r2_cx_k80,
+            "cx_mod0_k85": r2_cx_k85,
+            "cx_lyot3ld_3p5_8": r2_lyot_cx,
+            "ap_mod0_k80": r2_ap_k80,
+            "ap_oracle_k80": r2_ap_ora,
+            "ap_lyot3ld_3p5_8": r2_lyot_ap,
             "coro_rank2": r2_cr2,
             "coro_quad2": r2_cq2,
         }
         amp_rows.append(row)
         print(
-            f"[scexao_study] rms={rms:.2f} (SR={row['marechal_strehl']:.3f}) wf_lin={wf_lin_r2:.4f} | "
-            f"mod0 4-8={r2_k80['4-8']:.3f} (k85={r2_k85['4-8']:.3f}) | "
-            f"Lyot3={r2_lyot_3p5_8:.3f} | coro rank2={r2_cr2['4-8']:.3f} quad2={r2_cq2['4-8']:.3f}",
+            f"[scexao_e0] sig_tot={sig_tot:.2f} (m={sig_m:.3f}, n={sig_n:.3f}) | "
+            f"WFS R2(m/n)={r2_bm_lin:.4f}/{r2_bn_lin:.4f} | "
+            f"Eq1 cx 4-8={r2_cx_k80['4-8']:.4f} (E0-exact={exact_psf_4_8:.4f}, colin={colin_psf_4_8:.4f}) | "
+            f"Eq7 ap 4-8={r2_ap_k80['4-8']:.4f} Lyot={r2_lyot_ap:.4f} | "
+            f"Coro R2={r2_cr2['4-8']:.3f} Q2={r2_cq2['4-8']:.3f}",
             flush=True,
         )
-        if abs(rms - 0.20) < 1e-6:
-            cached_0p2 = {"b": b, "psf": psf, "w0": w0}
+        if abs(sig_tot - 0.20) < 1e-6:
+            cached_0p2 = {
+                "bm": bm,
+                "bn": bn,
+                "b_all": b_all,
+                "psf_ap": psf_ap,
+                "lyot_ap": lyot_ap,
+                "w0_ap": w0_ap,
+            }
 
-    # 1C. Head-to-head photon-noise breakthrough at 0.20 rad RMS on SCExAO 120x120 PyWFS
-    b02 = cached_0p2["b"]
-    psf02 = cached_0p2["psf"]
-    w0_02 = cached_0p2["w0"]
-    w3_02 = opt3.forward(b02, want_psf=False, want_wfs=True)["wfs"]
+    # 1C. Head-to-Head Photon-Noise Breakthrough at sigma_tot = 0.20 (0.089 amp + 0.179 phase)
+    # Compares 5 configurations: mod=0 Whitened (Eq.10), mod=0 Raw, mod=0 Classical Slopes,
+    # mod=3 Whitened (Eq.10), and mod=3 Classical Slopes!
+    bm02 = cached_0p2["bm"]
+    bn02 = cached_0p2["bn"]
+    b02_all = cached_0p2["b_all"]
+    psf02 = cached_0p2["psf_ap"]
+    lyot02 = cached_0p2["lyot_ap"]
+    w0_02 = cached_0p2["w0_ap"]
+    w3_02 = opt3.forward_amp_phase(
+        bm02,
+        bn02,
+        modes_amp=m_modes,
+        modes_phi=n_modes,
+        alpha0=alpha0_pup,
+        phi0=phi0_pup,
+        want_psf=False,
+        want_wfs=True,
+    )["wfs"]
 
     ph_rows: list[dict[str, Any]] = []
     gal_arrays: dict[str, np.ndarray] = {}
@@ -355,164 +538,263 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
         wn0 = _add_photon_noise(w0_02, nph, rng_p)
         wn3 = _add_photon_noise(w3_02, nph, rng_p)
 
-        w0_mean = wn0[:n_tr].mean(0)
-        w3_mean = wn3[:n_tr].mean(0)
-        wn0_wh = _whiten_poisson(wn0, w0_mean)
-        wn3_wh = _whiten_poisson(wn3, w3_mean)
+        wn0_wh = _whiten_poisson(wn0, wn0[:n_tr].mean(0))
+        wn3_wh = _whiten_poisson(wn3, wn3[:n_tr].mean(0))
+        sl0 = opt0.wfs_normalized_slopes(wn0)
+        sl3 = opt3.wfs_normalized_slopes(wn3)
 
-        # (1) SCExAO mod=0 full 120x120 (pupils + central diamond), photon-whitened
-        pca0_wh = FastPCA().fit(wn0_wh[:n_tr], k_max=k)
-        a0_wh = pca0_wh.transform(wn0_wh, k)
-        r2_m0_wh, pred0_wh = _fit_eval_quad(
-            a0_wh[:n_tr], psf02[:n_tr], a0_wh[n_tr:], psf02[n_tr:], r, ridge=ridge_p, return_pred=(nph == 1e4)
-        )
+        def _eval_cfg(feats: np.ndarray, want_pred: bool = False) -> tuple[dict[str, float], np.ndarray | None]:
+            af = FastPCA().fit(feats[:n_tr], k_max=k_tot).transform(feats, k_tot)
+            r2_m, r2_n, _ = _linear_state_r2(af[:n_tr], af[n_tr:], b02_all[:n_tr], b02_all[n_tr:], km, ridge=1e-4)
+            ztr_f, zte_f = hm.quad_features(af[:n_tr]), hm.quad_features(af[n_tr:])
+            th_p, g_f = _fast_quad_solve(ztr_f, psf02[:n_tr], ridge=ridge_p)
+            pred = (zte_f.astype(np.float32) @ th_p.astype(np.float32)).astype(np.float64)
+            z_r2 = _zone_r2(hm.sse(pred, psf02[n_tr:]), hm.sse(psf02[n_tr:].mean(0)[None], psf02[n_tr:]), r)
+            th_l, _ = _fast_quad_solve(ztr_f, lyot02[:n_tr, dh_lyot_m], ridge=ridge_p, g_pre=g_f)
+            sst_l = float(hm.sse(lyot02[n_tr:, dh_lyot_m].mean(0)[None], lyot02[n_tr:, dh_lyot_m]).sum())
+            z_r2["lyot_3p5_8"] = float(1.0 - float(hm.sse(zte_f @ th_l, lyot02[n_tr:, dh_lyot_m]).sum()) / max(sst_l, 1e-30))
+            z_r2["r2_bm"] = r2_m
+            z_r2["r2_bn"] = r2_n
+            return z_r2, (pred if want_pred else None)
 
-        # (2) SCExAO mod=0 4-pupil mask (9504 px), photon-whitened
-        x0_4p = wn0_wh[:, opt0.mask_4pup_idx]
-        pca0_4p = FastPCA().fit(x0_4p[:n_tr], k_max=k)
-        a0_4p = pca0_4p.transform(x0_4p, k)
-        r2_m0_4p, _ = _fit_eval_quad(a0_4p[:n_tr], psf02[:n_tr], a0_4p[n_tr:], psf02[n_tr:], r, ridge=ridge_p)
-
-        # (3) SCExAO mod=0 full 120x120 RAW unweighted (shows +12-20 pp gain from photon whitening!)
-        pca0_raw = FastPCA().fit(wn0[:n_tr], k_max=k)
-        a0_raw = pca0_raw.transform(wn0, k)
-        r2_m0_raw, _ = _fit_eval_quad(a0_raw[:n_tr], psf02[:n_tr], a0_raw[n_tr:], psf02[n_tr:], r, ridge=ridge_p)
-
-        # (4) SCExAO mod=3 l/D full 120x120, photon-whitened
-        pca3_wh = FastPCA().fit(wn3_wh[:n_tr], k_max=k)
-        a3_wh = pca3_wh.transform(wn3_wh, k)
-        r2_m3_wh, pred3_wh = _fit_eval_quad(
-            a3_wh[:n_tr], psf02[:n_tr], a3_wh[n_tr:], psf02[n_tr:], r, ridge=ridge_p, return_pred=(nph == 1e4)
-        )
+        r2_m0_wh, pred0_wh = _eval_cfg(wn0_wh, want_pred=(nph == 1e4))
+        r2_m0_raw, _ = _eval_cfg(wn0)
+        r2_m0_sl, pred0_sl = _eval_cfg(sl0, want_pred=(nph == 1e4))
+        r2_m3_wh, pred3_wh = _eval_cfg(wn3_wh, want_pred=(nph == 1e4))
+        r2_m3_sl, _ = _eval_cfg(sl3)
 
         ph_rows.append(
             {
                 "photons_per_frame": float(nph),
                 "mod0_full": r2_m0_wh,
-                "mod0_4pup": r2_m0_4p,
                 "mod0_raw": r2_m0_raw,
+                "mod0_slopes": r2_m0_sl,
                 "mod3_full": r2_m3_wh,
+                "mod3_slopes": r2_m3_sl,
             }
         )
         print(
-            f"[scexao_study] nph={nph:7.0e} | mod0_full core={r2_m0_wh['core']:.3f} "
-            f"1.25-4={r2_m0_wh['1.25-4']:.3f} 4-8={r2_m0_wh['4-8']:.3f} "
-            f"(raw 1.25-4={r2_m0_raw['1.25-4']:.3f}) | "
-            f"mod3 core={r2_m3_wh['core']:.3f} 1.25-4={r2_m3_wh['1.25-4']:.3f}",
+            f"[scexao_e0] nph={nph:7.0e} | mod0_wh m/n={r2_m0_wh['r2_bm']:.3f}/{r2_m0_wh['r2_bn']:.3f} "
+            f"1.25-4={r2_m0_wh['1.25-4']:.3f} (raw={r2_m0_raw['1.25-4']:.3f}) | "
+            f"mod0_sl m/n={r2_m0_sl['r2_bm']:.3f}/{r2_m0_sl['r2_bn']:.3f} 1.25-4={r2_m0_sl['1.25-4']:.3f} | "
+            f"mod3_wh 1.25-4={r2_m3_wh['1.25-4']:.3f} | mod3_sl 1.25-4={r2_m3_sl['1.25-4']:.3f}",
             flush=True,
         )
-        if nph == 1e4 and pred0_wh is not None and pred3_wh is not None:
-            # Save 4 held-out gallery snapshots with real close-packed 120x120 SCExAO PyWFS frames
+        if nph == 1e4 and pred0_wh is not None and pred0_sl is not None and pred3_wh is not None:
             idx_g = np.array([12, 47, 108, 219])
-            phi_g = b02[n_tr + idx_g].astype(np.float64) @ opt0.modes[:k]
+            amp_g = bm02[n_tr + idx_g].astype(np.float64) @ m_modes
+            phi_g = bn02[n_tr + idx_g].astype(np.float64) @ n_modes
             ns = opt0.nside
             gal_arrays = {
+                "gal__alpha": amp_g.astype(np.float32),
                 "gal__phi": phi_g.astype(np.float32),
                 "gal__pidx": opt0.pidx.copy(),
                 "gal__psf_true": psf02[n_tr + idx_g].reshape(-1, ns, ns).astype(np.float32),
                 "gal__psf_mean": psf02[n_tr:].mean(0).reshape(ns, ns).astype(np.float32),
                 "gal__pred_mod0": pred0_wh[idx_g].reshape(-1, ns, ns).astype(np.float32),
+                "gal__pred_mod0_slopes": pred0_sl[idx_g].reshape(-1, ns, ns).astype(np.float32),
                 "gal__pred_mod3": pred3_wh[idx_g].reshape(-1, ns, ns).astype(np.float32),
                 "gal__wfs_mod0": wn0[n_tr + idx_g].reshape(-1, opt0.ncam, opt0.ncam).astype(np.float32),
             }
 
-    # 1D. Mode truncation at 0.20 rad RMS (K = 10..80): SCExAO mod=0 vs mod=3
-    w0_wh_clean = _whiten_poisson(w0_02, w0_02[:n_tr].mean(0))
-    w3_wh_clean = _whiten_poisson(w3_02, w3_02[:n_tr].mean(0))
-    pca0_c = FastPCA().fit(w0_wh_clean[:n_tr], k_max=k)
-    pca3_c = FastPCA().fit(w3_wh_clean[:n_tr], k_max=k)
-    a0_c = pca0_c.transform(w0_wh_clean, k)
-    a3_c = pca3_c.transform(w3_wh_clean, k)
-    w3_m_pls, b3_pls, s3_pls = _psf_guided_pls_basis(w3_wh_clean[:n_tr], psf02[:n_tr], k)
-    a3_pls = ((w3_wh_clean - w3_m_pls.astype(np.float32)[None, :]) @ b3_pls.astype(np.float32)) / s3_pls[None, :]
+    # 1D. Mode truncation at sigma_tot = 0.20 (K = 10..80 of 40m + 40n): mod=0 whitened vs slopes vs mod=3
+    w0_wh_c = _whiten_poisson(w0_02, w0_02[:n_tr].mean(0))
+    w3_wh_c = _whiten_poisson(w3_02, w3_02[:n_tr].mean(0))
+    sl0_c = opt0.wfs_normalized_slopes(w0_02)
+    a0_c = FastPCA().fit(w0_wh_c[:n_tr], k_max=k_tot).transform(w0_wh_c, k_tot)
+    a0_sl_c = FastPCA().fit(sl0_c[:n_tr], k_max=k_tot).transform(sl0_c, k_tot)
+    a3_c = FastPCA().fit(w3_wh_c[:n_tr], k_max=k_tot).transform(w3_wh_c, k_tot)
+    w3_m_pls, b3_pls, s3_pls = _psf_guided_pls_basis(w3_wh_c[:n_tr], psf02[:n_tr], k_tot)
+    a3_pls = ((w3_wh_c - w3_m_pls.astype(np.float32)[None, :]) @ b3_pls.astype(np.float32)) / s3_pls[None, :]
+    # Interleave oracle modes by descending energy (n_0, m_0, n_1, m_1, ...)
+    ora_inter = np.empty_like(a_oracle)
+    ora_inter[:, 0::2] = xn_base
+    ora_inter[:, 1::2] = xm_base
 
     trunc_rows: list[dict[str, Any]] = []
     for k_keep in (10, 20, 30, 40, 60, 80):
-        ro, _ = _fit_eval_quad(x_base[:n_tr, :k_keep], psf02[:n_tr], x_base[n_tr:, :k_keep], psf02[n_tr:], r, ridge=1e-5)
+        ro, _ = _fit_eval_quad(ora_inter[:n_tr, :k_keep], psf02[:n_tr], ora_inter[n_tr:, :k_keep], psf02[n_tr:], r, ridge=1e-5)
         r0, _ = _fit_eval_quad(a0_c[:n_tr, :k_keep], psf02[:n_tr], a0_c[n_tr:, :k_keep], psf02[n_tr:], r, ridge=1e-5)
+        r0s, _ = _fit_eval_quad(a0_sl_c[:n_tr, :k_keep], psf02[:n_tr], a0_sl_c[n_tr:, :k_keep], psf02[n_tr:], r, ridge=1e-5)
         r3, _ = _fit_eval_quad(a3_c[:n_tr, :k_keep], psf02[:n_tr], a3_c[n_tr:, :k_keep], psf02[n_tr:], r, ridge=1e-5)
         rp, _ = _fit_eval_quad(a3_pls[:n_tr, :k_keep], psf02[:n_tr], a3_pls[n_tr:, :k_keep], psf02[n_tr:], r, ridge=1e-5)
         trunc_rows.append(
-            {"k_kept": k_keep, "oracle": ro, "mod0_pca": r0, "mod3_pca": r3, "mod3_pls": rp}
+            {
+                "k_kept": k_keep,
+                "oracle": ro,
+                "mod0_pca": r0,
+                "mod0_slopes": r0s,
+                "mod3_pca": r3,
+                "mod3_pls": rp,
+            }
         )
         print(
-            f"[scexao_study] Trunc K={k_keep:2d}: core mod0={r0['core']:.3f} mod3={r3['core']:.3f} "
-            f"mod3_pls={rp['core']:.3f} | 1.25-4 mod0={r0['1.25-4']:.3f}",
+            f"[scexao_e0] Trunc K={k_keep:2d}: core mod0={r0['core']:.3f} mod3={r3['core']:.3f} "
+            f"| 1.25-4 mod0={r0['1.25-4']:.3f} slopes={r0s['1.25-4']:.3f} mod3={r3['1.25-4']:.3f}",
             flush=True,
         )
 
-    # 1E. Exact SCExAO Subaru per-pixel Hessian eigenspectrum (S + T channels) for Figure 4
-    # Use flat closed-loop-like isotropic excitation (0.20 rad RMS over K=40 Subaru KL modes)
-    # through SCExAO mod=0 PyWFS so high-order halo channels (4-8 l/D) are not buried 500x below TT.
-    tay = opt0.taylor_psf_and_channels(k=40)
-    s_all = tay["S"]
-    t_all = tay["T"]
+    # 1E. NEW Per-Pixel E0-Aligned Channel Decomposition (Eqs. 2-5): Rank-2 -> Rank-1 Residual S_perp!
+    # Run isotropic joint complex excitation (K_m=20 amp + K_n=20 phase = 40 modes, static complex NCPA)
+    # on BOTH Subaru PSF and real SCExAO 3.0 l/D Lyot coronagraph, PLUS a pure-phase comparison (Eq. 7)!
+    km_ch, kn_ch = 20, 20
+    k_ch = km_ch + kn_ch
+    m_ch, n_ch = opt0.modes[:km_ch], opt0.modes[:kn_ch]
+    dec_ch_psf = opt0.e0_aligned_decomposition(m_ch, n_ch, e_pup0=e_pup0, use_lyot=False, return_matrices=False)
+    dec_ch_lyot = opt0.e0_aligned_decomposition(m_ch, n_ch, e_pup0=e_pup0, use_lyot=True, return_matrices=False)
+    tay_ph40 = opt0.taylor_psf_and_channels(k=40)
+
     rng_ch = np.random.default_rng(77)
     n_ch_tr = 16000
-    sig_iso = 0.20 / np.sqrt(40.0)
-    b40 = (rng_ch.standard_normal((n_ch_tr, 40)) * sig_iso).astype(np.float32)
-    out40 = opt0.forward(b40, want_psf=True, want_wfs=True)
-    p40 = out40["psf"].astype(np.float64)
-    w40_wh = _whiten_poisson(out40["wfs"], out40["wfs"].mean(0))
-    pca40 = FastPCA().fit(w40_wh, k_max=40)
-    a40 = pca40.transform(w40_wh, 40)
-    x40 = np.column_stack([np.ones(n_ch_tr), a40])
-    w_lin40 = np.linalg.solve(x40.T @ x40 + 1e-6 * np.eye(41), x40.T @ b40.astype(np.float64))
-    b40_hat = x40 @ w_lin40
-    z40 = hm.quad_features(b40_hat / sig_iso)
-    th40 = hm.solve(z40.T @ z40, z40.T @ p40, n_ch_tr, ridge=1e-5)
-    _, _, h40_fit_sc = hm.unpack(th40, 40)
-    h40_fit = h40_fit_sc / (sig_iso * sig_iso)
+    sig_iso = 0.18 / np.sqrt(float(k_ch))
+    bm_ch = (rng_ch.standard_normal((n_ch_tr, km_ch)) * sig_iso).astype(np.float32)
+    bn_ch = (rng_ch.standard_normal((n_ch_tr, kn_ch)) * sig_iso).astype(np.float32)
+    b_ch_all = np.hstack([bm_ch, bn_ch]).astype(np.float64)
+    fwd_ch = opt0.forward_complex(
+        bm_ch, bn_ch, modes_m=m_ch, modes_n=n_ch, e_pup0=e_pup0, want_psf=True, want_wfs=True, want_lyot=True
+    )
+    w_ch_wh = _whiten_poisson(fwd_ch["wfs"], fwd_ch["wfs"].mean(0))
+    a_ch = FastPCA().fit(w_ch_wh, k_max=k_ch).transform(w_ch_wh, k_ch)
+    x_ch = np.column_stack([np.ones(n_ch_tr), a_ch])
+    w_lin_ch = np.linalg.solve(x_ch.T @ x_ch + 1e-6 * np.eye(k_ch + 1), x_ch.T @ b_ch_all)
+    b_ch_hat = x_ch @ w_lin_ch
+    z_ch = hm.quad_features(b_ch_hat / sig_iso)
 
-    pix_r_list, lam1_pos, lam2_pos, lam3_pos, lam1_neg, cos_align = [], [], [], [], [], []
-    sel_px = np.flatnonzero((r >= 0.0) & (r <= 10.5))
-    sub_px = rng_ch.choice(sel_px, size=min(450, len(sel_px)), replace=False)
-    for px in sub_px:
-        ev_h, vec_h = np.linalg.eigh(h40_fit[:, :, px])
-        ev_s, vec_s = np.linalg.eigh(s_all[:, :, px])
-        sv_c = np.linalg.svd(vec_h[:, -2:].T @ vec_s[:, -2:], compute_uv=False)
-        pix_r_list.append(float(r[px]))
-        lam1_pos.append(float(max(ev_h[-1], 1e-12)))
-        lam2_pos.append(float(max(ev_h[-2], 1e-12)))
-        lam3_pos.append(float(max(ev_h[-3], 1e-12)))
-        lam1_neg.append(float(max(-ev_h[0], 1e-12)))
-        cos_align.append(float(np.mean(np.clip(sv_c, 0.0, 1.0))))
-    rep_radii = (0.0, 2.0, 4.5, 7.5)
-    rep_spectra: dict[str, list[float]] = {}
-    for rr in rep_radii:
-        px = int(np.argmin(np.abs(r - rr)))
-        ev_h = np.linalg.eigvalsh(h40_fit[:, :, px])
-        ev_s = np.linalg.eigvalsh(s_all[:, :, px])
-        ev_t = np.linalg.eigvalsh(t_all[:, :, px])
-        rep_spectra[f"r{rr:.1f}_H"] = [float(v) for v in ev_h[::-1]]
-        rep_spectra[f"r{rr:.1f}_S"] = [float(v) for v in ev_s[::-1]]
-        rep_spectra[f"r{rr:.1f}_T"] = [float(v) for v in ev_t[::-1]]
-    ch_cos_in8 = [c for rv, c in zip(pix_r_list, cos_align) if 1.25 <= rv <= 8.0]
+    def _analyze_e0_channels(
+        y_img: np.ndarray,
+        dec: dict[str, np.ndarray],
+        r_lo: float,
+        r_hi: float,
+        n_sample: int = 420,
+    ) -> dict[str, Any]:
+        th, _ = _fast_quad_solve(z_ch, y_img, ridge=1e-5)
+        c_fit, g_sc, h_sc = hm.unpack(th, k_ch)
+        g_fit = g_sc / sig_iso
+        h_fit = h_sc / (sig_iso * sig_iso)
+
+        sel = np.flatnonzero((r >= r_lo) & (r <= r_hi) & (dec["c"] > 1e-10))
+        sub = rng_ch.choice(sel, size=min(n_sample, len(sel)), replace=False)
+        r_l, l1_h, l2_h, l3_h, l1_res, l2_res, cos_par, cos_perp = [], [], [], [], [], [], [], []
+        for px in sub:
+            cp_val = max(float(c_fit[px]), 1e-12)
+            vp_fit = g_fit[:, px] / (2.0 * np.sqrt(cp_val))
+            vp_true = dec["V_par"][:, px]
+            cp = abs(float(np.dot(vp_fit, vp_true))) / max(
+                float(np.linalg.norm(vp_fit) * np.linalg.norm(vp_true)), 1e-30
+            )
+            s_par_fit = np.outer(vp_fit, vp_fit)
+            h_res = h_fit[:, :, px] - s_par_fit
+            ev_h = np.linalg.eigvalsh(h_fit[:, :, px])[::-1]
+            ev_r, vc_r = np.linalg.eigh(h_res)
+            ev_r = ev_r[::-1]
+            vc_r = vc_r[:, ::-1]
+            vq_fit = vc_r[:, 0]
+            vq_true = dec["V_perp"][:, px]
+            cq = abs(float(np.dot(vq_fit, vq_true))) / max(float(np.linalg.norm(vq_true)), 1e-30)
+
+            r_l.append(float(r[px]))
+            l1_h.append(float(max(ev_h[0], 1e-12)))
+            l2_h.append(float(max(ev_h[1], 1e-12)))
+            l3_h.append(float(max(ev_h[2], 1e-12)))
+            l1_res.append(float(max(ev_r[0], 1e-12)))
+            l2_res.append(float(max(abs(ev_r[1]), 1e-12)))
+            cos_par.append(cp)
+            cos_perp.append(cq)
+        return {
+            "r_ld": r_l,
+            "lam1_H": l1_h,
+            "lam2_H": l2_h,
+            "lam3_H": l3_h,
+            "lam1_Sperp": l1_res,
+            "lam2_Sperp": l2_res,
+            "cos_vpar": cos_par,
+            "cos_vperp": cos_perp,
+            "median_cos_vpar": float(np.median(cos_par)),
+            "p90_cos_vpar": float(np.percentile(cos_par, 90)),
+            "median_cos_vperp": float(np.median(cos_perp)),
+            "p90_cos_vperp": float(np.percentile(cos_perp, 90)),
+            "_c_fit": c_fit,
+            "_g_fit": g_fit,
+            "_h_fit": h_fit,
+        }
+
+    ch_psf_raw = _analyze_e0_channels(fwd_ch["psf"].astype(np.float64), dec_ch_psf, 0.0, 10.5)
+    ch_lyot_raw = _analyze_e0_channels(fwd_ch["lyot"].astype(np.float64), dec_ch_lyot, 3.5, 9.5)
+
+    # Representative eigenvalue spectra at r = 4.5 l/D (PSF) and r = 5.0 l/D (Lyot):
+    # Compare (1) exact complex-field H = S_par + S_perp (Rank 2), (2) passive H_fit (Rank 2 + tiny T_wfs),
+    # (3) passive Rank-1 residual H_fit - g g^T / (4 c) (Rank 1!), and (4) pure-phase H = S + T (Eq. 7 negative T < 0!).
+    px_4p5 = int(np.argmin(np.abs(r - 4.5)))
+    px_5p0 = int(np.argmin(np.abs(r - 5.0)))
+    h_p45 = ch_psf_raw["_h_fit"][:, :, px_4p5]
+    gp_45 = ch_psf_raw["_g_fit"][:, px_4p5]
+    cp_45 = max(float(ch_psf_raw["_c_fit"][px_4p5]), 1e-12)
+    h_p45_res = h_p45 - np.outer(gp_45, gp_45) / (4.0 * cp_45)
+    s_ex_p45 = np.outer(dec_ch_psf["V_par"][:, px_4p5], dec_ch_psf["V_par"][:, px_4p5]) + np.outer(
+        dec_ch_psf["V_perp"][:, px_4p5], dec_ch_psf["V_perp"][:, px_4p5]
+    )
+
+    h_l50 = ch_lyot_raw["_h_fit"][:, :, px_5p0]
+    gl_50 = ch_lyot_raw["_g_fit"][:, px_5p0]
+    cl_50 = max(float(ch_lyot_raw["_c_fit"][px_5p0]), 1e-12)
+    h_l50_res = h_l50 - np.outer(gl_50, gl_50) / (4.0 * cl_50)
+
+    rep_spectra = {
+        "psf4p5_exact_S": [float(v) for v in np.linalg.eigvalsh(s_ex_p45)[::-1]],
+        "psf4p5_fit_H": [float(v) for v in np.linalg.eigvalsh(h_p45)[::-1]],
+        "psf4p5_fit_Sperp": [float(v) for v in np.linalg.eigvalsh(h_p45_res)[::-1]],
+        "psf4p5_purephase_H": [float(v) for v in np.linalg.eigvalsh(tay_ph40["H"][:, :, px_4p5])[::-1]],
+        "lyot5p0_fit_H": [float(v) for v in np.linalg.eigvalsh(h_l50)[::-1]],
+        "lyot5p0_fit_Sperp": [float(v) for v in np.linalg.eigvalsh(h_l50_res)[::-1]],
+    }
+    # Strip private arrays before JSON serialization
+    ch_psf = {k: v for k, v in ch_psf_raw.items() if not k.startswith("_")}
+    ch_lyot = {k: v for k, v in ch_lyot_raw.items() if not k.startswith("_")}
     channels_meta = {
-        "r_ld": pix_r_list,
-        "lam1_pos": lam1_pos,
-        "lam2_pos": lam2_pos,
-        "lam3_pos": lam3_pos,
-        "lam1_neg": lam1_neg,
-        "cos_align": cos_align,
-        "median_cos_1p25_8": float(np.median(ch_cos_in8)),
-        "p90_cos_1p25_8": float(np.percentile(ch_cos_in8, 90)),
+        "psf": ch_psf,
+        "lyot": ch_lyot,
         "rep_spectra": rep_spectra,
+        "psf_1p25_8_cos_vpar": float(
+            np.median([c for rv, c in zip(ch_psf["r_ld"], ch_psf["cos_vpar"]) if 1.25 <= rv <= 8.0])
+        ),
+        "psf_1p25_8_cos_vperp": float(
+            np.median([c for rv, c in zip(ch_psf["r_ld"], ch_psf["cos_vperp"]) if 1.25 <= rv <= 8.0])
+        ),
+        "psf_1p25_8_p90_vperp": float(
+            np.percentile([c for rv, c in zip(ch_psf["r_ld"], ch_psf["cos_vperp"]) if 1.25 <= rv <= 8.0], 90)
+        ),
+        "lyot_3p5_9_cos_vpar": ch_lyot["median_cos_vpar"],
+        "lyot_3p5_9_cos_vperp": ch_lyot["median_cos_vperp"],
+        "lyot_3p5_9_p90_vperp": ch_lyot["p90_cos_vperp"],
     }
     print(
-        f"[scexao_study] Subaru Hessian channels: median cos(top-2 H, S) in 1.25-8 l/D = "
-        f"{channels_meta['median_cos_1p25_8']:.3f} (p90={channels_meta['p90_cos_1p25_8']:.3f})",
+        f"[scexao_e0] E0-Aligned Channels: PSF(1.25-8) cos(v_par)={channels_meta['psf_1p25_8_cos_vpar']:.4f}, "
+        f"cos(v_perp)={channels_meta['psf_1p25_8_cos_vperp']:.4f} | "
+        f"Lyot(3.5-9.5) cos(v_par)={channels_meta['lyot_3p5_9_cos_vpar']:.4f}, "
+        f"cos(v_perp)={channels_meta['lyot_3p5_9_cos_vperp']:.4f}",
         flush=True,
     )
 
-    # 1F. Correlated SCExAO mod=0 time series: Faint-star Wiener denoising & Sub-frame self-sync
-    k_ts = 30
+    # 1F. Correlated Joint Amp + Phase SCExAO mod=0 Time Series: Wiener Denoising (Eq. 20) & Self-Sync (Eq. 14)
+    km_ts, kn_ts = 15, 15
+    k_ts = km_ts + kn_ts
     n_ts_tr, n_ts_te = 20000, 4000
     n_ts_tot = n_ts_tr + n_ts_te
     rng_ts = np.random.default_rng(777)
-    sig_ts = _mode_sigmas(k_ts, 0.20)
-    b_ts = _coro_ar1_timeseries(n_ts_tot, k_ts, sig_ts, rng_ts, tau_lo=5.0, tau_hi=1.5)
-    out_ts = opt0.forward(b_ts.astype(np.float32), want_psf=True, want_wfs=True)
+    sig_m_ts = _mode_sigmas(km_ts, 0.20 / np.sqrt(5.0))
+    sig_n_ts = _mode_sigmas(kn_ts, 0.40 / np.sqrt(5.0))
+    bm_ts = _coro_ar1_timeseries(n_ts_tot, km_ts, sig_m_ts, rng_ts, tau_lo=5.0, tau_hi=1.5)
+    bn_ts = _coro_ar1_timeseries(n_ts_tot, kn_ts, sig_n_ts, rng_ts, tau_lo=5.0, tau_hi=1.5)
+    out_ts = opt0.forward_amp_phase(
+        bm_ts.astype(np.float32),
+        bn_ts.astype(np.float32),
+        modes_amp=opt0.modes[:km_ts],
+        modes_phi=opt0.modes[:kn_ts],
+        alpha0=alpha0_pup,
+        phi0=phi0_pup,
+        want_psf=True,
+        want_wfs=True,
+    )
     psf_ts = out_ts["psf"].astype(np.float64)
     w0_ts = out_ts["wfs"]
 
@@ -524,11 +806,9 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
         if nph == 1e4:
             w0_ts_1e4 = wn
         wn_wh = _whiten_poisson(wn, wn[:n_ts_tr].mean(0))
-        pca_ts = FastPCA().fit(wn_wh[:n_ts_tr], k_max=k_ts)
-        a_raw = pca_ts.transform(wn_wh, k_ts)
+        a_raw = FastPCA().fit(wn_wh[:n_ts_tr], k_max=k_ts).transform(wn_wh, k_ts)
         r2_raw, _ = _fit_eval_quad(a_raw[:n_ts_tr], psf_ts[:n_ts_tr], a_raw[n_ts_tr:], psf_ts[n_ts_tr:], r, ridge=1e-4)
 
-        # Unsupervised lag-0 Wiener smoother per mode
         a_sm = np.empty_like(a_raw)
         s2_ests = []
         for j in range(k_ts):
@@ -559,18 +839,26 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
             }
         )
         print(
-            f"[scexao_study] TS Wiener nph={nph:6.0e} (med s2={np.median(s2_ests):.2f}): "
-            f"1.25-4 {r2_raw['1.25-4']:.3f}->{r2_wien['1.25-4']:.3f} | "
-            f"4-8 {r2_raw['4-8']:.3f}->{r2_wien['4-8']:.3f}",
+            f"[scexao_e0] TS Wiener (amp+phase) nph={nph:6.0e} (med s2={np.median(s2_ests):.2f}): "
+            f"1.25-4 {r2_raw['1.25-4']:.3f}->{r2_wien['1.25-4']:.3f} | 4-8 {r2_raw['4-8']:.3f}->{r2_wien['4-8']:.3f}",
             flush=True,
         )
 
-    # 1G. Sub-frame self-synchronization on faint SCExAO mod=0 stream (1e4 ph/fr, true lag = 2.25 fr)
-    # PSF[t] corresponds to WFS[t - 2.25] = 0.75 * b_ts[t - 2] + 0.25 * b_ts[t - 3]
+    # 1G. Sub-frame self-synchronization on faint 1e4 ph/fr joint amp+phase SCExAO mod=0 stream (true lag = 2.25 fr)
     assert w0_ts_1e4 is not None
     true_lag = 2.25
-    b_shift = 0.75 * np.roll(b_ts, 2, axis=0) + 0.25 * np.roll(b_ts, 3, axis=0)
-    psf_shift = opt0.forward(b_shift.astype(np.float32), want_psf=True, want_wfs=False)["psf"].astype(np.float64)
+    bm_sh = 0.75 * np.roll(bm_ts, 2, axis=0) + 0.25 * np.roll(bm_ts, 3, axis=0)
+    bn_sh = 0.75 * np.roll(bn_ts, 2, axis=0) + 0.25 * np.roll(bn_ts, 3, axis=0)
+    psf_shift = opt0.forward_amp_phase(
+        bm_sh.astype(np.float32),
+        bn_sh.astype(np.float32),
+        modes_amp=opt0.modes[:km_ts],
+        modes_phi=opt0.modes[:kn_ts],
+        alpha0=alpha0_pup,
+        phi0=phi0_pup,
+        want_psf=True,
+        want_wfs=False,
+    )["psf"].astype(np.float64)
     w_sync_wh = _whiten_poisson(w0_ts_1e4, w0_ts_1e4[:n_ts_tr].mean(0))
     a_sync = FastPCA().fit(w_sync_wh[:n_ts_tr], k_max=k_ts).transform(w_sync_wh, k_ts)
     z_sync_all = hm.quad_features(a_sync)
@@ -615,12 +903,12 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
             }
         )
         print(
-            f"[scexao_study] Sync mod=0 (1e4 ph/fr) exp={m_exp:2d} fr: "
+            f"[scexao_e0] Sync mod=0 (1e4 ph, amp+phase) exp={m_exp:2d} fr: "
             f"recovered={lag_hat:.3f} (err={lag_hat-true_lag:+.3f} fr), R2={max(r2_curve):.3f}",
             flush=True,
         )
 
-    print(f"[scexao_study] Completed in {time.time() - t0:.1f}s", flush=True)
+    print(f"[scexao_e0] Section 1 completed in {time.time() - t0:.1f}s", flush=True)
     meta = {
         "optics": {
             "pupil": "Subaru 7.95 m Nasmyth-IR (pup_diam=0.9375, cobs=0.307, 4 offset-V spiders @ +-51.75 deg)",
@@ -629,14 +917,16 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
             "coronagraph": "SCExAO H-band 3.0 l/D Babinet Lyot (lyot_outer=0.85, lyot_obs=0.38, spider_w=0.040)",
             "lyot_dl_peak": float(opt0.coro_dl.max()),
             "lyot_dl_dh_3p5_9": float(opt0.coro_dl[(r >= 3.5) & (r <= 9.0)].mean()),
+            "static_complex_ncpa": {"amp_rms": 0.06, "phase_rms_rad": 0.12},
+            "dynamic_complex_ratio": {"km_amp": km, "kn_phase": kn, "amp_to_phase_ratio": 0.5},
         },
         "sensitivity": {
-            "kl_index": list(range(k)),
-            "quantum_limit_sqrt2": float(np.sqrt(2.0)),
+            "kl_index": list(range(km)),
+            "quantum_limit_phase_sqrt2": float(np.sqrt(2.0)),
+            "quantum_limit_amp_2": 2.0,
             "mod0_full": sens_mod0_full,
             "mod0_4pup": sens_mod0_4pup,
             "mod3_full": sens_mod3_full,
-            "mod3_4pup": sens_mod3_4pup,
         },
         "small_amp_scan": amp_rows,
         "photon_noise_0p2rad": ph_rows,
@@ -652,84 +942,137 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
 
 
 # ---------------------------------------------------------------------------
-# 2. SCExAO Unified Passive Control: NCPA + Bias Nulling, Real 3 l/D Lyot DH, Physical OG
+# 2. SCExAO Unified Passive Control: Joint Amp+Phase NCPA, 1-DM vs 2-DM Lyot DH, Physical OG
 # ---------------------------------------------------------------------------
 
 
 def run_scexao_unified_control_demo(cache_dir: Path) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
-    """Unified passive control on exact SCExAO Subaru optics at 10^4 ph/frame:
-      - Task A: Passive Newton cancellation of external NCPA + self-induced unmod-PyWFS bias
-      - Task B: Passive zero-probe one-sided dark-hole digging on REAL SCExAO 3.0 l/D Lyot coronagraph
-                (digs BELOW the zero-aberration Lyot diffraction limit!)
-      - Task C: Physical SCExAO unmod-PyWFS optical gain g_opt(sigma) anchored via focal plane.
+    """Unified passive control on exact SCExAO Subaru optics at 10^4 ph/frame under the
+    joint amplitude (m_k) + phase (n_l) E0-aligned formalism (Eq. 18b):
+      - Task A: 1-DM passive Newton cancellation of external NCPA + self-induced PyWFS bias
+                under joint dynamic phase (0.18 rad) + scintillation (0.08), with joint PSFR.
+      - Task B: Real SCExAO 3.0 l/D Lyot coronagraph with JOINT static Amplitude (8%) + Phase
+                (0.15 rad) NCPA + dynamic scintillation (6%) + phase (0.15 rad):
+                  (i)  1-DM (C_dm -> phase) digs one-sided D-shaped DH far below Lyot DL,
+                  (ii) 2-DM (C_dm = I, amp+phase) digs TWO-SIDED symmetric DH far below DL,
+                  (iii) mod=3 baseline comparison.
+      - Task C: Physical SCExAO mod=0 optical gain g_opt(sigma_tot): compares phase-mode OG
+                roll-off vs. amplitude-mode OG, anchored passively from the focal plane.
     """
     t0 = time.time()
     n_workers = int(os.environ.get("TOY_NPROC", "8"))
-    k_a = 30
-    opt0 = SCExAOOptics(mod_rad=0.0, kmodes=k_a, cache_dir=cache_dir, n_workers=n_workers)
-    opt3 = SCExAOOptics(mod_rad=3.0, mod_npts=16, kmodes=k_a, cache_dir=cache_dir, n_workers=n_workers)
+    k_a = 25  # 25 amp + 25 phase = 50 joint sensed modes for Task A
+    opt0 = SCExAOOptics(mod_rad=0.0, kmodes=40, cache_dir=cache_dir, n_workers=n_workers)
+    opt3 = SCExAOOptics(mod_rad=3.0, mod_npts=16, kmodes=40, cache_dir=cache_dir, n_workers=n_workers)
     r = opt0.psf_r
     nside = opt0.nside
-
     rng = np.random.default_rng(2026)
 
-    def _build_reconstructor(opt: SCExAOOptics, modes: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        kk = len(modes)
+    def _build_joint_reconstructor(
+        opt: SCExAOOptics, modes_m: np.ndarray, modes_n: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        km_r, kn_r = len(modes_m), len(modes_n)
         eps = 1e-3
-        bp = np.zeros((2 * kk, kk), dtype=np.float32)
-        for j in range(kk):
-            bp[j, j] = eps
-            bp[kk + j, j] = -eps
-        wp = opt.forward(bp, modes=modes, want_psf=False, want_wfs=True)["wfs"].astype(np.float64)
+        bm_p = np.zeros((2 * km_r, km_r), dtype=np.float32)
+        bn_p = np.zeros((2 * kn_r, kn_r), dtype=np.float32)
+        for j in range(km_r):
+            bm_p[j, j] = eps
+            bm_p[km_r + j, j] = -eps
+        for j in range(kn_r):
+            bn_p[j, j] = eps
+            bn_p[kn_r + j, j] = -eps
+        wm = opt.forward_complex(bm_p, None, modes_m=modes_m, want_psf=False, want_wfs=True)["wfs"].astype(np.float64)
+        wn = opt.forward_complex(None, bn_p, modes_n=modes_n, want_psf=False, want_wfs=True)["wfs"].astype(np.float64)
         w_ref = opt.wfs_ref_2d.ravel()
         wgt = 1.0 / np.sqrt(np.maximum(w_ref, 1e-12))
-        j_mat = (((wp[:kk] - wp[kk:]) / (2.0 * eps)) * wgt[None, :]).T  # (nwfs, kk)
+        jm = ((wm[:km_r] - wm[km_r:]) / (2.0 * eps)) * wgt[None, :]
+        jn = ((wn[:kn_r] - wn[kn_r:]) / (2.0 * eps)) * wgt[None, :]
+        j_mat = np.vstack([jm, jn]).T  # (nwfs, km_r + kn_r)
         return w_ref, wgt, np.linalg.pinv(j_mat)
 
-    # --- Task A: Unocculted Subaru PSF NCPA + Self-Induced unmod-PyWFS Bias Cancellation ---
-    sig_turb_a = _mode_sigmas(k_a, 0.20)
-    b_ncpa_a = rng.standard_normal(k_a) * _mode_sigmas(k_a, 1.0)
-    b_ncpa_a *= 0.20 / float(np.linalg.norm(b_ncpa_a))
+    # --- Task A: Subaru PSF NCPA + PyWFS Bias Cancellation (1-DM phase actuation, joint m+n sensing) ---
+    modes_a = opt0.modes[:k_a]
+    sig_m_a = _mode_sigmas(k_a, 0.08)
+    sig_n_a = _mode_sigmas(k_a, 0.18)
+    b_ncpa_n_a = rng.standard_normal(k_a) * _mode_sigmas(k_a, 1.0)
+    b_ncpa_n_a *= 0.20 / float(np.linalg.norm(b_ncpa_n_a))
     core_mask = r < 0.85
 
-    w_ref0_a, wgt0_a, r_wfs0_a = _build_reconstructor(opt0, opt0.modes[:k_a])
-    w_ref3_a, wgt3_a, r_wfs3_a = _build_reconstructor(opt3, opt0.modes[:k_a])
-    n_tr_a, n_te_a = 6000, 1500
+    w_ref0_a, wgt0_a, r_joint0_a = _build_joint_reconstructor(opt0, modes_a, modes_a)
+    w_ref3_a, wgt3_a, r_joint3_a = _build_joint_reconstructor(opt3, modes_a, modes_a)
+    n_tr_a, n_te_a = 6500, 1500
     n_tot_a = n_tr_a + n_te_a
 
-    def _run_task_a(opt_wfs: SCExAOOptics, w_ref: np.ndarray, wgt: np.ndarray, r_mat: np.ndarray, nph: float) -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
-        # Measure closed-loop self-induced O(phi^2) bias of the SCExAO PyWFS under sig_turb_a
-        b_tmp = rng.standard_normal((1000, k_a)) * sig_turb_a[None, :]
-        b_anti = np.vstack([b_tmp, -b_tmp]).astype(np.float32)
-        w_anti = opt_wfs.forward(b_anti, modes=opt0.modes[:k_a], want_psf=False, want_wfs=True)["wfs"]
+    def _run_task_a(
+        opt_wfs: SCExAOOptics, w_ref: np.ndarray, wgt: np.ndarray, r_mat: np.ndarray, nph: float
+    ) -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
+        # Measure closed-loop self-induced O(b^2) phase bias under joint dynamic scintillation + phase
+        bm_tmp = rng.standard_normal((800, k_a)) * sig_m_a[None, :]
+        bn_tmp = rng.standard_normal((800, k_a)) * sig_n_a[None, :]
+        w_anti = opt_wfs.forward_amp_phase(
+            np.vstack([bm_tmp, -bm_tmp]).astype(np.float32),
+            np.vstack([bn_tmp, -bn_tmp]).astype(np.float32),
+            modes_amp=modes_a,
+            modes_phi=modes_a,
+            want_psf=False,
+            want_wfs=True,
+        )["wfs"]
         w_bias = w_anti.astype(np.float64).mean(0) - w_ref
-        b_self_bias = -((w_bias * wgt) @ r_mat.T)
+        b_self_bias_n = -(((w_bias * wgt) @ r_mat.T)[k_a:])
 
-        b_total_static = b_ncpa_a + b_self_bias
-        b_zpo = np.zeros(k_a, dtype=np.float64)
+        b_total_static_n = b_ncpa_n_a + b_self_bias_n
+        b_zpo_n = np.zeros(k_a, dtype=np.float64)
         hist: list[dict[str, float]] = []
         snaps: dict[str, np.ndarray] = {}
 
         for it in range(4):
-            b_turb = rng.standard_normal((n_tot_a, k_a)) * sig_turb_a[None, :]
-            b_res = b_total_static + b_zpo
-            psf_it = opt0.forward((b_turb + b_res[None, :]).astype(np.float32), want_psf=True, want_wfs=False)["psf"].astype(np.float64)
-            w_it = opt_wfs.forward(b_turb.astype(np.float32), want_psf=False, want_wfs=True)["wfs"]
+            bm_t = rng.standard_normal((n_tot_a, k_a)) * sig_m_a[None, :]
+            bn_t = rng.standard_normal((n_tot_a, k_a)) * sig_n_a[None, :]
+            b_res_n = b_total_static_n + b_zpo_n
+            psf_it = opt0.forward_amp_phase(
+                bm_t.astype(np.float32),
+                (bn_t + b_res_n[None, :]).astype(np.float32),
+                modes_amp=modes_a,
+                modes_phi=modes_a,
+                want_psf=True,
+                want_wfs=False,
+            )["psf"].astype(np.float64)
+            w_it = opt_wfs.forward_amp_phase(
+                bm_t.astype(np.float32),
+                bn_t.astype(np.float32),
+                modes_amp=modes_a,
+                modes_phi=modes_a,
+                want_psf=False,
+                want_wfs=True,
+            )["wfs"]
             w_it = _add_photon_noise(w_it, nph, rng).astype(np.float64)
-            a_hat = ((w_it - w_ref[None, :]) * wgt[None, :]) @ r_mat.T
+            a_hat = ((w_it - w_ref[None, :]) * wgt[None, :]) @ r_mat.T  # (N, 2*k_a): [amp, phase]
             a_m, a_sd = a_hat[:n_tr_a].mean(0), np.maximum(a_hat[:n_tr_a].std(0), 1e-12)
             a_w = (a_hat - a_m) / a_sd
             z_tr, z_te = hm.quad_features(a_w[:n_tr_a]), hm.quad_features(a_w[n_tr_a:])
-            th = hm.solve(z_tr.T @ z_tr, z_tr.T @ psf_it[:n_tr_a], n_tr_a, ridge=5e-4 if nph > 0 else 1e-4)
-            _, g_fit, h_fit = hm.unpack(th, k_a)
-            pred_te = z_te @ th
-            r2_te = _zone_r2(hm.sse(pred_te, psf_it[n_tr_a:]), hm.sse(psf_it[n_tr_a:].mean(0)[None], psf_it[n_tr_a:]), r)
-            psf_st = opt0.forward(b_res[None, :].astype(np.float32), want_psf=True, want_wfs=False)["psf"][0]
+            # Fit full PSF on it=0 and it=3 for PSFR metrics; core_mask only on intermediate iters for speed
+            ridge_a = 5e-4 if nph > 0 else 1e-4
+            if it in (0, 3):
+                th, _ = _fast_quad_solve(z_tr, psf_it[:n_tr_a], ridge=ridge_a)
+                _, g_fit, h_fit = hm.unpack(th, 2 * k_a)
+                pred_te = (z_te.astype(np.float32) @ th.astype(np.float32)).astype(np.float64)
+                r2_te = _zone_r2(hm.sse(pred_te, psf_it[n_tr_a:]), hm.sse(psf_it[n_tr_a:].mean(0)[None], psf_it[n_tr_a:]), r)
+                g_obj = g_fit[:, core_mask].sum(1)
+                h_obj = h_fit[:, :, core_mask].sum(2)
+            else:
+                th_c, _ = _fast_quad_solve(z_tr, psf_it[:n_tr_a, core_mask], ridge=ridge_a)
+                _, g_c, h_c = hm.unpack(th_c, 2 * k_a)
+                g_obj = g_c.sum(1)
+                h_obj = h_c.sum(2)
+                r2_te = {"core": float("nan"), "1.25-4": float("nan")}
+            psf_st = opt0.forward_amp_phase(
+                None, b_res_n[None, :].astype(np.float32), modes_phi=modes_a, want_psf=True, want_wfs=False
+            )["psf"][0]
             hist.append(
                 {
                     "iter": it,
-                    "ncpa_rms_rad": float(np.linalg.norm(b_res)),
-                    "self_bias_rms_rad": float(np.linalg.norm(b_self_bias)),
+                    "ncpa_rms_rad": float(np.linalg.norm(b_res_n)),
+                    "self_bias_rms_rad": float(np.linalg.norm(b_self_bias_n)),
                     "strehl_static": float(psf_st.max()),
                     "strehl_long_exp": float(psf_it[n_tr_a:].mean(0).max()),
                     "psfr_r2_core": r2_te["core"],
@@ -737,165 +1080,258 @@ def run_scexao_unified_control_demo(cache_dir: Path) -> tuple[dict[str, Any], di
                 }
             )
             if it == 0:
-                snaps["phi_ncpa_true"] = (b_total_static @ opt0.modes[:k_a]).copy()
+                snaps["phi_ncpa_true"] = (b_total_static_n @ modes_a).copy()
             if it == 3:
-                snaps["phi_ncpa_recovered"] = ((-b_zpo) @ opt0.modes[:k_a]).copy()
-                snaps["phi_ncpa_residual"] = (b_res @ opt0.modes[:k_a]).copy()
+                snaps["phi_ncpa_recovered"] = ((-b_zpo_n) @ modes_a).copy()
+                snaps["phi_ncpa_residual"] = (b_res_n @ modes_a).copy()
             if it < 3:
-                g_obj = g_fit[:, core_mask].sum(1)
-                h_obj = h_fit[:, :, core_mask].sum(2)
-                ev, vc = np.linalg.eigh(h_obj)
+                # Eq. (18b): 1-DM control Jacobian C_dm projects onto the phase subspace [k_a : 2*k_a]
+                sl_n = slice(k_a, 2 * k_a)
+                g_dm = g_obj[sl_n]
+                h_dm = h_obj[sl_n, sl_n]
+                ev, vc = np.linalg.eigh(h_dm)
                 lam = (0.12 if nph > 0 else 0.05) * float(np.max(np.abs(ev)))
-                da_w = -0.5 * (vc @ ((vc.T @ g_obj) / np.minimum(ev, -lam)))
-                b_zpo = b_zpo + 0.85 * np.clip(da_w * a_sd, -0.20, 0.20)
+                da_w = -0.5 * (vc @ ((vc.T @ g_dm) / np.minimum(ev, -lam)))
+                b_zpo_n = b_zpo_n + 0.85 * np.clip(da_w * a_sd[sl_n], -0.20, 0.20)
         return hist, snaps
 
-    hist_a_mod0_clean, _ = _run_task_a(opt0, w_ref0_a, wgt0_a, r_wfs0_a, 0.0)
-    hist_a_mod0_1e4, snaps_a = _run_task_a(opt0, w_ref0_a, wgt0_a, r_wfs0_a, 1e4)
-    hist_a_mod3_1e4, _ = _run_task_a(opt3, w_ref3_a, wgt3_a, r_wfs3_a, 1e4)
+    hist_a_mod0_clean, _ = _run_task_a(opt0, w_ref0_a, wgt0_a, r_joint0_a, 0.0)
+    hist_a_mod0_1e4, snaps_a = _run_task_a(opt0, w_ref0_a, wgt0_a, r_joint0_a, 1e4)
+    hist_a_mod3_1e4, _ = _run_task_a(opt3, w_ref3_a, wgt3_a, r_joint3_a, 1e4)
+    print(
+        f"[scexao_ctrl] Task A (joint amp+phase): mod0(1e4) Strehl "
+        f"{100*hist_a_mod0_1e4[0]['strehl_static']:.2f}%->{100*hist_a_mod0_1e4[-1]['strehl_static']:.2f}% "
+        f"(PSFR core={hist_a_mod0_1e4[-1]['psfr_r2_core']:.3f}, halo={hist_a_mod0_1e4[-1]['psfr_r2_1p25_4']:.3f}) | "
+        f"mod3(1e4): {100*hist_a_mod3_1e4[-1]['strehl_static']:.2f}%",
+        flush=True,
+    )
 
-    # --- Task B: REAL SCExAO 3.0 l/D Lyot Coronagraph Passive One-Sided Dark-Hole Digging ---
-    # 36 Subaru-pupil Fourier modes targeting the D-shaped one-sided DH (3.4 <= r <= 5.8 l/D, x >= 2.5, |y| <= 3.0)
+    # --- Task B: REAL SCExAO 3.0 l/D Lyot Coronagraph with JOINT Static Amp (8%) + Phase (0.15 rad) NCPA ---
+    # Compares 1-DM (phase-only -> one-sided DH) vs 2-DM (amp+phase -> TWO-SIDED DH) vs mod=3 at 10^4 ph/fr!
     dh_modes = opt0.build_dh_fourier_modes(r_min=3.2, r_max=6.0, fx_min=2, k_max=36)
-    k_b = len(dh_modes)
-    dh_mask = (opt0.psf_r >= 3.4) & (opt0.psf_r <= 5.8) & (opt0.psf_x >= 2.5) & (np.abs(opt0.psf_y) <= 3.0)
-    lyot_dl_dh = float(opt0.coro_dl[dh_mask].mean())
+    k_b = len(dh_modes)  # 36 modes -> 72 joint [amp, phase] sensed modes!
+    dh_1side = (opt0.psf_r >= 3.4) & (opt0.psf_r <= 5.8) & (opt0.psf_x >= 2.5) & (np.abs(opt0.psf_y) <= 3.0)
+    dh_2side = (opt0.psf_r >= 3.4) & (opt0.psf_r <= 5.8) & (np.abs(opt0.psf_x) >= 2.5) & (np.abs(opt0.psf_y) <= 3.0)
+    lyot_dl_dh = float(opt0.coro_dl[dh_1side].mean())
 
-    w_ref0_b, wgt0_b, r_wfs0_b = _build_reconstructor(opt0, dh_modes)
-    w_ref3_b, wgt3_b, r_wfs3_b = _build_reconstructor(opt3, dh_modes)
-    sig_turb_b = np.full(k_b, 0.15 / np.sqrt(k_b), dtype=np.float64)
-    b_ncpa_b = rng.standard_normal(k_b)
-    b_ncpa_b *= 0.15 / float(np.linalg.norm(b_ncpa_b))
-    n_tr_b, n_te_b = 5000, 1200
+    w_ref0_b, wgt0_b, r_joint0_b = _build_joint_reconstructor(opt0, dh_modes, dh_modes)
+    w_ref3_b, wgt3_b, r_joint3_b = _build_joint_reconstructor(opt3, dh_modes, dh_modes)
+    sig_m_b = np.full(k_b, 0.06 / np.sqrt(k_b), dtype=np.float64)
+    sig_n_b = np.full(k_b, 0.15 / np.sqrt(k_b), dtype=np.float64)
+    b_ncpa_m_b = rng.standard_normal(k_b)
+    b_ncpa_m_b *= 0.08 / float(np.linalg.norm(b_ncpa_m_b))
+    b_ncpa_n_b = rng.standard_normal(k_b)
+    b_ncpa_n_b *= 0.15 / float(np.linalg.norm(b_ncpa_n_b))
+
+    n_tr_b, n_te_b = 6500, 1200
     n_tot_b = n_tr_b + n_te_b
 
-    def _run_task_b(opt_wfs: SCExAOOptics, w_ref: np.ndarray, wgt: np.ndarray, r_mat: np.ndarray, nph: float) -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
-        b_zpo = np.zeros(k_b, dtype=np.float64)
+    def _run_task_b(
+        opt_wfs: SCExAOOptics,
+        w_ref: np.ndarray,
+        wgt: np.ndarray,
+        r_mat: np.ndarray,
+        nph: float,
+        *,
+        act_both: bool,
+        dh_mask: np.ndarray,
+        tag_prefix: str = "",
+    ) -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
+        zpo_m = np.zeros(k_b, dtype=np.float64)
+        zpo_n = np.zeros(k_b, dtype=np.float64)
         hist: list[dict[str, float]] = []
         snaps: dict[str, np.ndarray] = {}
         for it in range(5):
-            b_turb = rng.standard_normal((n_tot_b, k_b)) * sig_turb_b[None, :]
-            b_res = b_ncpa_b + b_zpo
-            ly_it = opt0.forward(
-                (b_turb + b_res[None, :]).astype(np.float32), modes=dh_modes, want_psf=False, want_wfs=False, want_lyot=True
+            bt_m = rng.standard_normal((n_tot_b, k_b)) * sig_m_b[None, :]
+            bt_n = rng.standard_normal((n_tot_b, k_b)) * sig_n_b[None, :]
+            res_m = b_ncpa_m_b + zpo_m
+            res_n = b_ncpa_n_b + zpo_n
+            ly_it = opt0.forward_amp_phase(
+                (bt_m + res_m[None, :]).astype(np.float32),
+                (bt_n + res_n[None, :]).astype(np.float32),
+                modes_amp=dh_modes,
+                modes_phi=dh_modes,
+                want_psf=False,
+                want_wfs=False,
+                want_lyot=True,
             )["lyot"].astype(np.float64)
-            w_it = opt_wfs.forward(b_turb.astype(np.float32), modes=dh_modes, want_psf=False, want_wfs=True)["wfs"]
+            w_it = opt_wfs.forward_amp_phase(
+                bt_m.astype(np.float32),
+                bt_n.astype(np.float32),
+                modes_amp=dh_modes,
+                modes_phi=dh_modes,
+                want_psf=False,
+                want_wfs=True,
+            )["wfs"]
             w_it = _add_photon_noise(w_it, nph, rng).astype(np.float64)
-            a_hat = ((w_it - w_ref[None, :]) * wgt[None, :]) @ r_mat.T
+            a_hat = ((w_it - w_ref[None, :]) * wgt[None, :]) @ r_mat.T  # (N, 72) joint [amp, phase]
             a_m, a_sd = a_hat[:n_tr_b].mean(0), np.maximum(a_hat[:n_tr_b].std(0), 1e-12)
             a_w = (a_hat - a_m) / a_sd
             z_tr, z_te = hm.quad_features(a_w[:n_tr_b]), hm.quad_features(a_w[n_tr_b:])
-            th = hm.solve(z_tr.T @ z_tr, z_tr.T @ ly_it[:n_tr_b], n_tr_b, ridge=5e-4 if nph > 0 else 1e-4)
-            _, g_fit, h_fit = hm.unpack(th, k_b)
-            pred_te = z_te @ th
-            sst_te = hm.sse(ly_it[n_tr_b:].mean(0)[None], ly_it[n_tr_b:])
-            r2_dh = float(1.0 - hm.sse(pred_te, ly_it[n_tr_b:])[dh_mask].sum() / max(float(sst_te[dh_mask].sum()), 1e-30))
-            c_st = opt0.forward(
-                b_res[None, :].astype(np.float32), modes=dh_modes, want_psf=False, want_wfs=False, want_lyot=True
+            ridge_b = 5e-4 if nph > 0 else 1e-4
+            # Solve only on dh_mask pixels (fast!) except full frame on final iter if saving snaps
+            if it == 4 and tag_prefix:
+                th, _ = _fast_quad_solve(z_tr, ly_it[:n_tr_b], ridge=ridge_b)
+                _, g_fit, h_fit = hm.unpack(th, 2 * k_b)
+                pred_te = (z_te.astype(np.float32) @ th.astype(np.float32)).astype(np.float64)
+                sst_te = hm.sse(ly_it[n_tr_b:, dh_mask].mean(0)[None], ly_it[n_tr_b:, dh_mask]).sum()
+                r2_dh = float(1.0 - hm.sse(pred_te[:, dh_mask], ly_it[n_tr_b:, dh_mask]).sum() / max(float(sst_te), 1e-30))
+                snaps[f"{tag_prefix}frame_true"] = ly_it[n_tr_b].reshape(nside, nside).copy()
+                snaps[f"{tag_prefix}frame_pred"] = pred_te[0].reshape(nside, nside).copy()
+                g_obj = g_fit[:, dh_mask].sum(1)
+                h_obj = h_fit[:, :, dh_mask].sum(2)
+            else:
+                th_dh, _ = _fast_quad_solve(z_tr, ly_it[:n_tr_b, dh_mask], ridge=ridge_b)
+                _, g_dh, h_dh = hm.unpack(th_dh, 2 * k_b)
+                pred_dh = (z_te.astype(np.float32) @ th_dh.astype(np.float32)).astype(np.float64)
+                sst_te = hm.sse(ly_it[n_tr_b:, dh_mask].mean(0)[None], ly_it[n_tr_b:, dh_mask]).sum()
+                r2_dh = float(1.0 - hm.sse(pred_dh, ly_it[n_tr_b:, dh_mask]).sum() / max(float(sst_te), 1e-30))
+                g_obj = g_dh.sum(1)
+                h_obj = h_dh.sum(2)
+
+            c_st = opt0.forward_amp_phase(
+                res_m[None, :].astype(np.float32),
+                res_n[None, :].astype(np.float32),
+                modes_amp=dh_modes,
+                modes_phi=dh_modes,
+                want_psf=False,
+                want_wfs=False,
+                want_lyot=True,
             )["lyot"][0]
             hist.append(
                 {
                     "iter": it,
                     "dh_static_contrast": float(c_st[dh_mask].mean()),
-                    "dh_le_contrast": float(ly_it[n_tr_b:].mean(0)[dh_mask].mean()),
+                    "dh_le_contrast": float(ly_it[n_tr_b:, dh_mask].mean()),
                     "dh_dl_contrast": lyot_dl_dh,
                     "dh_speckle_r2": r2_dh,
                 }
             )
-            if it == 0:
-                snaps["coro_before_static"] = c_st.reshape(nside, nside).copy()
-            if it == 4:
-                snaps["coro_after_static"] = c_st.reshape(nside, nside).copy()
-                snaps["coro_after_frame_true"] = ly_it[n_tr_b].reshape(nside, nside).copy()
-                snaps["coro_after_frame_pred"] = pred_te[0].reshape(nside, nside).copy()
+            if it == 0 and tag_prefix:
+                snaps[f"{tag_prefix}before_static"] = c_st.reshape(nside, nside).copy()
+            if it == 4 and tag_prefix:
+                snaps[f"{tag_prefix}after_static"] = c_st.reshape(nside, nside).copy()
             if it < 4:
-                g_obj = g_fit[:, dh_mask].sum(1)
-                h_obj = h_fit[:, :, dh_mask].sum(2)
-                ev, vc = np.linalg.eigh(h_obj)
-                lam = (0.06 if nph > 0 else 0.02) * float(np.max(np.abs(ev)))
-                da_w = -0.5 * (vc @ ((vc.T @ g_obj) / np.maximum(ev, lam)))
-                b_zpo = b_zpo + 0.85 * np.clip(da_w * a_sd, -0.15, 0.15)
+                sl = slice(0, 2 * k_b) if act_both else slice(k_b, 2 * k_b)
+                g_c = g_obj[sl]
+                h_c = h_obj[sl, sl]
+                ev, vc = np.linalg.eigh(h_c)
+                lam = (0.045 if nph > 0 else 0.02) * float(np.max(np.abs(ev)))
+                da_w = -0.5 * (vc @ ((vc.T @ g_c) / np.maximum(ev, lam)))
+                step = 0.85 * np.clip(da_w * a_sd[sl], -0.15, 0.15)
+                if act_both:
+                    zpo_m = zpo_m + step[:k_b]
+                    zpo_n = zpo_n + step[k_b:]
+                else:
+                    zpo_n = zpo_n + step
         return hist, snaps
 
-    hist_b_mod0_clean, _ = _run_task_b(opt0, w_ref0_b, wgt0_b, r_wfs0_b, 0.0)
-    hist_b_mod0_1e4, snaps_b = _run_task_b(opt0, w_ref0_b, wgt0_b, r_wfs0_b, 1e4)
-    hist_b_mod3_1e4, _ = _run_task_b(opt3, w_ref3_b, wgt3_b, r_wfs3_b, 1e4)
+    hist_b_1dm_clean, _ = _run_task_b(opt0, w_ref0_b, wgt0_b, r_joint0_b, 0.0, act_both=False, dh_mask=dh_1side)
+    hist_b_1dm_1e4, snaps_b1 = _run_task_b(
+        opt0, w_ref0_b, wgt0_b, r_joint0_b, 1e4, act_both=False, dh_mask=dh_1side, tag_prefix="dm1_"
+    )
+    hist_b_2dm_1e4, snaps_b2 = _run_task_b(
+        opt0, w_ref0_b, wgt0_b, r_joint0_b, 1e4, act_both=True, dh_mask=dh_2side, tag_prefix="dm2_"
+    )
+    hist_b_mod3_1e4, _ = _run_task_b(opt3, w_ref3_b, wgt3_b, r_joint3_b, 1e4, act_both=False, dh_mask=dh_1side)
+    print(
+        f"[scexao_ctrl] Task B Real 3l/D Lyot (DL={lyot_dl_dh:.2e}, static 8% amp + 0.15 rad phase @ 1e4 ph/fr): "
+        f"1-DM(1-side) {hist_b_1dm_1e4[0]['dh_static_contrast']:.2e}->{hist_b_1dm_1e4[-1]['dh_static_contrast']:.2e} "
+        f"({lyot_dl_dh/hist_b_1dm_1e4[-1]['dh_static_contrast']:.1f}x below DL, R2={hist_b_1dm_1e4[-1]['dh_speckle_r2']:.3f}) | "
+        f"2-DM(2-side) {hist_b_2dm_1e4[0]['dh_static_contrast']:.2e}->{hist_b_2dm_1e4[-1]['dh_static_contrast']:.2e} "
+        f"({lyot_dl_dh/hist_b_2dm_1e4[-1]['dh_static_contrast']:.1f}x below DL, R2={hist_b_2dm_1e4[-1]['dh_speckle_r2']:.3f}) | "
+        f"mod3 1-DM: {hist_b_mod3_1e4[-1]['dh_static_contrast']:.2e}",
+        flush=True,
+    )
 
-    # --- Task C: Physical SCExAO Unmod-PyWFS Optical Gain g_opt(sigma) Tracked via Focal Plane ---
+    # --- Task C: Physical SCExAO Unmod-PyWFS Optical Gain: Phase (n) vs Amplitude (m) + Focal-Plane Tracking ---
     halo_m = (r >= 1.25) & (r < 6.0)
-    s_unit = _mode_sigmas(k_a, 1.0)
-    x_og = rng.standard_normal((n_tr_a, k_a))
-    b05 = (x_og * (0.05 * s_unit)[None, :]).astype(np.float32)
-    out05 = opt0.forward(b05, want_psf=True, want_wfs=True)
-    a05 = ((out05["wfs"].astype(np.float64) - w_ref0_a[None, :]) * wgt0_a[None, :]) @ r_wfs0_a.T
-    z05 = hm.quad_features(a05 / (0.05 * s_unit)[None, :])
-    th05 = hm.solve(z05.T @ z05, z05.T @ out05["psf"].astype(np.float64), n_tr_a, ridge=1e-6)
-    _, g05, h05 = hm.unpack(th05, k_a)
-    g_ref_phys = float(np.linalg.norm(g05[:, halo_m]) / 0.05 / np.exp(-(0.05**2)))
-    h_ref_phys = float(np.linalg.norm(h05[:, :, halo_m]) / (0.05**2) / np.exp(-(0.05**2)))
+    k_og = 20
+    modes_og = opt0.modes[:k_og]
+    w_ref0_og, wgt0_og, r_joint0_og = _build_joint_reconstructor(opt0, modes_og, modes_og)
+    s_u_og = _mode_sigmas(k_og, 1.0)
+    n_og = 5000
+    xm_og = rng.standard_normal((n_og, k_og))
+    xn_og = rng.standard_normal((n_og, k_og))
+
+    # Calibrate reference norms at sigma_tot = 0.05 (amp:phase = 1:2)
+    def _og_step(sigtot: float) -> tuple[float, float, float, float, float]:
+        sm = sigtot / np.sqrt(5.0)
+        sn = 2.0 * sigtot / np.sqrt(5.0)
+        bm_s = (xm_og * (sm * s_u_og)[None, :]).astype(np.float32)
+        bn_s = (xn_og * (sn * s_u_og)[None, :]).astype(np.float32)
+        outs = opt0.forward_amp_phase(
+            bm_s, bn_s, modes_amp=modes_og, modes_phi=modes_og, want_psf=True, want_wfs=True
+        )
+        psfs = outs["psf"].astype(np.float64)
+        a_s = ((outs["wfs"].astype(np.float64) - w_ref0_og[None, :]) * wgt0_og[None, :]) @ r_joint0_og.T
+        am_s, an_s = a_s[:, :k_og], a_s[:, k_og:]
+        gm_true = float(np.median((am_s * bm_s).sum(0) / np.maximum((bm_s**2).sum(0), 1e-18)))
+        gn_true = float(np.median((an_s * bn_s).sum(0) / np.maximum((bn_s**2).sum(0), 1e-18)))
+        s_hat_sq = max(-float(np.log(max(float(psfs.mean(0).max()), 1e-3))), 0.0)
+        # Standardize joint state for focal-plane (g, H) fit on halo_m
+        a_std = np.hstack([am_s / (sm * s_u_og)[None, :], an_s / (sn * s_u_og)[None, :]])
+        z_s = hm.quad_features(a_std)
+        th_s = hm.solve(z_s.T @ z_s, z_s.T @ psfs[:, halo_m], n_og, ridge=1e-6)
+        _, g_s, h_s = hm.unpack(th_s, 2 * k_og)
+        # Extract phase-block (n) focal-plane gradient and Hessian norms!
+        gn_norm = float(np.linalg.norm(g_s[k_og:, :]) / sn)
+        hn_norm = float(np.linalg.norm(h_s[k_og:, k_og:, :]) / (sn**2))
+        return gm_true, gn_true, s_hat_sq, gn_norm, hn_norm
+
+    gm05, gn05, s05_sq, gn_norm05, hn_norm05 = _og_step(0.05)
+    g_ref_phys = gn_norm05 * gn05 / np.exp(-s05_sq)
+    h_ref_phys = hn_norm05 * (gn05**2) / np.exp(-s05_sq)
 
     phys_og_rows: list[dict[str, float]] = []
     for sigtot in (0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35):
-        bs = (x_og * (sigtot * s_unit)[None, :]).astype(np.float32)
-        outs = opt0.forward(bs, want_psf=True, want_wfs=True)
-        psfs = outs["psf"].astype(np.float64)
-        a_s = ((outs["wfs"].astype(np.float64) - w_ref0_a[None, :]) * wgt0_a[None, :]) @ r_wfs0_a.T
-        g_true_modes = (a_s * bs).sum(0) / np.maximum((bs**2).sum(0), 1e-18)
-        g_true_med = float(np.median(g_true_modes))
-        s_hat_sq = max(-float(np.log(max(float(psfs.mean(0).max()), 1e-3))), 0.0)
-        z_s = hm.quad_features(a_s / (sigtot * s_unit)[None, :])
-        th_s = hm.solve(z_s.T @ z_s, z_s.T @ psfs, n_tr_a, ridge=1e-6)
-        _, g_s, h_s = hm.unpack(th_s, k_a)
-        g_norm_phys = float(np.linalg.norm(g_s[:, halo_m]) / sigtot)
-        h_norm_phys = float(np.linalg.norm(h_s[:, :, halo_m]) / (sigtot**2))
-        g_fp_lin = float((g_ref_phys * np.exp(-s_hat_sq)) / g_norm_phys)
-        g_fp_hess = float(np.sqrt((h_ref_phys * np.exp(-s_hat_sq)) / h_norm_phys))
+        gm_t, gn_t, s_sq, gn_n, hn_n = _og_step(sigtot)
+        g_fp_lin = float((g_ref_phys * np.exp(-s_sq)) / gn_n)
+        g_fp_hess = float(np.sqrt((h_ref_phys * np.exp(-s_sq)) / hn_n))
         phys_og_rows.append(
             {
                 "wf_rms_rad": sigtot,
-                "g_true_unmod_pywfs": g_true_med,
+                "g_true_amp_m": gm_t,
+                "g_true_unmod_pywfs": gn_t,
                 "g_est_fp_linear": g_fp_lin,
                 "g_est_fp_hessian": g_fp_hess,
-                "err_pct_linear": 100.0 * (g_fp_lin - g_true_med) / g_true_med,
-                "err_pct_hessian": 100.0 * (g_fp_hess - g_true_med) / g_true_med,
+                "err_pct_linear": 100.0 * (g_fp_lin - gn_t) / gn_t,
+                "err_pct_hessian": 100.0 * (g_fp_hess - gn_t) / gn_t,
             }
         )
         print(
-            f"[scexao_ctrl] OG rms={sigtot:.2f}: g_true={g_true_med:.3f} | "
-            f"fp_lin={g_fp_lin:.3f} ({100*(g_fp_lin-g_true_med)/g_true_med:+.1f}%) | "
-            f"fp_hess={g_fp_hess:.3f} ({100*(g_fp_hess-g_true_med)/g_true_med:+.1f}%)",
+            f"[scexao_ctrl] OG sig_tot={sigtot:.2f}: g_amp(m)={gm_t:.3f} | g_phase(n)={gn_t:.3f} | "
+            f"fp_lin={g_fp_lin:.3f} ({100*(g_fp_lin-gn_t)/gn_t:+.1f}%) | "
+            f"fp_hess={g_fp_hess:.3f} ({100*(g_fp_hess-gn_t)/gn_t:+.1f}%)",
             flush=True,
         )
 
-    print(
-        f"[scexao_ctrl] Done in {time.time() - t0:.1f}s | "
-        f"mod0(1e4) Strehl {hist_a_mod0_1e4[0]['strehl_static']:.3f}->{hist_a_mod0_1e4[-1]['strehl_static']:.3f} "
-        f"(mod3: {hist_a_mod3_1e4[-1]['strehl_static']:.3f}) | "
-        f"Real 3l/D Lyot DH (DL={lyot_dl_dh:.2e}): mod0(1e4) {hist_b_mod0_1e4[0]['dh_static_contrast']:.2e}->"
-        f"{hist_b_mod0_1e4[-1]['dh_static_contrast']:.2e} (clean: {hist_b_mod0_clean[-1]['dh_static_contrast']:.2e}, "
-        f"mod3: {hist_b_mod3_1e4[-1]['dh_static_contrast']:.2e})",
-        flush=True,
-    )
+    print(f"[scexao_ctrl] Section 2 completed in {time.time() - t0:.1f}s", flush=True)
 
     arrays: dict[str, np.ndarray] = {"ctrl__pidx": opt0.pidx.copy()}
     for kk, vv in snaps_a.items():
         arrays[f"ctrl_a__{kk}"] = np.asarray(vv)
-    for kk, vv in snaps_b.items():
+    for kk, vv in snaps_b1.items():
+        arrays[f"ctrl_b__{kk}"] = np.asarray(vv)
+    for kk, vv in snaps_b2.items():
         arrays[f"ctrl_b__{kk}"] = np.asarray(vv)
 
     meta = {
         "ncpa_init_rms_rad": 0.20,
-        "turb_rms_rad": 0.20,
+        "turb_rms_rad": 0.197,
         "k_modes_a": k_a,
         "k_modes_b": k_b,
         "lyot_dl_dh_contrast": lyot_dl_dh,
+        "static_dh_ncpa_amp": 0.08,
+        "static_dh_ncpa_phase": 0.15,
         "psf_half_ld": opt0.psf_half_ld,
         "npb": opt0.nwf,
         "task_a_mod0_clean": hist_a_mod0_clean,
         "task_a_mod0_1e4": hist_a_mod0_1e4,
         "task_a_mod3_1e4": hist_a_mod3_1e4,
-        "task_b_mod0_clean": hist_b_mod0_clean,
-        "task_b_mod0_1e4": hist_b_mod0_1e4,
+        "task_b_1dm_clean": hist_b_1dm_clean,
+        "task_b_1dm_1e4": hist_b_1dm_1e4,
+        "task_b_2dm_1e4": hist_b_2dm_1e4,
         "task_b_mod3_1e4": hist_b_mod3_1e4,
         "task_c_physical_og": phys_og_rows,
     }

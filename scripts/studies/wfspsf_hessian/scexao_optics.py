@@ -317,6 +317,19 @@ class SCExAOOptics:
         # Precompute diffraction-limited Lyot coronagraph PSF (normalized to unocculted DL peak)
         self.coro_dl = self.forward_lyot_from_fields(self.pup_2d[None, :, :].astype(np.complex64))[0]
 
+        # Single-quadrant 60x60 Subaru sub-pupil mask for classical normalized-slope baseline
+        hh = self.ncam // 2
+        yy_q, xx_q = np.mgrid[0:hh, 0:hh]
+        r_q2 = (yy_q - c_lo) ** 2 + (xx_q - c_lo) ** 2
+        self.mask_1pup_60_2d = (r_q2 <= (r_sub + 0.5) ** 2) & (r_q2 >= (self.cobs * r_sub - 0.5) ** 2)
+        self.mask_1pup_60_idx = np.flatnonzero(self.mask_1pup_60_2d)
+
+        # Float64 Lyot matrices for machine-precision E0-aligned analytic decomposition
+        self._mft_fpm_fwd64 = (
+            np.exp(-2j * np.pi * np.outer(u_fpm, c_pup) / self.dpix) * (du / self.dpix)
+        )
+        self._mft_fpm_inv64 = np.exp(+2j * np.pi * np.outer(c_pup, u_fpm) / self.dpix)
+
     def _build_subaru_kl(self, k: int, *, cache_dir: Path | None = None) -> np.ndarray:
         """Piston-free Kolmogorov Karhunen-Loeve modes orthonormal on the exact Subaru pupil."""
         kk = max(k, 80)
@@ -559,6 +572,276 @@ class SCExAOOptics:
             "T": t_mat,
             "H": s_mat + t_mat,
         }
+
+    def _propagate_e2_batch(
+        self,
+        e2: np.ndarray,
+        *,
+        want_psf: bool,
+        want_wfs: bool,
+        want_lyot: bool,
+        out: dict[str, np.ndarray],
+        i0: int,
+        i1: int,
+    ) -> None:
+        if want_psf:
+            out["psf"][i0:i1] = self._psf_from_pupil_fields(e2)
+        if want_lyot:
+            out["lyot"][i0:i1] = self.forward_lyot_from_fields(e2)
+        if want_wfs:
+            inv_wsum = np.float32(1.0 / self.wfs_flat_sum)
+            cam = self._wfs_from_pupil_fields(e2) * inv_wsum
+            out["wfs"][i0:i1] = cam.reshape(i1 - i0, -1)
+
+    def forward_complex(
+        self,
+        b_m: np.ndarray | None,
+        b_n: np.ndarray | None,
+        *,
+        modes_m: np.ndarray | None = None,
+        modes_n: np.ndarray | None = None,
+        e_pup0: np.ndarray | None = None,
+        want_psf: bool = True,
+        want_wfs: bool = True,
+        want_lyot: bool = False,
+        chunk: int = 256,
+    ) -> dict[str, np.ndarray]:
+        """Exact Eq. (1) propagation: `E_pup = E_pup0 + P * (sum b_{m,k} m_k + i sum b_{n,l} n_l)`."""
+        if b_m is None and b_n is None:
+            raise ValueError("At least one of b_m or b_n must be provided")
+        nb = len(b_m) if b_m is not None else len(b_n)  # type: ignore[arg-type]
+        mm32 = (
+            None
+            if b_m is None
+            else (
+                self._modes32[: b_m.shape[1]]
+                if modes_m is None
+                else np.ascontiguousarray(modes_m.astype(np.float32))
+            )
+        )
+        mn32 = (
+            None
+            if b_n is None
+            else (
+                self._modes32[: b_n.shape[1]]
+                if modes_n is None
+                else np.ascontiguousarray(modes_n.astype(np.float32))
+            )
+        )
+        if e_pup0 is None:
+            e0_pup = self.pamp.astype(np.complex64)
+        else:
+            e0_arr = np.asarray(e_pup0, dtype=np.complex64)
+            e0_pup = e0_arr.ravel()[self.pidx] if e0_arr.ndim == 2 else e0_arr
+
+        out: dict[str, np.ndarray] = {}
+        if want_psf:
+            out["psf"] = np.empty((nb, self.npsf), dtype=np.float32)
+        if want_wfs:
+            out["wfs"] = np.empty((nb, self.ncam * self.ncam), dtype=np.float32)
+        if want_lyot:
+            out["lyot"] = np.empty((nb, self.npsf), dtype=np.float32)
+
+        for i0 in range(0, nb, chunk):
+            i1 = min(nb, i0 + chunk)
+            re_part = (
+                (b_m[i0:i1].astype(np.float32) @ mm32)
+                if (b_m is not None and mm32 is not None)
+                else np.zeros((i1 - i0, self.npup), dtype=np.float32)
+            )
+            im_part = (
+                (b_n[i0:i1].astype(np.float32) @ mn32)
+                if (b_n is not None and mn32 is not None)
+                else np.zeros((i1 - i0, self.npup), dtype=np.float32)
+            )
+            e_flat = np.zeros((i1 - i0, self.nwf * self.nwf), dtype=np.complex64)
+            e_flat[:, self.pidx] = e0_pup[None, :] + self.pamp[None, :] * (re_part + 1j * im_part)
+            e2 = e_flat.reshape(i1 - i0, self.nwf, self.nwf)
+            self._propagate_e2_batch(
+                e2,
+                want_psf=want_psf,
+                want_wfs=want_wfs,
+                want_lyot=want_lyot,
+                out=out,
+                i0=i0,
+                i1=i1,
+            )
+        return out
+
+    def forward_amp_phase(
+        self,
+        b_amp: np.ndarray | None,
+        b_phi: np.ndarray | None,
+        *,
+        modes_amp: np.ndarray | None = None,
+        modes_phi: np.ndarray | None = None,
+        alpha0: np.ndarray | None = None,
+        phi0: np.ndarray | None = None,
+        want_psf: bool = True,
+        want_wfs: bool = True,
+        want_lyot: bool = False,
+        chunk: int = 256,
+    ) -> dict[str, np.ndarray]:
+        """Physical Eq. (7) propagation: `E_pup = P * max(1 + alpha0 + alpha, 0) * exp(i (phi0 + phi))`."""
+        if b_amp is None and b_phi is None:
+            raise ValueError("At least one of b_amp or b_phi must be provided")
+        nb = len(b_amp) if b_amp is not None else len(b_phi)  # type: ignore[arg-type]
+        ma32 = (
+            None
+            if b_amp is None
+            else (
+                self._modes32[: b_amp.shape[1]]
+                if modes_amp is None
+                else np.ascontiguousarray(modes_amp.astype(np.float32))
+            )
+        )
+        mp32 = (
+            None
+            if b_phi is None
+            else (
+                self._modes32[: b_phi.shape[1]]
+                if modes_phi is None
+                else np.ascontiguousarray(modes_phi.astype(np.float32))
+            )
+        )
+        a0 = np.zeros(self.npup, dtype=np.float32) if alpha0 is None else np.asarray(alpha0, dtype=np.float32)
+        p0 = np.zeros(self.npup, dtype=np.float32) if phi0 is None else np.asarray(phi0, dtype=np.float32)
+
+        out: dict[str, np.ndarray] = {}
+        if want_psf:
+            out["psf"] = np.empty((nb, self.npsf), dtype=np.float32)
+        if want_wfs:
+            out["wfs"] = np.empty((nb, self.ncam * self.ncam), dtype=np.float32)
+        if want_lyot:
+            out["lyot"] = np.empty((nb, self.npsf), dtype=np.float32)
+
+        for i0 in range(0, nb, chunk):
+            i1 = min(nb, i0 + chunk)
+            amp = (
+                (b_amp[i0:i1].astype(np.float32) @ ma32)
+                if (b_amp is not None and ma32 is not None)
+                else np.zeros((i1 - i0, self.npup), dtype=np.float32)
+            )
+            phi = (
+                (b_phi[i0:i1].astype(np.float32) @ mp32)
+                if (b_phi is not None and mp32 is not None)
+                else np.zeros((i1 - i0, self.npup), dtype=np.float32)
+            )
+            amp_tot = np.maximum(1.0 + a0[None, :] + amp, 0.0)
+            phi_tot = p0[None, :] + phi
+            e_flat = np.zeros((i1 - i0, self.nwf * self.nwf), dtype=np.complex64)
+            e_flat[:, self.pidx] = (amp_tot * self.pamp[None, :]) * np.exp(1j * phi_tot)
+            e2 = e_flat.reshape(i1 - i0, self.nwf, self.nwf)
+            self._propagate_e2_batch(
+                e2,
+                want_psf=want_psf,
+                want_wfs=want_wfs,
+                want_lyot=want_lyot,
+                out=out,
+                i0=i0,
+                i1=i1,
+            )
+        return out
+
+    def e0_aligned_decomposition(
+        self,
+        modes_m: np.ndarray,
+        modes_n: np.ndarray,
+        *,
+        e_pup0: np.ndarray | None = None,
+        use_lyot: bool = False,
+        return_matrices: bool = False,
+    ) -> dict[str, np.ndarray]:
+        """Exact per-pixel E0-rotated real/quadrature decomposition (Eqs. 2-5) on PSF or 3 l/D Lyot.
+
+        Rotates every focal-plane pixel u by exp(-i arg E0(u)) so E0(u) lies on the positive real axis:
+            E_tilde(u, t) = A0(u) + dE_par(u, t) + i * dE_perp(u, t)
+            I(u, t)       = A0(u)^2 + 2 A0(u) dE_par(u, t) + dE_par(u, t)^2 + dE_perp(u, t)^2
+        """
+        pamp64 = self.pamp.astype(np.float64)
+        nwf = self.nwf
+        mft = self._mft_sci64
+        mft_t = mft.T
+        sc = np.sqrt(self.psf_norm)
+        lyot64 = self.lyot_stop_2d.astype(np.float64)
+        fpm64 = self.fpm_mask_2d.astype(np.float64)
+        ffwd, ffwd_t = self._mft_fpm_fwd64, self._mft_fpm_fwd64.T
+        finv, finv_t = self._mft_fpm_inv64, self._mft_fpm_inv64.T
+
+        def _prop(vec_pup: np.ndarray) -> np.ndarray:
+            arr = np.zeros(nwf * nwf, dtype=np.complex128)
+            arr[self.pidx] = vec_pup
+            e2 = arr.reshape(nwf, nwf)
+            if use_lyot:
+                ef = (ffwd @ e2) @ ffwd_t
+                ef *= fpm64
+                esub = (finv @ ef) @ finv_t
+                e2 = (e2 - esub) * lyot64
+            return ((mft @ e2) @ mft_t).ravel() * sc
+
+        if e_pup0 is None:
+            e0_pup = pamp64.astype(np.complex128)
+        else:
+            e0_arr = np.asarray(e_pup0, dtype=np.complex128)
+            e0_pup = e0_arr.ravel()[self.pidx] if e0_arr.ndim == 2 else e0_arr
+
+        e0 = _prop(e0_pup)
+        a0 = np.abs(e0)
+        phi0 = np.where(a0 > 1e-14, np.angle(e0), 0.0)
+        rot = np.exp(-1j * phi0)
+
+        km = len(modes_m)
+        kn = len(modes_n)
+        m_par = np.empty((km, self.npsf), dtype=np.float64)
+        m_perp = np.empty((km, self.npsf), dtype=np.float64)
+        for k in range(km):
+            resp = rot * _prop(pamp64 * modes_m[k].astype(np.float64))
+            m_par[k] = resp.real
+            m_perp[k] = resp.imag
+
+        n_par = np.empty((kn, self.npsf), dtype=np.float64)
+        n_perp = np.empty((kn, self.npsf), dtype=np.float64)
+        for l in range(kn):
+            resp = rot * _prop(1j * pamp64 * modes_n[l].astype(np.float64))
+            n_par[l] = resp.real
+            n_perp[l] = resp.imag
+
+        v_par = np.vstack([m_par, n_par])
+        v_perp = np.vstack([m_perp, n_perp])
+        res: dict[str, np.ndarray] = {
+            "e0": e0,
+            "A0": a0,
+            "phi0": phi0,
+            "c": a0 * a0,
+            "M_par": m_par,
+            "M_perp": m_perp,
+            "N_par": n_par,
+            "N_perp": n_perp,
+            "g_m": 2.0 * a0[None, :] * m_par,
+            "g_n": 2.0 * a0[None, :] * n_par,
+            "V_par": v_par,
+            "V_perp": v_perp,
+        }
+        if return_matrices:
+            res["S_par"] = v_par[:, None, :] * v_par[None, :, :]
+            res["S_perp"] = v_perp[:, None, :] * v_perp[None, :, :]
+            res["S"] = res["S_par"] + res["S_perp"]
+        return res
+
+    def wfs_normalized_slopes(self, wfs_flat: np.ndarray, eps: float = 1e-6) -> np.ndarray:
+        """Classical 4-quadrant normalized PyWFS slopes `(sx, sy)` on 60x60 sub-pupil (amplitude-blind!)."""
+        nb = len(wfs_flat)
+        hh = self.ncam // 2
+        w2 = wfs_flat.reshape(nb, self.ncam, self.ncam).astype(np.float64)
+        q00 = w2[:, :hh, :hh]
+        q01 = w2[:, :hh, hh:]
+        q10 = w2[:, hh:, :hh]
+        q11 = w2[:, hh:, hh:]
+        isum = np.maximum(q00 + q01 + q10 + q11, eps)
+        sx = ((q01 + q11) - (q00 + q10)) / isum
+        sy = ((q10 + q11) - (q00 + q01)) / isum
+        idx = self.mask_1pup_60_idx
+        return np.hstack([sx.reshape(nb, -1)[:, idx], sy.reshape(nb, -1)[:, idx]]).astype(np.float32)
 
 
 def bin2x2_wfs(wfs_flat_120: np.ndarray, ncam: int = 120) -> np.ndarray:
