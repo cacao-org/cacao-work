@@ -40,6 +40,8 @@ projects into one shared install prefix (`$MILK_INSTALL_ROOT`, auto-detected by 
   field channels driven by the WFS PCA modal vector `a(t) ∈ R^K`:
   `I(u, t) = (A_0(u) + e_R(u)^T a(t))^2 + (e_I(u)^T a(t))^2` (`2K + 1` real parameters per
   pixel), learned via Stage 1 Stein spectral initialization + Stage 2 Levenberg-Marquardt.
+  Do **not** include full unstructured Hessian PSFR baselines (inferior in sample efficiency
+  and scalability). Include realistic low-, mid-, and high-order WFE and real-time latency.
 
 ## Common Commands
 

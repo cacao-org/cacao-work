@@ -282,3 +282,62 @@ def two_channel_region_quad(
     h_om = (er @ er.T) + (ei @ ei.T)
     h_om = 0.5 * (h_om + h_om.T)
     return c_om, g_om, h_om
+
+
+def benchmark_realtime_inference(
+    w_samples: np.ndarray,
+    w_ref: np.ndarray,
+    pca_basis: np.ndarray,
+    pca_std: np.ndarray,
+    params: tuple[np.ndarray, np.ndarray, np.ndarray],
+    *,
+    n_bench: int = 1000,
+) -> dict[str, float]:
+    """Measure exact single-frame real-time CPU float32 inference latency end-to-end:
+    raw WFS frame -> 1/sqrt(w_ref) whitening -> PCA projection -> Two-Channel PSF synthesis.
+    """
+    import time
+
+    a0, er, ei = params
+    k_dim = int(er.shape[0])
+    n_wfs = int(w_ref.size)
+    n_psf = int(a0.size)
+
+    w_ref32 = np.ascontiguousarray(w_ref, dtype=np.float32)
+    inv_sq32 = np.ascontiguousarray(
+        1.0 / np.sqrt(np.maximum(w_ref.astype(np.float64), 1e-6)), dtype=np.float32
+    )
+    v_proj32 = np.ascontiguousarray(
+        (pca_basis[:k_dim] / np.maximum(pca_std[:k_dim, None], 1e-12)).astype(np.float32)
+    )  # [K, N_wfs]
+    a0_32 = np.ascontiguousarray(a0, dtype=np.float32)
+    er_32 = np.ascontiguousarray(er.T, dtype=np.float32)  # [N_psf, K]
+    ei_32 = np.ascontiguousarray(ei.T, dtype=np.float32)  # [N_psf, K]
+
+    n_av = min(len(w_samples), max(n_bench, 64))
+    w32 = np.ascontiguousarray(w_samples[:n_av], dtype=np.float32)
+
+    # Warmup BLAS & cache
+    for j in range(min(30, n_av)):
+        wt = (w32[j] - w_ref32) * inv_sq32
+        a_v = v_proj32 @ wt
+        er_v = a0_32 + er_32 @ a_v
+        ei_v = ei_32 @ a_v
+        _ = er_v * er_v + ei_v * ei_v
+
+    t0 = time.perf_counter()
+    for j in range(n_bench):
+        wt = (w32[j % n_av] - w_ref32) * inv_sq32
+        a_v = v_proj32 @ wt
+        er_v = a0_32 + er_32 @ a_v
+        ei_v = ei_32 @ a_v
+        _ = er_v * er_v + ei_v * ei_v
+    dt_frame = (time.perf_counter() - t0) / float(n_bench)
+    mflops = (2.0 * n_wfs + 2.0 * k_dim * n_wfs + 4.0 * k_dim * n_psf + 4.0 * n_psf) / 1e6
+    return {
+        "k_modes": float(k_dim),
+        "params_per_px": float(2 * k_dim + 1),
+        "ms_per_frame": float(dt_frame * 1e3),
+        "rate_hz": float(1.0 / max(dt_frame, 1e-9)),
+        "mflops_per_frame": float(mflops),
+    }

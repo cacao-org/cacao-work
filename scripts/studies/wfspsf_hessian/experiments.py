@@ -40,7 +40,12 @@ if str(ALGO_DIR) not in sys.path:
 
 import hessmodel as hm  # noqa: E402
 from .scexao_optics import FastPCA, SCExAOOptics  # noqa: E402
-from .two_channel import fit_two_channel, predict_two_channel, two_channel_region_quad  # noqa: E402
+from .two_channel import (  # noqa: E402
+    benchmark_realtime_inference,
+    fit_two_channel,
+    predict_two_channel,
+    two_channel_region_quad,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -524,7 +529,7 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
                 "w0_ap": w0_ap,
             }
 
-    # 1C. Photon-Noise Scaling at sigma_tot = 0.20 (SCExAO mod=0 Int ONLY: Two-Channel vs Full Hessian vs Raw Int)
+    # 1C. Photon-Noise Scaling at sigma_tot = 0.20 (SCExAO mod=0 Int ONLY: Two-Channel Whitened vs Raw Int)
     bm02 = cached_0p2["bm"]
     bn02 = cached_0p2["bn"]
     b02_all = cached_0p2["b_all"]
@@ -535,65 +540,43 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
     ph_rows: list[dict[str, Any]] = []
     for nph in (0.0, 1e6, 1e5, 3e4, 1e4, 3e3, 1e3):
         rng_p = np.random.default_rng(1000 + int(nph))
-        ridge_p = 1e-5 if nph == 0.0 else (1e-4 if nph >= 1e5 else 5e-4)
         wn0 = _add_photon_noise(w0_02, nph, rng_p)
         wn0_wh = _whiten_poisson(wn0, wn0[:n_tr].mean(0))
 
-        def _eval_hess(feats: np.ndarray) -> tuple[dict[str, float], np.ndarray]:
+        def _eval_2ch(feats: np.ndarray) -> dict[str, float]:
             af = FastPCA().fit(feats[:n_tr], k_max=k_tot).transform(feats, k_tot)
             r2_m, r2_n, _ = _linear_state_r2(af[:n_tr], af[n_tr:], b02_all[:n_tr], b02_all[n_tr:], km, ridge=1e-4)
-            ztr_f, zte_f = hm.quad_features(af[:n_tr]), hm.quad_features(af[n_tr:])
-            th_p, g_f = _fast_quad_solve(ztr_f, psf02[:n_tr], ridge=ridge_p)
-            pred = (zte_f.astype(np.float32) @ th_p.astype(np.float32)).astype(np.float64)
-            z_r2 = _zone_r2(hm.sse(pred, psf02[n_tr:]), hm.sse(psf02[n_tr:].mean(0)[None], psf02[n_tr:]), r)
-            th_l, _ = _fast_quad_solve(ztr_f, lyot02[:n_tr, dh_lyot_m], ridge=ridge_p, g_pre=g_f)
+            _, p_p, _ = fit_two_channel(af[:n_tr], psf02[:n_tr], ridge=1e-4, max_iter=15, n_workers=32)
+            pred_p = predict_two_channel(af[n_tr:], p_p)
+            z_r2 = _zone_r2(hm.sse(pred_p, psf02[n_tr:]), hm.sse(psf02[n_tr:].mean(0)[None], psf02[n_tr:]), r)
+            _, p_l, _ = fit_two_channel(af[:n_tr], lyot02[:n_tr, dh_lyot_m], ridge=1e-4, max_iter=15, n_workers=32)
+            pred_l = predict_two_channel(af[n_tr:], p_l)
             sst_l = float(hm.sse(lyot02[n_tr:, dh_lyot_m].mean(0)[None], lyot02[n_tr:, dh_lyot_m]).sum())
-            z_r2["lyot_3p5_8"] = float(1.0 - float(hm.sse(zte_f @ th_l, lyot02[n_tr:, dh_lyot_m]).sum()) / max(sst_l, 1e-30))
+            z_r2["lyot_3p5_8"] = float(1.0 - float(hm.sse(pred_l, lyot02[n_tr:, dh_lyot_m]).sum()) / max(sst_l, 1e-30))
             z_r2["r2_bm"] = r2_m
             z_r2["r2_bn"] = r2_n
-            return z_r2, af
+            return z_r2
 
-        r2_m0_wh, a_wh = _eval_hess(wn0_wh)
-        r2_m0_raw, _ = _eval_hess(wn0)
-        # Two-Channel (2K+1 = 161 params/px) on exact same whitened Int PCA modes
-        _, p_2ch_p, _ = fit_two_channel(a_wh[:n_tr], psf02[:n_tr], ridge=1e-4, max_iter=15, n_workers=32)
-        pred_2ch_p = predict_two_channel(a_wh[n_tr:], p_2ch_p)
-        r2_m0_2ch = _zone_r2(hm.sse(pred_2ch_p, psf02[n_tr:]), hm.sse(psf02[n_tr:].mean(0)[None], psf02[n_tr:]), r)
-        _, p_2ch_l, _ = fit_two_channel(a_wh[:n_tr], lyot02[:n_tr, dh_lyot_m], ridge=1e-4, max_iter=15, n_workers=32)
-        pred_2ch_l = predict_two_channel(a_wh[n_tr:], p_2ch_l)
-        sst_l = float(hm.sse(lyot02[n_tr:, dh_lyot_m].mean(0)[None], lyot02[n_tr:, dh_lyot_m]).sum())
-        r2_m0_2ch["lyot_3p5_8"] = float(1.0 - float(hm.sse(pred_2ch_l, lyot02[n_tr:, dh_lyot_m]).sum()) / max(sst_l, 1e-30))
-        r2_m0_2ch["r2_bm"] = r2_m0_wh["r2_bm"]
-        r2_m0_2ch["r2_bn"] = r2_m0_wh["r2_bn"]
-
-        ph_rows.append(
-            {
-                "photons_per_frame": float(nph),
-                "mod0_2ch": r2_m0_2ch,
-                "mod0_full": r2_m0_wh,
-                "mod0_raw": r2_m0_raw,
-            }
-        )
+        r2_m0_2ch = _eval_2ch(wn0_wh)
+        r2_m0_raw = _eval_2ch(wn0)
+        ph_rows.append({"photons_per_frame": float(nph), "mod0_2ch": r2_m0_2ch, "mod0_raw": r2_m0_raw})
         print(
-            f"[scexao_2ch] nph={nph:7.0e} | 2-Ch 1.25-4={r2_m0_2ch['1.25-4']:.3f} 4-8={r2_m0_2ch['4-8']:.3f} | "
-            f"Hess 1.25-4={r2_m0_wh['1.25-4']:.3f} (raw={r2_m0_raw['1.25-4']:.3f})",
+            f"[scexao_2ch] nph={nph:7.0e} | 2-Ch Whitened 1.25-4={r2_m0_2ch['1.25-4']:.3f} 4-8={r2_m0_2ch['4-8']:.3f} "
+            f"(Raw Int 1.25-4={r2_m0_raw['1.25-4']:.3f})",
             flush=True,
         )
 
-    # 1C-eff. Sample-Efficiency Curve (N_tr = 300..16,000): Two-Channel (161 p/px) vs Full Hessian (3,321 p/px)
+    # 1C-eff. Two-Channel Sample-Efficiency Curve (N_tr = 300..16,000, K = 80, mod=0 Int ONLY)
     bm04, bn04, b04_all = cached_0p4["bm"], cached_0p4["bn"], cached_0p4["b_all"]
     psf04, w0_04 = cached_0p4["psf_ap"], cached_0p4["w0_ap"]
-    nph_gal = 1e5
-    wn0_gal = _add_photon_noise(w0_04, nph_gal, np.random.default_rng(1000 + int(nph_gal)))
+    wn0_gal_lo = _add_photon_noise(w0_04, 1e5, np.random.default_rng(1000 + 100000))
     wn0_02_1e4 = _add_photon_noise(w0_02, 1e4, np.random.default_rng(1000 + 10000))
     sr_te_04 = psf04[n_tr:, c_idx] / (psf04[n_tr:].sum(axis=1) / dl_flux)
     sr_te_02 = psf02[n_tr:, c_idx] / (psf02[n_tr:].sum(axis=1) / dl_flux)
 
     sample_eff_rows: list[dict[str, Any]] = []
     for n_sub in (300, 500, 1000, 2000, 4000, 8000, 16000):
-        ridge_h = 1e-4 if n_sub >= 4000 else 1e-2
-        # sigma=0.40 @ 1e5 ph/fr
-        wh4 = _whiten_poisson(wn0_gal, wn0_gal[:n_sub].mean(0))
+        wh4 = _whiten_poisson(wn0_gal_lo, wn0_gal_lo[:n_sub].mean(0))
         p4 = FastPCA().fit(wh4[:n_sub], k_max=k_tot)
         a4_tr, a4_te = p4.transform(wh4[:n_sub], k_tot), p4.transform(wh4[n_tr:], k_tot)
         t_s = time.time()
@@ -605,12 +588,6 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
         z4_2ch["sr_mae_pp"] = float(100.0 * np.mean(np.abs(sr_te_04 - sr4_2ch)))
         z4_2ch["fit_time_s"] = float(dt4)
 
-        z4_h, pr4_h = _fit_eval_quad(a4_tr, psf04[:n_sub], a4_te, psf04[n_tr:], r, ridge=ridge_h, return_pred=True)
-        assert pr4_h is not None
-        sr4_h = pr4_h[:, c_idx] / (np.maximum(pr4_h.sum(axis=1), 1e-12) / dl_flux)
-        z4_h["sr_mae_pp"] = float(100.0 * np.mean(np.abs(sr_te_04 - sr4_h)))
-
-        # sigma=0.20 @ 1e4 ph/fr
         wh2 = _whiten_poisson(wn0_02_1e4, wn0_02_1e4[:n_sub].mean(0))
         p2 = FastPCA().fit(wh2[:n_sub], k_max=k_tot)
         a2_tr, a2_te = p2.transform(wh2[:n_sub], k_tot), p2.transform(wh2[n_tr:], k_tot)
@@ -620,119 +597,208 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
         sr2_2ch = pr2_2ch[:, c_idx] / (np.maximum(pr2_2ch.sum(axis=1), 1e-12) / dl_flux)
         z2_2ch["sr_mae_pp"] = float(100.0 * np.mean(np.abs(sr_te_02 - sr2_2ch)))
 
-        z2_h, pr2_h = _fit_eval_quad(a2_tr, psf02[:n_sub], a2_te, psf02[n_tr:], r, ridge=ridge_h, return_pred=True)
-        assert pr2_h is not None
-        sr2_h = pr2_h[:, c_idx] / (np.maximum(pr2_h.sum(axis=1), 1e-12) / dl_flux)
-        z2_h["sr_mae_pp"] = float(100.0 * np.mean(np.abs(sr_te_02 - sr2_h)))
+        sample_eff_rows.append({"n_tr": int(n_sub), "s04_2ch": z4_2ch, "s02_2ch": z2_2ch})
 
-        sample_eff_rows.append(
-            {
-                "n_tr": int(n_sub),
-                "s04_2ch": z4_2ch,
-                "s04_hess": z4_h,
-                "s02_2ch": z2_2ch,
-                "s02_hess": z2_h,
-            }
-        )
-        print(
-            f"[scexao_2ch] SampleEff N_tr={n_sub:5d} | s=0.40 1.25-4: 2Ch={z4_2ch['1.25-4']:.3f} vs Hess={z4_h['1.25-4']:.3f} | "
-            f"s=0.20 1.25-4: 2Ch={z2_2ch['1.25-4']:.3f} vs Hess={z2_h['1.25-4']:.3f}",
-            flush=True,
-        )
+    # 1C-bis. Realistic Low+Mid+High-Order WFE Gallery (sigma_tot = 0.40, 1e5 ph/fr), K-scaling & Real-Time Bench
+    def _lin_r2(a_tr_i: np.ndarray, a_te_i: np.ndarray, y_tr_i: np.ndarray, y_te_i: np.ndarray) -> float:
+        xl = np.column_stack([np.ones(len(a_tr_i)), a_tr_i])
+        xt = np.column_stack([np.ones(len(a_te_i)), a_te_i])
+        g = xl.T @ xl
+        g[1:, 1:] += 1e-3 * len(a_tr_i) * np.eye(a_tr_i.shape[1])
+        pr = xt @ np.linalg.solve(g, xl.T @ y_tr_i)
+        den = float(((y_te_i - y_te_i.mean(0)) ** 2).sum())
+        return float(1.0 - float(((y_te_i - pr) ** 2).sum()) / max(den, 1e-30))
 
-    # 1C-bis. PSFR Visual Gallery at doubled WFE (sigma_tot = 0.40) & 1e5 ph/fr — Pure Two-Channel (mod=0 Int ONLY!)
-    wn0_gal_wh = _whiten_poisson(wn0_gal, wn0_gal[:n_tr].mean(0))
-    pca_gal120 = FastPCA().fit(wn0_gal_wh[:n_tr], k_max=120)
+    m_8_11 = (r >= 8.0) & (r < 11.6)
+    halo_m_gal = (r >= 1.25) & (r < 10.0)
+    rng_mh = np.random.default_rng(777)
+    a0_mh, p0_mh, _, _ = opt0.make_realistic_ao_screens(1, 0.11, rng_mh, amp_to_phi_ratio=0.40, high_order_var_frac=0.05, f_ctrl_ld=10.0)
+    alpha0_mh, phi0_mh = a0_mh[0], p0_mh[0]
+
+    n_tr_g, n_te_g = 10000, 1500
+    amp_g, phi_g, amp_in_g, phi_in_g = opt0.make_realistic_ao_screens(
+        n_tr_g + n_te_g, 0.40, np.random.default_rng(101), amp_to_phi_ratio=0.35, high_order_var_frac=0.10, f_ctrl_ld=10.0, f_max_ld=28.0
+    )
+    out_g = opt0.forward_from_screens(amp_g, phi_g, alpha0=alpha0_mh, phi0=phi0_mh, want_psf=True, want_wfs=True, want_lyot=True)
+    psf_g = out_g["psf"].astype(np.float64)
+    lyot_g = out_g["lyot"].astype(np.float64)
+    wfs_g = _add_photon_noise(out_g["wfs"], 1e5, np.random.default_rng(202))
+    sr_te_g = psf_g[n_tr_g:, c_idx] / (psf_g[n_tr_g:].sum(axis=1) / dl_flux)
+    pca_phi_in = FastPCA().fit(phi_in_g[:n_tr_g], k_max=120)
+    y_phi_tr, y_phi_te = pca_phi_in.transform(phi_in_g[:n_tr_g], 120), pca_phi_in.transform(phi_in_g[n_tr_g:], 120)
+    pca_amp_in = FastPCA().fit(amp_in_g[:n_tr_g], k_max=120)
+    y_amp_tr, y_amp_te = pca_amp_in.transform(amp_in_g[:n_tr_g], 120), pca_amp_in.transform(amp_in_g[n_tr_g:], 120)
+    w_ref_g = wfs_g[:n_tr_g].mean(0)
+    w_wh_g = _whiten_poisson(wfs_g, w_ref_g)
+    pca_g320 = FastPCA().fit(w_wh_g[:n_tr_g], k_max=320)
+    sst_g_8_11 = float(hm.sse(psf_g[n_tr_g:, m_8_11].mean(0)[None], psf_g[n_tr_g:, m_8_11]).sum())
+    sst_g_ly = float(hm.sse(lyot_g[n_tr_g:, dh_lyot_m].mean(0)[None], lyot_g[n_tr_g:, dh_lyot_m]).sum())
+
     k_scan_rows: list[dict[str, Any]] = []
     pred_2ch_gal: np.ndarray | None = None
     z_2ch_gal: dict[str, float] = {}
-    sr_pred_2ch = np.zeros(n_te, dtype=np.float64)
-    for k_try in (80, 100, 120):
-        ak_tr = pca_gal120.transform(wn0_gal_wh[:n_tr], k_try)
-        ak_te = pca_gal120.transform(wn0_gal_wh[n_tr:], k_try)
+    rt_gal: dict[str, float] = {}
+    sr_pred_2ch = np.zeros(n_te_g, dtype=np.float64)
+    for k_try in (40, 80, 120, 160, 200, 240, 280, 320):
+        ak_tr = pca_g320.transform(w_wh_g[:n_tr_g], k_try)
+        ak_te = pca_g320.transform(w_wh_g[n_tr_g:], k_try)
+        ridge_k = 1e-3 if k_try <= 160 else 2e-3
         t_k = time.time()
-        _, pk, _ = fit_two_channel(ak_tr, psf04[:n_tr], ridge=1e-4, max_iter=15, n_workers=32)
+        _, pk, _ = fit_two_channel(ak_tr, psf_g[:n_tr_g], ridge=ridge_k, max_iter=15, n_workers=48)
         dt_k = time.time() - t_k
         pr_k = predict_two_channel(ak_te, pk)
-        z_k = _zone_r2(hm.sse(pr_k, psf04[n_tr:]), hm.sse(psf04[n_tr:].mean(0)[None], psf04[n_tr:]), r)
+        z_k = _zone_r2(hm.sse(pr_k, psf_g[n_tr_g:]), hm.sse(psf_g[n_tr_g:].mean(0)[None], psf_g[n_tr_g:]), r)
+        r2_8_11 = float(1.0 - float(hm.sse(pr_k[:, m_8_11], psf_g[n_tr_g:, m_8_11]).sum()) / max(sst_g_8_11, 1e-30))
         sr_k = pr_k[:, c_idx] / (np.maximum(pr_k.sum(axis=1), 1e-12) / dl_flux)
-        r2_mk, r2_nk, _ = _linear_state_r2(ak_tr, ak_te, b04_all[:n_tr], b04_all[n_tr:], km, ridge=1e-4)
+        r2_phi_k = _lin_r2(ak_tr, ak_te, y_phi_tr, y_phi_te)
+        r2_amp_k = _lin_r2(ak_tr, ak_te, y_amp_tr, y_amp_te)
+        rt_k = benchmark_realtime_inference(wfs_g[n_tr_g:], w_ref_g, pca_g320.basis, pca_g320.std, pk, n_bench=1000)
+        r2_ly_k = float("nan")
+        if k_try in (80, 160, 200, 280):
+            _, pk_l, _ = fit_two_channel(ak_tr, lyot_g[:n_tr_g, dh_lyot_m], ridge=ridge_k, max_iter=15, n_workers=48)
+            r2_ly_k = float(1.0 - float(hm.sse(predict_two_channel(ak_te, pk_l), lyot_g[n_tr_g:, dh_lyot_m]).sum()) / max(sst_g_ly, 1e-30))
         k_scan_rows.append(
             {
                 "k_modes": int(k_try),
                 "params_per_px": int(2 * k_try + 1),
                 **z_k,
-                "r2_bm": r2_mk,
-                "r2_bn": r2_nk,
-                "sr_mae_pp": float(100.0 * np.mean(np.abs(sr_te_04 - sr_k))),
+                "8-11.6": r2_8_11,
+                "lyot_3p5_8": r2_ly_k,
+                "r2_phi_in": r2_phi_k,
+                "r2_amp_in": r2_amp_k,
+                "sr_mae_pp": float(100.0 * np.mean(np.abs(sr_te_g - sr_k))),
                 "fit_time_s": float(dt_k),
+                "ms_per_frame": float(rt_k["ms_per_frame"]),
+                "rate_hz": float(rt_k["rate_hz"]),
+                "mflops_per_frame": float(rt_k["mflops_per_frame"]),
             }
         )
-        if k_try == 120:
+        if k_try == 280:
             pred_2ch_gal = pr_k
-            z_2ch_gal = {**z_k, "r2_bm": r2_mk, "r2_bn": r2_nk}
+            z_2ch_gal = {**z_k, "8-11.6": r2_8_11, "lyot_3p5_8": r2_ly_k, "r2_phi_in": r2_phi_k, "r2_amp_in": r2_amp_k}
             sr_pred_2ch = sr_k
+            rt_gal = rt_k
 
-    # Fast 1-second (N_tr = 2,000 fr, K = 80, 161 p/px) Two-Channel reference for gallery comparison
-    wh4_2k = _whiten_poisson(wn0_gal, wn0_gal[:2000].mean(0))
-    p4_2k = FastPCA().fit(wh4_2k[:2000], k_max=k_tot)
-    _, par_2k, _ = fit_two_channel(p4_2k.transform(wh4_2k[:2000], k_tot), psf04[:2000], ridge=1e-4, max_iter=15, n_workers=32)
-    pred_2ch_fast = predict_two_channel(p4_2k.transform(wh4_2k[n_tr:], k_tot), par_2k)
-    sr_pred_fast = pred_2ch_fast[:, c_idx] / (np.maximum(pred_2ch_fast.sum(axis=1), 1e-12) / dl_flux)
-    z_2ch_fast = _zone_r2(hm.sse(pred_2ch_fast, psf04[n_tr:]), hm.sse(psf04[n_tr:].mean(0)[None], psf04[n_tr:]), r)
+    se_mh_rows: list[dict[str, Any]] = []
+    for n_sub in (500, 1000, 2000, 4000, 7000, 10000):
+        wh_s = _whiten_poisson(wfs_g, wfs_g[:n_sub].mean(0))
+        pc_s = FastPCA().fit(wh_s[:n_sub], k_max=200)
+        as_tr, as_te = pc_s.transform(wh_s[:n_sub], 200), pc_s.transform(wh_s[n_tr_g:], 200)
+        ts = time.time()
+        _, par_s, _ = fit_two_channel(as_tr, psf_g[:n_sub], ridge=2e-3, max_iter=15, n_workers=48)
+        dts = time.time() - ts
+        pr_s = predict_two_channel(as_te, par_s)
+        zs = _zone_r2(hm.sse(pr_s, psf_g[n_tr_g:]), hm.sse(psf_g[n_tr_g:].mean(0)[None], psf_g[n_tr_g:]), r)
+        r2_8s = float(1.0 - float(hm.sse(pr_s[:, m_8_11], psf_g[n_tr_g:, m_8_11]).sum()) / max(sst_g_8_11, 1e-30))
+        srs = pr_s[:, c_idx] / (np.maximum(pr_s.sum(axis=1), 1e-12) / dl_flux)
+        se_mh_rows.append({"n_tr": int(n_sub), **zs, "8-11.6": r2_8s, "sr_mae_pp": float(100.0 * np.mean(np.abs(sr_te_g - srs))), "fit_time_s": float(dts)})
 
     assert pred_2ch_gal is not None
-    order_sr = np.argsort(sr_te_04)
-    idx_g = np.array([order_sr[int(q * (n_te - 1))] for q in (0.04, 0.28, 0.65, 0.94)])
+    order_sr = np.argsort(sr_te_g)
+    idx_g = np.array([order_sr[int(q * (n_te_g - 1))] for q in (0.04, 0.30, 0.68, 0.95)])
     ns = opt0.nside
-    psf_mean_04 = psf04[n_tr:].mean(0)
-    halo_m_gal = (r >= 1.25) & (r < 8.0)
+    psf_mean_g = psf_g[n_tr_g:].mean(0)
     gal_samples = []
     for idx in idx_g:
-        dev = float(((psf04[n_tr + idx] - psf_mean_04) ** 2).sum())
-        dev_h = float(((psf04[n_tr + idx, halo_m_gal] - psf_mean_04[halo_m_gal]) ** 2).sum())
+        dev = float(((psf_g[n_tr_g + idx] - psf_mean_g) ** 2).sum())
+        dev_h = float(((psf_g[n_tr_g + idx, halo_m_gal] - psf_mean_g[halo_m_gal]) ** 2).sum())
         gal_samples.append(
             {
                 "frame_idx": int(idx),
-                "sr_true": float(sr_te_04[idx]),
+                "sr_true": float(sr_te_g[idx]),
                 "sr_pred_2ch": float(sr_pred_2ch[idx]),
-                "sr_pred_2ch_fast": float(sr_pred_fast[idx]),
-                "r2_2ch": float(1.0 - float(((psf04[n_tr + idx] - pred_2ch_gal[idx]) ** 2).sum()) / max(dev, 1e-30)),
-                "r2_2ch_fast": float(1.0 - float(((psf04[n_tr + idx] - pred_2ch_fast[idx]) ** 2).sum()) / max(dev, 1e-30)),
-                "r2_halo_2ch": float(1.0 - float(((psf04[n_tr + idx, halo_m_gal] - pred_2ch_gal[idx, halo_m_gal]) ** 2).sum()) / max(dev_h, 1e-30)),
-                "r2_halo_2ch_fast": float(1.0 - float(((psf04[n_tr + idx, halo_m_gal] - pred_2ch_fast[idx, halo_m_gal]) ** 2).sum()) / max(dev_h, 1e-30)),
+                "r2_2ch": float(1.0 - float(((psf_g[n_tr_g + idx] - pred_2ch_gal[idx]) ** 2).sum()) / max(dev, 1e-30)),
+                "r2_halo_2ch": float(1.0 - float(((psf_g[n_tr_g + idx, halo_m_gal] - pred_2ch_gal[idx, halo_m_gal]) ** 2).sum()) / max(dev_h, 1e-30)),
             }
         )
+    sig_phi_g = 0.40 / np.sqrt(1.0 + 0.35**2)
     gallery_meta = {
         "wf_rms_rad": 0.40,
-        "sigma_m_amp": float(0.40 / np.sqrt(5.0)),
-        "sigma_n_phi": float(0.80 / np.sqrt(5.0)),
-        "photons_per_frame": float(nph_gal),
-        "k_modes": 120,
-        "params_per_px": 241,
-        "mean_strehl": float(sr_te_04.mean()),
-        "sr_mae_2ch_pp": float(100.0 * np.mean(np.abs(sr_te_04 - sr_pred_2ch))),
-        "sr_mae_2ch_fast_pp": float(100.0 * np.mean(np.abs(sr_te_04 - sr_pred_fast))),
+        "sigma_m_amp": float(0.35 * sig_phi_g),
+        "sigma_n_phi": float(sig_phi_g),
+        "f_ctrl_ld": 10.0,
+        "f_max_ld": 28.0,
+        "high_order_var_frac": 0.10,
+        "photons_per_frame": 1e5,
+        "n_tr": n_tr_g,
+        "k_modes": 280,
+        "params_per_px": 561,
+        "mean_strehl": float(sr_te_g.mean()),
+        "sr_mae_2ch_pp": float(100.0 * np.mean(np.abs(sr_te_g - sr_pred_2ch))),
         "two_channel": z_2ch_gal,
-        "two_channel_fast_2k": z_2ch_fast,
+        "realtime": rt_gal,
         "k_scan": k_scan_rows,
         "samples": gal_samples,
     }
     gal_arrays: dict[str, np.ndarray] = {
-        "gal__alpha": (bm04[n_tr + idx_g].astype(np.float64) @ m_modes).astype(np.float32),
-        "gal__phi": (bn04[n_tr + idx_g].astype(np.float64) @ n_modes).astype(np.float32),
+        "gal__alpha": amp_g[n_tr_g + idx_g].astype(np.float32),
+        "gal__phi": phi_g[n_tr_g + idx_g].astype(np.float32),
         "gal__pidx": opt0.pidx.copy(),
-        "gal__psf_true": psf04[n_tr + idx_g].reshape(-1, ns, ns).astype(np.float32),
-        "gal__psf_mean": psf_mean_04.reshape(ns, ns).astype(np.float32),
+        "gal__psf_true": psf_g[n_tr_g + idx_g].reshape(-1, ns, ns).astype(np.float32),
+        "gal__psf_mean": psf_mean_g.reshape(ns, ns).astype(np.float32),
         "gal__pred_2ch": pred_2ch_gal[idx_g].reshape(-1, ns, ns).astype(np.float32),
-        "gal__pred_2ch_fast": pred_2ch_fast[idx_g].reshape(-1, ns, ns).astype(np.float32),
-        "gal__wfs_mod0": wn0_gal[n_tr + idx_g].reshape(-1, opt0.ncam, opt0.ncam).astype(np.float32),
-        "gal__sr_true": sr_te_04[idx_g].astype(np.float32),
+        "gal__wfs_mod0": wfs_g[n_tr_g + idx_g].reshape(-1, opt0.ncam, opt0.ncam).astype(np.float32),
+        "gal__sr_true": sr_te_g[idx_g].astype(np.float32),
         "gal__sr_pred_2ch": sr_pred_2ch[idx_g].astype(np.float32),
-        "gal__sr_pred_2ch_fast": sr_pred_fast[idx_g].astype(np.float32),
     }
 
-    # 1D. Mode truncation at sigma_tot = 0.20 (K = 10..80, mod=0 Int ONLY: Two-Channel vs Full Hessian vs Oracle)
+    # 1C-ter. WFE Breakdown Analysis (sigma_tot = 0.05 .. 1.80 rad, Strehl 99% -> 7%, Realistic Low+Mid+High WFE)
+    n_tr_bd, n_te_bd = 6000, 800
+    amp_u, phi_u, amp_in_u, phi_in_u = opt0.make_realistic_ao_screens(
+        n_tr_bd + n_te_bd, 1.0, np.random.default_rng(303), amp_to_phi_ratio=0.35, high_order_var_frac=0.10, f_ctrl_ld=10.0, f_max_ld=28.0
+    )
+    pca_phi_u = FastPCA().fit(phi_in_u[:n_tr_bd], k_max=100)
+    yp_u_tr, yp_u_te = pca_phi_u.transform(phi_in_u[:n_tr_bd], 100), pca_phi_u.transform(phi_in_u[n_tr_bd:], 100)
+    pca_amp_u = FastPCA().fit(amp_in_u[:n_tr_bd], k_max=100)
+    ya_u_tr, ya_u_te = pca_amp_u.transform(amp_in_u[:n_tr_bd], 100), pca_amp_u.transform(amp_in_u[n_tr_bd:], 100)
+    bd_rows: list[dict[str, Any]] = []
+    for sig_bd in (0.05, 0.15, 0.25, 0.40, 0.60, 0.80, 1.00, 1.25, 1.50, 1.80):
+        out_b = opt0.forward_from_screens(
+            amp_u * np.float32(sig_bd), phi_u * np.float32(sig_bd), alpha0=alpha0_mh, phi0=phi0_mh, want_psf=True, want_wfs=True, want_lyot=True
+        )
+        psf_b = out_b["psf"].astype(np.float64)
+        ly_b = out_b["lyot"].astype(np.float64)
+        wfs_cl = out_b["wfs"]
+        wfs_ns = _add_photon_noise(wfs_cl, 1e5, np.random.default_rng(404 + int(round(sig_bd * 100))))
+        sr_b = psf_b[n_tr_bd:, c_idx] / (psf_b[n_tr_bd:].sum(axis=1) / dl_flux)
+        sst_b_8 = float(hm.sse(psf_b[n_tr_bd:, m_8_11].mean(0)[None], psf_b[n_tr_bd:, m_8_11]).sum())
+        sst_b_ly = float(hm.sse(ly_b[n_tr_bd:, dh_lyot_m].mean(0)[None], ly_b[n_tr_bd:, dh_lyot_m]).sum())
+
+        def _eval_bd_one(w_in: np.ndarray, rv: float) -> dict[str, float]:
+            wh = _whiten_poisson(w_in, w_in[:n_tr_bd].mean(0))
+            pc = FastPCA().fit(wh[:n_tr_bd], k_max=200)
+            atr, ate = pc.transform(wh[:n_tr_bd], 200), pc.transform(wh[n_tr_bd:], 200)
+            _, pp, _ = fit_two_channel(atr, psf_b[:n_tr_bd], ridge=rv, max_iter=15, n_workers=48)
+            pr = predict_two_channel(ate, pp)
+            zz = _zone_r2(hm.sse(pr, psf_b[n_tr_bd:]), hm.sse(psf_b[n_tr_bd:].mean(0)[None], psf_b[n_tr_bd:]), r)
+            r2_8 = float(1.0 - float(hm.sse(pr[:, m_8_11], psf_b[n_tr_bd:, m_8_11]).sum()) / max(sst_b_8, 1e-30))
+            sr_p = pr[:, c_idx] / (np.maximum(pr.sum(axis=1), 1e-12) / dl_flux)
+            _, pl, _ = fit_two_channel(atr, ly_b[:n_tr_bd, dh_lyot_m], ridge=rv, max_iter=15, n_workers=48)
+            r2_ly = float(1.0 - float(hm.sse(predict_two_channel(ate, pl), ly_b[n_tr_bd:, dh_lyot_m]).sum()) / max(sst_b_ly, 1e-30))
+            return {
+                **zz,
+                "8-11.6": r2_8,
+                "lyot_3p5_8": r2_ly,
+                "sr_mae_pp": float(100.0 * np.mean(np.abs(sr_b - sr_p))),
+                "wfs_r2_phi": _lin_r2(atr, ate, yp_u_tr, yp_u_te),
+                "wfs_r2_amp": _lin_r2(atr, ate, ya_u_tr, ya_u_te),
+            }
+
+        sig_p = sig_bd / np.sqrt(1.0 + 0.35**2)
+        bd_rows.append(
+            {
+                "wf_rms_rad": float(sig_bd),
+                "sigma_phi_rad": float(sig_p),
+                "sigma_amp": float(0.35 * sig_p),
+                "hband_nm": float(sig_p * 1650.0 / (2.0 * np.pi)),
+                "mean_strehl": float(sr_b.mean()),
+                "marechal_strehl": float(np.exp(-(sig_bd**2))),
+                "noisy_1e5": _eval_bd_one(wfs_ns, 2e-3),
+                "noiseless": _eval_bd_one(wfs_cl, 1e-3),
+            }
+        )
+
+    # 1D. Mode truncation at sigma_tot = 0.20 (K = 10..80, mod=0 Int ONLY: Two-Channel vs Oracle)
     w0_wh_c = _whiten_poisson(w0_02, w0_02[:n_tr].mean(0))
     a0_c = FastPCA().fit(w0_wh_c[:n_tr], k_max=k_tot).transform(w0_wh_c, k_tot)
     ora_inter = np.empty_like(a_oracle)
@@ -741,17 +807,11 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
 
     trunc_rows: list[dict[str, Any]] = []
     for k_keep in (10, 20, 30, 40, 60, 80):
-        ro, _ = _fit_eval_quad(ora_inter[:n_tr, :k_keep], psf02[:n_tr], ora_inter[n_tr:, :k_keep], psf02[n_tr:], r, ridge=1e-5)
-        r0, _ = _fit_eval_quad(a0_c[:n_tr, :k_keep], psf02[:n_tr], a0_c[n_tr:, :k_keep], psf02[n_tr:], r, ridge=1e-5)
+        _, p_o, _ = fit_two_channel(ora_inter[:n_tr, :k_keep], psf02[:n_tr], ridge=1e-4, max_iter=15, n_workers=32)
+        ro = _zone_r2(hm.sse(predict_two_channel(ora_inter[n_tr:, :k_keep], p_o), psf02[n_tr:]), hm.sse(psf02[n_tr:].mean(0)[None], psf02[n_tr:]), r)
         _, p_tk, _ = fit_two_channel(a0_c[:n_tr, :k_keep], psf02[:n_tr], ridge=1e-4, max_iter=15, n_workers=32)
-        pr_tk = predict_two_channel(a0_c[n_tr:, :k_keep], p_tk)
-        r2ch = _zone_r2(hm.sse(pr_tk, psf02[n_tr:]), hm.sse(psf02[n_tr:].mean(0)[None], psf02[n_tr:]), r)
-        trunc_rows.append({"k_kept": k_keep, "oracle": ro, "mod0_2ch": r2ch, "mod0_hess": r0})
-        print(
-            f"[scexao_2ch] Trunc K={k_keep:2d}: core 2Ch={r2ch['core']:.3f} Hess={r0['core']:.3f} | "
-            f"1.25-4 2Ch={r2ch['1.25-4']:.3f} Hess={r0['1.25-4']:.3f}",
-            flush=True,
-        )
+        r2ch = _zone_r2(hm.sse(predict_two_channel(a0_c[n_tr:, :k_keep], p_tk), psf02[n_tr:]), hm.sse(psf02[n_tr:].mean(0)[None], psf02[n_tr:]), r)
+        trunc_rows.append({"k_kept": k_keep, "oracle": ro, "mod0_2ch": r2ch})
 
     # 1E. NEW Per-Pixel E0-Aligned Channel Decomposition (Eqs. 2-5): Rank-2 -> Rank-1 Residual S_perp!
     # Run isotropic joint complex excitation (K_m=20 amp + K_n=20 phase = 40 modes, static complex NCPA)
@@ -1047,8 +1107,10 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
             "mod0_4pup": sens_mod0_4pup,
         },
         "small_amp_scan": amp_rows,
+        "wfe_breakdown_scan": bd_rows,
         "photon_noise_0p2rad": ph_rows,
         "sample_efficiency": sample_eff_rows,
+        "sample_efficiency_midhigh": se_mh_rows,
         "gallery_0p4rad_1e5ph": gallery_meta,
         "mode_truncation_0p2rad": trunc_rows,
         "channels": channels_meta,

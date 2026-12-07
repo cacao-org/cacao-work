@@ -1736,11 +1736,11 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
     },
     {
         "code": "HESS/CORO",
-        "name": "SCExAO Non-Modulated PyWFS Two-Channel Real+Imaginary WFS-to-PSF Model",
+        "name": "SCExAO Real-Time Two-Channel WFS-to-PSF & Passive Control",
         "role": "planned",
         "status": "planned",
         "stages": ["stg2", "2stg"],
-        "summary": "Unifies PSFR, Strehl tracking & zero-probe 1-DM/2-DM Lyot dark-hole digging via a compact 2K+1 Two-Channel model on SCExAO's mod=0 PyWFS full Int frames.",
+        "summary": "Unifies >2 kHz real-time PSFR, Strehl tracking & zero-probe 1-DM/2-DM Lyot dark-hole digging via a compact 2K+1 Two-Channel model on SCExAO's mod=0 PyWFS full Int frames.",
         "details": [
             "Strictly operates on SCExAO's close-packed `120x120` non-modulated PyWFS (`mod = 0`, full "
             "`1/sqrt(I_ref)` photon-whitened `Int` frames only; no modulated pyramid, no slopes). From "
@@ -1748,27 +1748,21 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
             "incoherent sum of two squared affine channels (real + imaginary): "
             "`I(u, t) = [A0(u) + e_R(u)^T a(t)]^2 + [e_I(u)^T a(t)]^2` (`2K + 1` real parameters/px, "
             "guaranteed non-negative and Rank <= 2). Learned independently per pixel via Stage 1 Stein "
-            "second-moment spectral initialization + Stage 2 Levenberg-Marquardt (`20.6x` fewer "
-            "parameters than an unstructured Hessian at `K = 80`).",
-            "Converges in `0.5-1.0 s` of `2 kHz` telemetry (`1,000-2,000` frames: `+41 pp` over full "
-            "Hessian at `1,000` fr, `sigma_tot = 0.40`, `10^5 ph/fr`), tracks doubled-WFE Strehl to "
-            "`0.73 pp` MAE (`K = 120`, `241 p/px`), and drives strictly convex zero-probe control "
-            "`Delta d = -(C_dm^T H_Omega C_dm + mu I)^-1 (C_dm^T sum A0 e_R)` on SCExAO's real "
-            "`3.0 l/D` Lyot coronagraph against joint `8%` amp + `0.15 rad` phase NCPA — reaching "
-            "`18.4x` below DL (1-DM 1-sided) and `13.7x` below DL (2-DM 2-sided) using only `2,000` "
-            "passive frames/iteration (`1 s @ 2 kHz`), plus 43-feature `HESS/STRUCT` validation on "
-            "real 30 s AO3k+SCExAO telemetry.",
+            "second-moment spectral initialization + Stage 2 Levenberg-Marquardt.",
+            "Under realistic low+mid+high-order WFE (`0.5-10 l/D` AO residual + `10-28 l/D` Kolmogorov "
+            "fitting tail, `sigma_tot = 0.40`, `10^5 ph/fr`, `K = 280`), end-to-end single-frame float32 "
+            "CPU reconstruction runs in `0.30 ms/frame` (`3.34 kHz` — beating SCExAO's `2 kHz` loop rate!) "
+            "with `core R^2 = 0.941`, `1.25-4 l/D R^2 = 0.916`, `4-8 l/D R^2 = 0.761`, and `SR MAE = 0.97 pp`. "
+            "Full WFE breakdown scan (`sigma = 0.05-1.80 rad`, SR `99% -> 7%`) maps exact validity limits "
+            "(`SR >= 70%` mid-halo/Lyot, `SR >= 40%` inner halo), while convex zero-probe `Eq. (7c)` digs "
+            "real `3.0 l/D` Lyot dark holes `18.4x` (1-DM 1-sided) / `13.7x` (2-DM 2-sided) below DL in "
+            "`2,000` passive frames/iter (`1 s @ 2 kHz`).",
         ],
         "units": ["algo/wfspsf_hessian", "scripts/studies/wfspsf_hessian (milk-mltools C port planned)"],
         "variants": [
             {
                 "code": "HESS/2CH",
-                "summary": "Flagship Two-Channel `(A0, e_R, e_I)` model (`2K + 1` params/px, Stage 1 Stein init + Stage 2 LM) on `mod=0` whitened `Int` PCA modes (`0.5-1 s` convergence, PSD Rank-2 `H_Omega`).",
-                "flags": ["--save-telemetry"],
-            },
-            {
-                "code": "HESS/QUAD",
-                "summary": "Full unstructured quadratic Hessian (`K^2/2` params/px) streaming normal-eq reference benchmark for small `K <= 80`.",
+                "summary": "Flagship Two-Channel `(A0, e_R, e_I)` model (`2K + 1` params/px, Stage 1 Stein init + Stage 2 LM) on `mod=0` whitened `Int` PCA modes (`>3 kHz` real-time CPU inference, PSD Rank-2 `H_Omega`).",
                 "flags": ["--save-telemetry"],
             },
             {
@@ -1790,12 +1784,12 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
             ("cacao-work", "scripts/studies/wfspsf_hessian/scexao_optics.py"),
             ("cacao-work", "scripts/studies/wfspsf_hessian/experiments.py"),
         ],
-        "tests": ["TP-6a (planned): live cacaosim SCExAO mod=0 Int Two-Channel NCPA/Lyot DH passive nulling & milk-mltools C unit"],
+        "tests": ["TP-6a (planned): live cacaosim SCExAO mod=0 Int Two-Channel real-time PSFR & Lyot DH passive nulling"],
         "metrics": [
-            "Two-Channel (2K+1 = 161 p/px vs 3,321 Full Hess) @ sigma=0.40, 10^5 ph/fr: 1,000 fr (0.5 s) R^2=0.928 vs 0.518 (+41 pp); 2,000 fr (1 s) R^2=0.941 vs 0.718 (+22 pp)",
-            "Doubled-WFE gallery (sigma=0.40, 10^5 ph/fr, K=120 / 241 p/px, mod=0 Int): core=0.993, 1.25-4=0.962, 4-8=0.943, SR MAE=0.73 pp",
-            "Two-Channel Eq.(7b) zero-probe Lyot DH (2,000 fr/it @ 10^4 ph/fr, static 8% amp + 0.15 rad phase): 1-DM 18.4x below DL (1-sided), 2-DM 13.7x below DL (2-sided)",
-            "Real 30 s unmod AO3k+SCExAO (100-200 ms, 43-feat multi-sensor): R^2 = 0.97-0.98 Vis, 0.88-0.91 H-band, 0.30-0.43 Lyot Coro",
+            "Real-time CPU inference (Low+Mid+High WFE, sigma=0.40, 10^5 ph/fr, K=280): 0.30 ms/fr (3.34 kHz > 2 kHz SCExAO), core=0.941, 1.25-4=0.916, 4-8=0.761, SR MAE=0.97 pp",
+            "WFE breakdown scan (sigma=0.05-1.80 rad, SR 99%->7%, K=200): ExAO sweet spot SR>=83% (1.25-4 R^2=0.90-0.94), mid-halo/Lyot break ~70% SR (0.60 rad), inner halo ~40% SR (1.00 rad)",
+            "Two-Channel Eq.(7c) zero-probe Lyot DH (2,000 fr/it @ 10^4 ph/fr, static 8% amp + 0.15 rad phase): 1-DM 18.4x below DL (1-sided), 2-DM 13.7x below DL (2-sided)",
+            "Real 30 s unmod AO3k+SCExAO (100-200 ms, 43-feat multi-sensor): R^2 = 0.95-0.96 Vis, 0.88-0.91 H-band (optical-debiased 0.94-0.99), 0.11-0.13 Lyot Coro (debiased 0.22-0.32)",
         ],
         "related_reports": ["wfspsf_hessian_report"],
     },

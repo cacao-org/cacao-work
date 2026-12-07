@@ -743,6 +743,104 @@ class SCExAOOptics:
             )
         return out
 
+    def make_realistic_ao_screens(
+        self,
+        n_frames: int,
+        sig_tot: float,
+        rng: np.random.Generator,
+        *,
+        amp_to_phi_ratio: float = 0.35,
+        high_order_var_frac: float = 0.10,
+        f_ctrl_ld: float = 10.0,
+        f_max_ld: float = 28.0,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Generate realistic low + mid + high-order AO-residual phase & amplitude screens on Subaru pupil.
+
+        - In-FOV (`0 < f <= f_ctrl_ld`): AO-residual PSD `~ (f^2 + 1.5^2)^(-1)`, populating rich
+          low-, mid-, and outer-halo speckles across the science FOV.
+        - High-order fitting tail (`f_ctrl_ld < f <= f_max_ld`): Kolmogorov `f^(-11/3)` turbulence up
+          to PyWFS sub-pupil Nyquist (`28 lambda/D`), carrying `high_order_var_frac` of total variance.
+        Returns `(amp_total, phi_total, amp_infov, phi_infov)` of shape `(n_frames, npup)` in float32.
+        """
+        nwf = self.nwf
+        fx = np.fft.fftfreq(nwf) * self.dpix
+        fy = np.fft.fftfreq(nwf) * self.dpix
+        fxx, fyy = np.meshgrid(fx, fy)
+        fr = np.hypot(fxx, fyy)
+
+        m_in = (fr > 0.0) & (fr <= f_ctrl_ld)
+        psd_in = np.zeros_like(fr)
+        psd_in[m_in] = (fr[m_in] ** 2 + 1.5**2) ** (-1.0)
+
+        m_hi = (fr > f_ctrl_ld) & (fr <= f_max_ld)
+        psd_hi = np.zeros_like(fr)
+        psd_hi[m_hi] = fr[m_hi] ** (-11.0 / 3.0)
+
+        def _sample_band(psd: np.ndarray, rms_target: float) -> np.ndarray:
+            if rms_target <= 0.0:
+                return np.zeros((n_frames, self.npup), dtype=np.float32)
+            amp_f = np.sqrt(psd)
+            res = np.empty((n_frames, self.npup), dtype=np.float32)
+            pidx = self.pidx
+            pw = self.pweight
+            bs = 512
+            for s0 in range(0, n_frames, bs):
+                s1 = min(n_frames, s0 + bs)
+                nb_c = s1 - s0
+                z = (
+                    rng.standard_normal((nb_c, nwf, nwf))
+                    + 1j * rng.standard_normal((nb_c, nwf, nwf))
+                ) * amp_f[None, :, :]
+                scr = np.fft.ifft2(z).real.reshape(nb_c, -1)[:, pidx]
+                scr -= (scr @ pw)[:, None]
+                res[s0:s1] = scr.astype(np.float32)
+            cur_rms = float(np.sqrt(np.mean((res.astype(np.float64) ** 2) @ pw)))
+            res *= np.float32(rms_target / max(cur_rms, 1e-12))
+            return res
+
+        sig_phi = sig_tot / np.sqrt(1.0 + amp_to_phi_ratio**2)
+        sig_amp = amp_to_phi_ratio * sig_phi
+        phi_in = _sample_band(psd_in, sig_phi * np.sqrt(1.0 - high_order_var_frac))
+        phi_hi = _sample_band(psd_hi, sig_phi * np.sqrt(high_order_var_frac))
+        amp_in = _sample_band(psd_in, sig_amp * np.sqrt(1.0 - high_order_var_frac))
+        amp_hi = _sample_band(psd_hi, sig_amp * np.sqrt(high_order_var_frac))
+        return amp_in + amp_hi, phi_in + phi_hi, amp_in, phi_in
+
+    def forward_from_screens(
+        self,
+        amp: np.ndarray,
+        phi: np.ndarray,
+        *,
+        alpha0: np.ndarray | None = None,
+        phi0: np.ndarray | None = None,
+        want_psf: bool = True,
+        want_wfs: bool = True,
+        want_lyot: bool = False,
+        chunk: int = 256,
+    ) -> dict[str, np.ndarray]:
+        """Propagate arbitrary full-pupil `(amp, phi)` screens through exact SCExAO PyWFS, PSF & Lyot."""
+        nb = len(phi)
+        out: dict[str, np.ndarray] = {}
+        if want_psf:
+            out["psf"] = np.empty((nb, self.npsf), dtype=np.float32)
+        if want_wfs:
+            out["wfs"] = np.empty((nb, self.ncam * self.ncam), dtype=np.float32)
+        if want_lyot:
+            out["lyot"] = np.empty((nb, self.npsf), dtype=np.float32)
+        a0 = np.zeros(self.npup, dtype=np.float32) if alpha0 is None else np.asarray(alpha0, dtype=np.float32)
+        p0 = np.zeros(self.npup, dtype=np.float32) if phi0 is None else np.asarray(phi0, dtype=np.float32)
+        for i0 in range(0, nb, chunk):
+            i1 = min(nb, i0 + chunk)
+            amp_tot = np.maximum(1.0 + a0[None, :] + amp[i0:i1], 0.0)
+            phi_tot = p0[None, :] + phi[i0:i1]
+            e_flat = np.zeros((i1 - i0, self.nwf * self.nwf), dtype=np.complex64)
+            e_flat[:, self.pidx] = (amp_tot * self.pamp[None, :]) * np.exp(1j * phi_tot)
+            e2 = e_flat.reshape(i1 - i0, self.nwf, self.nwf)
+            self._propagate_e2_batch(
+                e2, want_psf=want_psf, want_wfs=want_wfs, want_lyot=want_lyot, out=out, i0=i0, i1=i1
+            )
+        return out
+
     def e0_aligned_decomposition(
         self,
         modes_m: np.ndarray,

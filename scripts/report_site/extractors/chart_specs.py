@@ -3006,14 +3006,14 @@ def _build_dm64_3drm_specs(out_dir: Path, src_dir: Path | None) -> dict[str, dic
 
 
 def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
-    """Build static-consistent dynamic chart specs for the SCExAO E0-Aligned Complex-Field Hessian report."""
+    """Build static-consistent dynamic chart specs for the SCExAO Two-Channel Real+Imaginary WFS-to-PSF report."""
     out: dict[str, dict[str, object]] = {}
     mjson = load_json_safe(out_dir / "wfspsf_hessian_metrics.json")
 
-    # Figure 1: 2x2 Joint Amp+Phase CRLB sensitivity, Eq.1 vs Eq.7 scan, Real 3 l/D Lyot & coro, Truncation
+    # Figure 1: 2x2 Joint Amp+Phase CRLB sensitivity, WFE Breakdown, PyWFS Saturation & Strehl MAE, K-Scaling & RT Latency
     _, srows = _read_csv_rows(out_dir / "wfspsf_unmod_sensitivity.csv")
-    _, arows = _read_csv_rows(out_dir / "wfspsf_unmod_small_amp.csv")
-    _, trows = _read_csv_rows(out_dir / "wfspsf_unmod_mode_truncation.csv")
+    _, brows = _read_csv_rows(out_dir / "wfspsf_unmod_wfe_breakdown.csv")
+    _, krows = _read_csv_rows(out_dir / "wfspsf_unmod_k_scaling_realtime.csv")
     f1_panels: list[dict[str, object]] = []
     if srows:
         xs_kl = [_r(_sf(r.get("kl_index")), 0) for r in srows]
@@ -3036,56 +3036,61 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
                 ],
             }
         )
-    if arows:
-        xs_a = [_r(_sf(r.get("wf_rms_rad")), 2) for r in arows]
+    if brows:
+        xs_b = [_r(_sf(r.get("wf_rms_rad")), 2) for r in brows]
         f1_panels.append(
             {
                 "type": "line",
-                "title": "(b) Wavefront Amplitude Scan (σ_tot = 0.05–0.40, 4–8 λ/D Halo)",
-                "x_label": "Total Wavefront RMS σ_tot = √(σ_amp² + σ_φ²)",
-                "y_label": "Held-Out R²",
-                "x": xs_a,
+                "title": "(b) WFE Breakdown Analysis (Low+Mid+High WFE, K=200, SR 99%→7%)",
+                "x_label": "Total Wavefront RMS σ_tot [rad eq.]",
+                "y_label": "Held-Out PSF / Lyot R²",
+                "x": xs_b,
+                "hlines": [{"y": 0.50, "label": "R² = 0.50 breakdown threshold", "color": "#64748b"}],
                 "series": [
-                    {"name": "Eq.(4) Exact 2-Ch Complex Ceiling = 1.000", "y": [_r(_sf(r.get("e0_exact_psf_4_8")), 4) for r in arows], "color": "#0f172a", "width": 2.1},
-                    {"name": "Two-Channel (A₀,e_R,e_I) (161 p/px)", "y": [_r(_sf(r.get("tc_mod0_k80_4_8")), 4) for r in arows], "color": "#1d4ed8", "points": True, "width": 2.5},
-                    {"name": "Full Unstructured Hessian (3,321 p/px)", "y": [_r(_sf(r.get("ap_mod0_k80_4_8")), 4) for r in arows], "color": "#059669", "dash": "dashed", "points": True, "width": 2.0},
-                    {"name": "Poisson 2nd-order ceiling", "y": [_r(_sf(r.get("poisson_ceiling")), 4) for r in arows], "color": "#475569", "dash": "dotted"},
-                    {"name": "Linear in WFS PCA modes a(t)", "y": [_r(_sf(r.get("lin_4_8")), 4) for r in arows], "color": "#ea580c", "dash": "dashed", "points": True},
+                    {"name": "10⁵ ph/fr: Core (<1.25 λ/D)", "y": [_r(_sf(r.get("noisy_core")), 4) for r in brows], "color": "#0f172a", "points": True, "width": 2.3},
+                    {"name": "10⁵ ph/fr: Inner Halo (1.25–4 λ/D)", "y": [_r(_sf(r.get("noisy_1p25_4")), 4) for r in brows], "color": "#1d4ed8", "points": True, "width": 2.5},
+                    {"name": "10⁵ ph/fr: Mid Halo (4–8 λ/D)", "y": [_r(_sf(r.get("noisy_4_8")), 4) for r in brows], "color": "#059669", "points": True, "width": 2.3},
+                    {"name": "10⁵ ph/fr: Real 3 λ/D Lyot (3.5–8 λ/D)", "y": [_r(_sf(r.get("noisy_lyot_3p5_8")), 4) for r in brows], "color": "#7c3aed", "points": True, "width": 2.1},
+                    {"name": "Noiseless optical limit (1.25–4 λ/D)", "y": [_r(_sf(r.get("clean_1p25_4")), 4) for r in brows], "color": "#2563eb", "dash": "dashed"},
+                    {"name": "Noiseless optical limit (4–8 λ/D)", "y": [_r(_sf(r.get("clean_4_8")), 4) for r in brows], "color": "#0f766e", "dash": "dotted"},
                 ],
             }
         )
         f1_panels.append(
             {
                 "type": "line",
-                "title": "(c) SCExAO 3.0 λ/D Lyot & Ideal Coronagraph (mod=0 Int)",
-                "x_label": "Total Wavefront RMS σ_tot",
-                "y_label": "Held-Out Coronagraphic Speckle R²",
-                "x": xs_a,
+                "title": "(c) Breakdown Mechanism: PyWFS Saturation & Strehl MAE",
+                "x_label": "Total Wavefront RMS σ_tot [rad eq.]",
+                "y_label": "PyWFS Linear Pupil Recovery R²",
+                "y2_label": "Per-Frame Strehl MAE [pp]",
+                "y2_unit": "pp",
+                "x": xs_b,
                 "series": [
-                    {"name": "Real 3 λ/D Lyot: Exact 2-Ch Ceiling", "y": [_r(_sf(r.get("e0_exact_lyot")), 4) for r in arows], "color": "#0f172a", "width": 2.1},
-                    {"name": "Real 3 λ/D Lyot: Two-Channel (161 p/px)", "y": [_r(_sf(r.get("tc_lyot3ld_3p5_8")), 4) for r in arows], "color": "#1d4ed8", "points": True, "width": 2.4},
-                    {"name": "Real 3 λ/D Lyot: Full Hessian (3,321 p/px)", "y": [_r(_sf(r.get("ap_lyot3ld_3p5_8")), 4) for r in arows], "color": "#7c3aed", "dash": "dashed", "points": True, "width": 2.0},
-                    {"name": "Ideal Coro Rank-2 |E₁|² (4–8 λ/D)", "y": [_r(_sf(r.get("coro_rank2_4_8")), 4) for r in arows], "color": "#dc2626", "dash": "dashed", "points": True},
-                    {"name": "Ideal Coro quad2 |E₁+E₂|² (4–8 λ/D)", "y": [_r(_sf(r.get("coro_quad2_4_8")), 4) for r in arows], "color": "#059669", "dash": "dotted", "points": True},
+                    {"name": "PyWFS Phase Linearity R²(φ) [Noiseless]", "y": [_r(_sf(r.get("clean_wfs_r2_phi")), 4) for r in brows], "color": "#0f766e", "dash": "dashed", "points": True},
+                    {"name": "PyWFS Phase Linearity R²(φ) [10⁵ ph/fr]", "y": [_r(_sf(r.get("noisy_wfs_r2_phi")), 4) for r in brows], "color": "#1d4ed8", "points": True, "width": 2.4},
+                    {"name": "PyWFS Amp Linearity R²(α) [10⁵ ph/fr]", "y": [_r(_sf(r.get("noisy_wfs_r2_amp")), 4) for r in brows], "color": "#059669", "points": True, "width": 2.1},
+                    {"name": "Strehl MAE [pp] (10⁵ ph/fr)", "y": [_r(_sf(r.get("noisy_sr_mae_pp")), 3) for r in brows], "color": "#dc2626", "points": True, "width": 2.2, "y_axis": 2},
+                    {"name": "Strehl MAE [pp] (Noiseless)", "y": [_r(_sf(r.get("clean_sr_mae_pp")), 3) for r in brows], "color": "#ea580c", "dash": "dotted", "points": True, "y_axis": 2},
                 ],
             }
         )
-    if trows:
-        xs_k = [_r(_sf(r.get("k_kept")), 0) for r in trows]
+    if krows:
+        xs_k = [_r(_sf(r.get("k_modes")), 0) for r in krows]
         f1_panels.append(
             {
                 "type": "line",
-                "title": "(d) WFS PCA Mode Truncation at σ_tot = 0.20 (K = 10..80)",
-                "x_label": "Kept WFS PCA Modes K (mod=0 Whitened Int)",
-                "y_label": "Held-Out R²",
+                "title": "(d) Mid+High-Order K-Scaling & Real-Time CPU Latency (σ=0.40, 10⁵ ph)",
+                "x_label": "WFS PCA Modes K (Params/px = 2K + 1)",
+                "y_label": "Held-Out PSF R²",
+                "y2_label": "CPU 1-Frame Latency [ms]",
+                "y2_unit": "ms",
                 "x": xs_k,
                 "series": [
-                    {"name": "Oracle pupil state (core)", "y": [_r(_sf(r.get("oracle_core")), 4) for r in trows], "color": "#475569", "dash": "dotted", "points": True},
-                    {"name": "Oracle pupil state (1.25–4 λ/D)", "y": [_r(_sf(r.get("oracle_1p25_4")), 4) for r in trows], "color": "#0f766e", "dash": "dotted", "points": True},
-                    {"name": "Two-Channel 2K+1 (core)", "y": [_r(_sf(r.get("mod0_2ch_core")), 4) for r in trows], "color": "#1d4ed8", "points": True, "width": 2.5},
-                    {"name": "Two-Channel 2K+1 (1.25–4 λ/D)", "y": [_r(_sf(r.get("mod0_2ch_1p25_4")), 4) for r in trows], "color": "#059669", "points": True, "width": 2.4},
-                    {"name": "Full Hessian (core)", "y": [_r(_sf(r.get("mod0_hess_core")), 4) for r in trows], "color": "#2563eb", "dash": "dashed", "points": True},
-                    {"name": "Full Hessian (1.25–4 λ/D)", "y": [_r(_sf(r.get("mod0_hess_1p25_4")), 4) for r in trows], "color": "#7c3aed", "dash": "dashed", "points": True},
+                    {"name": "Core (<1.25 λ/D) R²", "y": [_r(_sf(r.get("core")), 4) for r in krows], "color": "#0f172a", "points": True, "width": 2.3},
+                    {"name": "Inner Halo (1.25–4 λ/D) R²", "y": [_r(_sf(r.get("1p25_4")), 4) for r in krows], "color": "#1d4ed8", "points": True, "width": 2.5},
+                    {"name": "Mid Halo (4–8 λ/D) R²", "y": [_r(_sf(r.get("4_8")), 4) for r in krows], "color": "#059669", "points": True, "width": 2.3},
+                    {"name": "Outer Halo (8–11.6 λ/D) R²", "y": [_r(_sf(r.get("8_11p6")), 4) for r in krows], "color": "#7c3aed", "points": True, "width": 2.1},
+                    {"name": "CPU 1-Frame Latency [ms] (< 0.50 ms = 2 kHz)", "y": [_r(_sf(r.get("ms_per_frame")), 4) for r in krows], "color": "#dc2626", "dash": "dashed", "points": True, "width": 2.1, "y_axis": 2},
                 ],
             }
         )
@@ -3098,27 +3103,39 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
             "panels": f1_panels,
         }
 
-    # Figure 2: 2x2 Sample efficiency (2-Ch vs Full Hessian), Photon-noise scaling (Int only), Wiener, Self-sync
-    _, serows = _read_csv_rows(out_dir / "wfspsf_unmod_sample_efficiency.csv")
+    # Figure 2: 2x2 Two-Channel Sample efficiency (Mid+High & Low-Order), Photon-noise whitening, Wiener, Self-sync
+    _, serows_mh = _read_csv_rows(out_dir / "wfspsf_unmod_sample_efficiency.csv")
+    _, serows_lo = _read_csv_rows(out_dir / "wfspsf_unmod_sample_efficiency_loworder.csv")
     _, prows = _read_csv_rows(out_dir / "wfspsf_unmod_photon_noise.csv")
     _, wrows = _read_csv_rows(out_dir / "wfspsf_unmod_wiener_ts.csv")
     f2_panels: list[dict[str, object]] = []
-    if serows:
-        xs_se = [_r(_sf(r.get("n_tr")), 0) for r in serows]
+    if serows_mh or serows_lo:
+        se_series: list[dict[str, object]] = []
+        if serows_mh:
+            xs_mh = [_r(_sf(r.get("n_tr")), 0) for r in serows_mh]
+            se_series.extend(
+                [
+                    {"name": "Mid+High K=200 (401 p/px): Core", "x": xs_mh, "y": [_r(_sf(r.get("core")), 4) for r in serows_mh], "color": "#0f172a", "points": True, "width": 2.3},
+                    {"name": "Mid+High K=200 (σ=0.40, 10⁵ ph): 1.25–4 λ/D", "x": xs_mh, "y": [_r(_sf(r.get("1p25_4")), 4) for r in serows_mh], "color": "#1d4ed8", "points": True, "width": 2.6},
+                    {"name": "Mid+High K=200 (σ=0.40, 10⁵ ph): 4–8 λ/D", "x": xs_mh, "y": [_r(_sf(r.get("4_8")), 4) for r in serows_mh], "color": "#059669", "points": True, "width": 2.3},
+                ]
+            )
+        if serows_lo:
+            xs_lo = [_r(_sf(r.get("n_tr")), 0) for r in serows_lo]
+            se_series.extend(
+                [
+                    {"name": "Low-Order K=80 (σ=0.40): 1.25–4 λ/D", "x": xs_lo, "y": [_r(_sf(r.get("s04_2ch_1p25_4")), 4) for r in serows_lo], "color": "#2563eb", "dash": "dashed", "points": True},
+                    {"name": "Low-Order K=80 (σ=0.20, 10⁴ ph): 1.25–4", "x": xs_lo, "y": [_r(_sf(r.get("s02_2ch_1p25_4")), 4) for r in serows_lo], "color": "#7c3aed", "dash": "dotted", "points": True},
+                ]
+            )
         f2_panels.append(
             {
                 "type": "line",
-                "title": "(a) Sample-Efficiency Breakthrough: Two-Channel vs. Full Hessian",
-                "x_label": "Training Frames N_tr (1,000 fr = 0.5 s @ 2 kHz)",
-                "y_label": "Held-Out 1.25–4 λ/D Halo R²",
+                "title": "(a) Two-Channel Sample Efficiency & Fast Convergence",
+                "x_label": "Training Frames N_tr (2,000 fr = 1.0 s @ 2 kHz)",
+                "y_label": "Held-Out PSF R²",
                 "log_x": True,
-                "x": xs_se,
-                "series": [
-                    {"name": "Two-Channel 161 p/px (σ=0.40, 10⁵ ph)", "y": [_r(_sf(r.get("s04_2ch_1p25_4")), 4) for r in serows], "color": "#1d4ed8", "points": True, "width": 2.6},
-                    {"name": "Full Hessian 3,321 p/px (σ=0.40, 10⁵ ph)", "y": [_r(_sf(r.get("s04_hess_1p25_4")), 4) for r in serows], "color": "#2563eb", "dash": "dashed", "points": True},
-                    {"name": "Two-Channel 161 p/px (σ=0.20, 10⁴ ph)", "y": [_r(_sf(r.get("s02_2ch_1p25_4")), 4) for r in serows], "color": "#059669", "points": True, "width": 2.4},
-                    {"name": "Full Hessian 3,321 p/px (σ=0.20, 10⁴ ph)", "y": [_r(max(_sf(r.get("s02_hess_1p25_4")) or 0.0, -0.15), 4) for r in serows], "color": "#ea580c", "dash": "dashed", "points": True},
-                ],
+                "series": se_series,
             }
         )
     if prows:
@@ -3126,18 +3143,17 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
         f2_panels.append(
             {
                 "type": "line",
-                "title": "(b) SCExAO mod=0 Int Photon-Noise Scaling (σ_tot = 0.20, 16k fr)",
+                "title": "(b) SCExAO mod=0 Int Photon-Noise Scaling (σ_tot = 0.20)",
                 "x_label": "Photons per WFS Frame (total)",
-                "y_label": "Held-Out PSF Variance Explained R²",
+                "y_label": "Held-Out PSF / Lyot R²",
                 "log_x": True,
                 "x": xs_p,
                 "series": [
-                    {"name": "Two-Channel Whitened Int: Core", "y": [_r(_sf(r.get("mod0_2ch_core")), 4) for r in prows], "color": "#0f172a", "points": True, "width": 2.3},
+                    {"name": "Two-Channel Whitened Int: Core (<1.25 λ/D)", "y": [_r(_sf(r.get("mod0_2ch_core")), 4) for r in prows], "color": "#0f172a", "points": True, "width": 2.3},
                     {"name": "Two-Channel Whitened Int: 1.25–4 λ/D", "y": [_r(_sf(r.get("mod0_2ch_1p25_4")), 4) for r in prows], "color": "#1d4ed8", "points": True, "width": 2.5},
-                    {"name": "Full Hessian Whitened Int: 1.25–4 λ/D", "y": [_r(_sf(r.get("mod0_full_1p25_4")), 4) for r in prows], "color": "#0f766e", "dash": "dashed", "points": True},
-                    {"name": "Raw Unweighted Int: 1.25–4 λ/D", "y": [_r(_sf(r.get("mod0_raw_1p25_4")), 4) for r in prows], "color": "#ea580c", "dash": "dotted", "points": True},
+                    {"name": "Raw Unweighted Int: 1.25–4 λ/D (no 1/√I_ref)", "y": [_r(_sf(r.get("mod0_raw_1p25_4")), 4) for r in prows], "color": "#ea580c", "dash": "dotted", "points": True},
                     {"name": "Two-Channel Whitened Int: 4–8 λ/D", "y": [_r(_sf(r.get("mod0_2ch_4_8")), 4) for r in prows], "color": "#059669", "points": True, "width": 2.2},
-                    {"name": "Full Hessian Whitened Int: 4–8 λ/D", "y": [_r(_sf(r.get("mod0_full_4_8")), 4) for r in prows], "color": "#7c3aed", "dash": "dashed", "points": True},
+                    {"name": "Two-Channel Whitened Int: Real 3 λ/D Lyot", "y": [_r(_sf(r.get("mod0_2ch_lyot")), 4) for r in prows], "color": "#7c3aed", "dash": "dashed", "points": True},
                 ],
             }
         )
@@ -3231,7 +3247,7 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
             f5_panels.append(
                 {
                     "type": "line",
-                    "title": "(h) Two-Channel Eq.(7b) Real 3.0 λ/D Lyot DH (2,000 fr/it, 0 Probes)",
+                    "title": "(h) Two-Channel Eq.(7c) Real 3.0 λ/D Lyot DH (2,000 fr/it, 0 Probes)",
                     "x_label": "Passive Telemetry Iteration (2,000 fr = 1 s)",
                     "y_label": "Static DH Contrast (I / I_DL,peak)",
                     "log_y": True,
@@ -3249,15 +3265,15 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
         f5_panels.append(
             {
                 "type": "line",
-                "title": "(d) Physical SCExAO mod=0 Optical Gain (Eq.19): Phase (n) vs. Amplitude (m)",
+                "title": "(d) Physical SCExAO mod=0 Optical Gain: Phase vs. Amplitude",
                 "x_label": "Total Residual RMS σ_tot",
                 "y_label": "Median Physical Optical Gain",
                 "x": xs_og,
                 "series": [
-                    {"name": "True Amp g_opt,m(σ)", "y": [_r(_sf(r.get("g_true_amp_m")), 4) for r in ogrows], "color": "#7c3aed", "dash": "dashdot", "points": True},
-                    {"name": "True Phase g_opt,n(σ)", "y": [_r(_sf(r.get("g_true_unmod_pywfs")), 4) for r in ogrows], "color": "#0f172a", "points": True, "width": 2.3},
-                    {"name": "Focal-plane Hessian √||H_nn||", "y": [_r(_sf(r.get("g_est_fp_hessian")), 4) for r in ogrows], "color": "#059669", "dash": "dashed", "points": True, "width": 2.2},
-                    {"name": "Focal-plane Linear ||g_n||", "y": [_r(_sf(r.get("g_est_fp_linear")), 4) for r in ogrows], "color": "#1d4ed8", "dash": "dotted", "points": True},
+                    {"name": "True Amp g_opt,amp(σ)", "y": [_r(_sf(r.get("g_true_amp_m")), 4) for r in ogrows], "color": "#7c3aed", "dash": "dashdot", "points": True},
+                    {"name": "True Phase g_opt,φ(σ)", "y": [_r(_sf(r.get("g_true_unmod_pywfs")), 4) for r in ogrows], "color": "#0f172a", "points": True, "width": 2.3},
+                    {"name": "Focal-plane Two-Channel √‖e_R²+e_I²‖", "y": [_r(_sf(r.get("g_est_fp_quad") or r.get("g_est_fp_hessian")), 4) for r in ogrows], "color": "#059669", "dash": "dashed", "points": True, "width": 2.2},
+                    {"name": "Focal-plane Linear ‖g‖", "y": [_r(_sf(r.get("g_est_fp_linear")), 4) for r in ogrows], "color": "#1d4ed8", "dash": "dotted", "points": True},
                 ],
             }
         )
@@ -3286,9 +3302,9 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
                 "x": xs_l,
                 "series": [
                     {"name": "LLOWFS(14) → NIR (Linear)", "y": [_r(_sf(r.get("llowfs_to_nir_lin")), 4) for r in lrows], "color": "#ea580c", "dash": "dashed"},
-                    {"name": "LLOWFS(14) → NIR (Hessian)", "y": [_r(_sf(r.get("llowfs_to_nir_quad")), 4) for r in lrows], "color": "#1d4ed8", "width": 2.3},
-                    {"name": "Unmod WFS2(25) → Vis (Linear ≈ 0)", "y": [_r(_sf(r.get("wfs2_to_vis_lin")), 4) for r in lrows], "color": "#dc2626", "dash": "dotted"},
-                    {"name": "Unmod WFS2(25) → Vis (Hessian)", "y": [_r(_sf(r.get("wfs2_to_vis_quad")), 4) for r in lrows], "color": "#059669", "width": 2.2},
+                    {"name": "LLOWFS(14) → NIR (Quadratic)", "y": [_r(_sf(r.get("llowfs_to_nir_quad")), 4) for r in lrows], "color": "#1d4ed8", "width": 2.3},
+                    {"name": "Unmod WFS2(25) → Vis (Linear)", "y": [_r(_sf(r.get("wfs2_to_vis_lin")), 4) for r in lrows], "color": "#dc2626", "dash": "dotted"},
+                    {"name": "Unmod WFS2(25) → Vis (Quadratic)", "y": [_r(_sf(r.get("wfs2_to_vis_quad")), 4) for r in lrows], "color": "#059669", "width": 2.2},
                 ],
             }
         )
