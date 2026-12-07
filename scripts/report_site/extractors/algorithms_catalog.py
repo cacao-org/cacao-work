@@ -1762,7 +1762,12 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "variants": [
             {
                 "code": "HESS/2CH",
-                "summary": "Flagship Two-Channel `(A0, e_R, e_I)` model (`2K + 1` params/px, Stage 1 Stein init + Stage 2 LM) on `mod=0` whitened `Int` PCA modes (`>3 kHz` real-time CPU inference, PSD Rank-2 `H_Omega`).",
+                "summary": "Flagship Global Two-Channel `(A0, e_R, e_I)` model (`2K + 1` params/px, Stage 1 Stein init + Stage 2 LM) on `mod=0` whitened `Int` PCA modes (`>3 kHz` real-time CPU inference, PSD Rank-2 `H_Omega`).",
+                "flags": ["--save-telemetry"],
+            },
+            {
+                "code": "HESS/GRIC",
+                "summary": "GRIC-Clustered Local Two-Channel atlas (`libgric` in `d = 3-6` physical key space, gauge-shifted global-prior shrinkage, `1-NN` or Top-`m` intensity blend) extending validity to strong low-order, variable seeing & LWE petaling.",
                 "flags": ["--save-telemetry"],
             },
             {
@@ -1781,6 +1786,7 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "sources": [
             ("cacao-work", "algo/wfspsf_hessian/README.md"),
             ("cacao-work", "scripts/studies/wfspsf_hessian/two_channel.py"),
+            ("cacao-work", "scripts/studies/wfspsf_hessian/gric_local.py"),
             ("cacao-work", "scripts/studies/wfspsf_hessian/scexao_optics.py"),
             ("cacao-work", "scripts/studies/wfspsf_hessian/experiments.py"),
         ],
@@ -1788,6 +1794,7 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "metrics": [
             "Real-time CPU inference (Low+Mid+High WFE, sigma=0.40, 10^5 ph/fr, K=280): 0.30 ms/fr (3.34 kHz > 2 kHz SCExAO), core=0.941, 1.25-4=0.916, 4-8=0.761, SR MAE=0.97 pp",
             "WFE breakdown scan (sigma=0.05-1.80 rad, SR 99%->7%, K=200): ExAO sweet spot SR>=83% (1.25-4 R^2=0.90-0.94), mid-halo/Lyot break ~70% SR (0.60 rad), inner halo ~40% SR (1.00 rad)",
+            "GRIC-local Two-Channel (libgric v1.0, 4.2 us lookup): +3.5-3.9 pp inner halo & -27-34% Strehl MAE at strong low-order breakdown (SR 25-33%), -30% SR MAE under variable seeing, 2.58 kHz CPU (1-NN @ K=280) / 2.93 kHz (Top-3 @ K=120)",
             "Two-Channel Eq.(7c) zero-probe Lyot DH (2,000 fr/it @ 10^4 ph/fr, static 8% amp + 0.15 rad phase): 1-DM 18.4x below DL (1-sided), 2-DM 13.7x below DL (2-sided)",
             "Real 30 s unmod AO3k+SCExAO (100-200 ms, 43-feat multi-sensor): R^2 = 0.95-0.96 Vis, 0.88-0.91 H-band (optical-debiased 0.94-0.99), 0.11-0.13 Lyot Coro (debiased 0.22-0.32)",
         ],

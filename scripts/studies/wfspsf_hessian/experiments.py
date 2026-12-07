@@ -19,6 +19,7 @@ Study conventions (no modulated pyramid, no classical normalized slopes):
 
 from __future__ import annotations
 
+from concurrent.futures import ProcessPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -39,6 +40,14 @@ if str(ALGO_DIR) not in sys.path:
     sys.path.insert(0, str(ALGO_DIR))
 
 import hessmodel as hm  # noqa: E402
+from .gric_local import (  # noqa: E402
+    benchmark_gric_realtime,
+    build_gric_key,
+    cluster_gric_populated,
+    fit_gric_atlas,
+    gric_version,
+    predict_gric_atlas,
+)
 from .scexao_optics import FastPCA, SCExAOOptics  # noqa: E402
 from .two_channel import (  # noqa: E402
     benchmark_realtime_inference,
@@ -1087,6 +1096,8 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
             flush=True,
         )
 
+    gric_local_meta = run_gric_local_study(opt0)
+
     print(f"[scexao_e0] Section 1 completed in {time.time() - t0:.1f}s", flush=True)
     meta = {
         "optics": {
@@ -1108,6 +1119,7 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
         },
         "small_amp_scan": amp_rows,
         "wfe_breakdown_scan": bd_rows,
+        "gric_local_study": gric_local_meta,
         "photon_noise_0p2rad": ph_rows,
         "sample_efficiency": sample_eff_rows,
         "sample_efficiency_midhigh": se_mh_rows,
@@ -1121,6 +1133,310 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
         "ncam": opt0.ncam,
     }
     return meta, gal_arrays
+
+
+def run_gric_local_study(opt0: SCExAOOptics) -> dict[str, Any]:
+    """Evaluate GRIC-clustered local Two-Channel (2K+1) PSFR using native `libgric`:
+      1. Low-order Kolmogorov+TT breakdown extension (sigma_tot = 0.25..1.70 rad, SR 94%->20%, PSF & Lyot)
+      2. Four-regime head-to-head comparison (flat high-dim ExAO, strong low-order, multi-seeing, LWE petaling)
+      3. End-to-end real-time CPU latency scaling (K = 80..280, C = 16 GRIC anchors: Global vs 1-NN vs Top-3).
+    """
+    t0 = time.time()
+    r = opt0.psf_r
+    c_idx = int(np.argmin(r))
+    dh_lyot_m = (r >= 3.5) & (r <= 8.0)
+    dl_flux = float(
+        opt0.forward_amp_phase(np.zeros((1, 40)), np.zeros((1, 40)), want_wfs=False, want_psf=True)["psf"][0].sum()
+    )
+    rng_s = np.random.default_rng(777)
+    a0_s, p0_s, _, _ = opt0.make_realistic_ao_screens(
+        1, 0.11, rng_s, amp_to_phi_ratio=0.40, high_order_var_frac=0.05, f_ctrl_ld=10.0
+    )
+    alpha0, phi0 = a0_s[0], p0_s[0]
+
+    n_tr, n_te = 6000, 800
+    n_tot = n_tr + n_te
+
+    def _score(pred: np.ndarray, y_te: np.ndarray, sst_te: np.ndarray, sr_te: np.ndarray) -> dict[str, float]:
+        zz = _zone_r2(hm.sse(pred, y_te), sst_te, r)
+        sr_p = pred[:, c_idx] / (np.maximum(pred.sum(axis=1), 1e-12) / dl_flux)
+        zz["sr_mae_pp"] = float(100.0 * np.mean(np.abs(sr_te - sr_p)))
+        return zz
+
+    def _eval_one_regime(
+        key_id: str,
+        label: str,
+        key_desc: str,
+        psf_all: np.ndarray,
+        wfs_all: np.ndarray,
+        k_modes: int,
+        n_low: int,
+        include_energy: bool,
+        target_c: int,
+        pool: ProcessPoolExecutor,
+        lyot_all: np.ndarray | None = None,
+    ) -> dict[str, Any]:
+        psf_tr, psf_te = psf_all[:n_tr], psf_all[n_tr:]
+        sr_te = psf_te[:, c_idx] / (psf_te.sum(axis=1) / dl_flux)
+        sst_te = hm.sse(psf_te.mean(0)[None], psf_te)
+
+        w_ref = wfs_all[:n_tr].mean(0)
+        w_wh = _whiten_poisson(wfs_all, w_ref)
+        pca = FastPCA().fit(w_wh[:n_tr], k_max=k_modes)
+        a_tr = pca.transform(w_wh[:n_tr], k_modes)
+        a_te = pca.transform(w_wh[n_tr:], k_modes)
+
+        _, p_glob, _ = fit_two_channel(a_tr, psf_tr, ridge=1.5e-3, max_iter=15, n_workers=48)
+        sc_glob = _score(predict_two_channel(a_te, p_glob), psf_te, sst_te, sr_te)
+
+        z_tr, z_te, _ = build_gric_key(a_tr, a_te, pca.std, n_low=n_low, include_energy=include_energy)
+        anchors, rlim_used, nc_raw = cluster_gric_populated(z_tr, target_active=target_c, min_count=120)
+        atlas = fit_gric_atlas(a_tr, psf_tr, z_tr, p_glob, anchors, fit_hard=True, max_iter=6, pool=pool, n_workers=48)
+        tau = atlas["tau"]
+
+        pr_h1 = predict_gric_atlas(a_te, z_te, anchors, atlas["abars_hard"], atlas["models_hard"], top_m=1)
+        pr_s1 = predict_gric_atlas(a_te, z_te, anchors, atlas["abars_soft"], atlas["models_soft"], top_m=1)
+        pr_s3 = predict_gric_atlas(
+            a_te, z_te, anchors, atlas["abars_soft"], atlas["models_soft"], top_m=3, tau_blend=tau * 0.65
+        )
+        pr_s5 = predict_gric_atlas(
+            a_te, z_te, anchors, atlas["abars_soft"], atlas["models_soft"], top_m=5, tau_blend=tau * 0.80
+        )
+
+        sc_h1 = _score(pr_h1, psf_te, sst_te, sr_te)
+        sc_s1 = _score(pr_s1, psf_te, sst_te, sr_te)
+        sc_s3 = _score(pr_s3, psf_te, sst_te, sr_te)
+        sc_s5 = _score(pr_s5, psf_te, sst_te, sr_te)
+
+        if lyot_all is not None:
+            ly_tr, ly_te = lyot_all[:n_tr, dh_lyot_m], lyot_all[n_tr:, dh_lyot_m]
+            sst_ly = float(hm.sse(ly_te.mean(0)[None], ly_te).sum())
+            _, pl_g, _ = fit_two_channel(a_tr, ly_tr, ridge=1.5e-3, max_iter=15, n_workers=48)
+            sc_glob["lyot_3p5_8"] = float(1.0 - float(hm.sse(predict_two_channel(a_te, pl_g), ly_te).sum()) / max(sst_ly, 1e-30))
+            atl_ly = fit_gric_atlas(a_tr, ly_tr, z_tr, pl_g, anchors, fit_hard=True, max_iter=6, pool=pool, n_workers=48)
+            for sc_d, ab_l, md_l, tm, tb in (
+                (sc_h1, atl_ly["abars_hard"], atl_ly["models_hard"], 1, 1.0),
+                (sc_s1, atl_ly["abars_soft"], atl_ly["models_soft"], 1, 1.0),
+                (sc_s3, atl_ly["abars_soft"], atl_ly["models_soft"], 3, tau * 0.65),
+                (sc_s5, atl_ly["abars_soft"], atl_ly["models_soft"], 5, tau * 0.80),
+            ):
+                pr_l = predict_gric_atlas(a_te, z_te, anchors, ab_l, md_l, top_m=tm, tau_blend=tb)
+                sc_d["lyot_3p5_8"] = float(1.0 - float(hm.sse(pr_l, ly_te).sum()) / max(sst_ly, 1e-30))
+
+        hc = atlas["hard_counts"]
+        print(
+            f"[gric_local] {key_id:16s} | SR={100*sr_te.mean():4.1f}% | C={len(anchors):2d} (raw {nc_raw:3d}) | "
+            f"Glob 1.25-4={sc_glob['1.25-4']:.3f} MAE={sc_glob['sr_mae_pp']:.2f}pp -> "
+            f"Soft1NN={sc_s1['1.25-4']:.3f} ({sc_s1['sr_mae_pp']:.2f}pp) | "
+            f"SoftTop3={sc_s3['1.25-4']:.3f} ({sc_s3['sr_mae_pp']:.2f}pp) | "
+            f"Hard1NN={sc_h1['1.25-4']:.3f} ({sc_h1['sr_mae_pp']:.2f}pp)",
+            flush=True,
+        )
+        return {
+            "id": key_id,
+            "label": label,
+            "key_desc": key_desc,
+            "key_dim": int(z_tr.shape[1]),
+            "k_modes": int(k_modes),
+            "n_tr": int(n_tr),
+            "mean_strehl": float(sr_te.mean()),
+            "min_strehl": float(sr_te.min()),
+            "max_strehl": float(sr_te.max()),
+            "rlim": float(rlim_used),
+            "n_clusters_raw": int(nc_raw),
+            "n_clusters_active": int(len(anchors)),
+            "cluster_min_count": int(hc.min()),
+            "cluster_med_count": int(np.median(hc)),
+            "cluster_max_count": int(hc.max()),
+            "fit_time_s": float(atlas["fit_time_s"]),
+            "global": sc_glob,
+            "hard_1nn": sc_h1,
+            "soft_1nn": sc_s1,
+            "soft_top3": sc_s3,
+            "soft_top5": sc_s5,
+        }
+
+    with ProcessPoolExecutor(max_workers=48) as pool:
+        # 1. Low-Order Kolmogorov + TT Breakdown Extension Scan (sigma_tot = 0.25..1.70 rad, SR 94% -> 20%, K=80)
+        rng_lo = np.random.default_rng(21)
+        m40 = opt0.modes[:40]
+        idx40 = np.arange(1, 41, dtype=np.float64)
+        sp_lo = idx40 ** (-1.15)
+        sp_lo[:2] *= 1.8
+        sp_lo /= np.linalg.norm(sp_lo)
+        xm_lo = rng_lo.standard_normal((n_tot, 40))
+        xn_lo = rng_lo.standard_normal((n_tot, 40))
+
+        lo_scan: list[dict[str, Any]] = []
+        reg_loworder_1p4: dict[str, Any] | None = None
+        for sig_lo in (0.25, 0.50, 0.85, 1.15, 1.40, 1.70):
+            sig_n = sig_lo / np.sqrt(1.0 + 0.25**2)
+            sig_m = 0.25 * sig_n
+            bm_lo = (xm_lo * (sig_m * sp_lo)[None, :]).astype(np.float32)
+            bn_lo = (xn_lo * (sig_n * sp_lo)[None, :]).astype(np.float32)
+            out_lo = opt0.forward_amp_phase(
+                bm_lo, bn_lo, modes_amp=m40, modes_phi=m40, alpha0=alpha0, phi0=phi0, want_psf=True, want_wfs=True, want_lyot=True
+            )
+            wfs_lo = _add_photon_noise(out_lo["wfs"], 1e5, np.random.default_rng(500 + int(round(sig_lo * 100))))
+            res_lo = _eval_one_regime(
+                f"lo_sig{sig_lo:.2f}",
+                f"Low-Order Kolmogorov+TT (σ={sig_lo:.2f} rad)",
+                "Top-4 (TT+Focus+Astig)",
+                out_lo["psf"].astype(np.float64),
+                wfs_lo,
+                k_modes=80,
+                n_low=4,
+                include_energy=False,
+                target_c=16,
+                pool=pool,
+                lyot_all=out_lo["lyot"].astype(np.float64),
+            )
+            res_lo["wf_rms_rad"] = float(sig_lo)
+            res_lo["hband_nm"] = float(sig_n * 1650.0 / (2.0 * np.pi))
+            lo_scan.append(res_lo)
+            if abs(sig_lo - 1.40) < 1e-6:
+                reg_loworder_1p4 = dict(res_lo)
+                reg_loworder_1p4["id"] = "loworder_strong"
+                reg_loworder_1p4["label"] = "Low-Order Strong WFE\n(σ=1.40, SR 33%)"
+
+        # 2. Remaining 3 Regimes for 4-Regime Head-to-Head Summary
+        # (2a) Flat High-Dim ExAO Breakdown (sigma=0.80, SR~55%, K=120)
+        amp1, phi1, _, _ = opt0.make_realistic_ao_screens(
+            n_tot, 0.80, np.random.default_rng(11), amp_to_phi_ratio=0.35, high_order_var_frac=0.10
+        )
+        out1 = opt0.forward_from_screens(amp1, phi1, alpha0=alpha0, phi0=phi0, want_psf=True, want_wfs=True)
+        wfs1 = _add_photon_noise(out1["wfs"], 1e5, np.random.default_rng(12))
+        reg_highdim = _eval_one_regime(
+            "highdim_exao",
+            "Flat High-Dim ExAO\n(σ=0.80, SR 55%)",
+            "Top-4 Low-Order Modes",
+            out1["psf"].astype(np.float64),
+            wfs1,
+            k_modes=120,
+            n_low=4,
+            include_energy=False,
+            target_c=14,
+            pool=pool,
+        )
+
+        # (2b) Multi-Regime Variable Seeing (sigma in {0.20, 0.55, 0.95} mixed, Low+Mid+High, K=120)
+        rng3 = np.random.default_rng(31)
+        amp3, phi3, _, _ = opt0.make_realistic_ao_screens(
+            n_tot, 1.0, rng3, amp_to_phi_ratio=0.35, high_order_var_frac=0.10
+        )
+        reg_sig = np.array([0.20, 0.55, 0.95], dtype=np.float32)
+        scales3 = reg_sig[rng3.integers(0, 3, size=n_tot)][:, None]
+        out3 = opt0.forward_from_screens(amp3 * scales3, phi3 * scales3, alpha0=alpha0, phi0=phi0, want_psf=True, want_wfs=True)
+        wfs3 = _add_photon_noise(out3["wfs"], 1e5, np.random.default_rng(32))
+        reg_seeing = _eval_one_regime(
+            "multi_seeing",
+            "Variable Seeing\n(σ={0.20,0.55,0.95})",
+            "3D WFS Energy Bands",
+            out3["psf"].astype(np.float64),
+            wfs3,
+            k_modes=120,
+            n_low=0,
+            include_energy=True,
+            target_c=8,
+            pool=pool,
+        )
+
+        # (2c) Discrete Subaru LWE Petaling (6 quadrant petal states +-1.8 rad + 0.40 rad realistic WFE, K=120)
+        rng4 = np.random.default_rng(41)
+        amp4, phi4, _, _ = opt0.make_realistic_ao_screens(
+            n_tot, 0.40, rng4, amp_to_phi_ratio=0.35, high_order_var_frac=0.10
+        )
+        npup = int(opt0.npup)
+        yy, xx = np.mgrid[:npup, :npup]
+        xc = (xx.ravel()[opt0.pidx] - npup / 2.0) / (npup / 2.0)
+        yc = (yy.ravel()[opt0.pidx] - npup / 2.0) / (npup / 2.0)
+        ang = np.arctan2(yc, xc)
+        q0 = (ang >= -0.90) & (ang < 0.90)
+        q1 = (ang >= 0.90) & (ang < 2.24)
+        q2 = (ang >= 2.24) | (ang < -2.24)
+        q3 = (ang >= -2.24) & (ang < -0.90)
+        petal_states = np.zeros((6, len(opt0.pidx)), dtype=np.float32)
+        petal_states[1, q0] = 1.8
+        petal_states[2, q1] = 1.8
+        petal_states[3, q2] = -1.8
+        petal_states[4, q3] = -1.8
+        petal_states[5, q0] = 1.5
+        petal_states[5, q2] = -1.5
+        for k_s in range(6):
+            petal_states[k_s] -= petal_states[k_s].mean()
+        phi4 = phi4 + petal_states[rng4.integers(0, 6, size=n_tot)]
+        out4 = opt0.forward_from_screens(amp4, phi4, alpha0=alpha0, phi0=phi0, want_psf=True, want_wfs=True)
+        wfs4 = _add_photon_noise(out4["wfs"], 1e5, np.random.default_rng(42))
+        reg_lwe = _eval_one_regime(
+            "lwe_petaling",
+            "Subaru LWE Petaling\n(6 States ±1.8 rad)",
+            "Top-6 WFS Petal Key",
+            out4["psf"].astype(np.float64),
+            wfs4,
+            k_modes=120,
+            n_low=6,
+            include_energy=False,
+            target_c=6,
+            pool=pool,
+        )
+
+    # 3. Real-Time CPU Latency Scaling (K = 80, 120, 200, 280; C = 16 GRIC anchors in d=4 key space)
+    w_ref_rt = wfs1[:n_tr].mean(0)
+    w_wh_rt = _whiten_poisson(wfs1, w_ref_rt)
+    pca_rt = FastPCA().fit(w_wh_rt[:n_tr], k_max=280)
+    n_px_rt = int(out1["psf"].shape[1])
+    rng_rt = np.random.default_rng(999)
+    rt_rows: list[dict[str, float]] = []
+    for k_rt in (80, 120, 200, 280):
+        a_rt_tr = pca_rt.transform(w_wh_rt[:1000], k_rt)
+        a_rt_te = pca_rt.transform(w_wh_rt[n_tr : n_tr + 600], k_rt)
+        z_rt_tr, _, kcfg_rt = build_gric_key(a_rt_tr, a_rt_te, pca_rt.std, n_low=4, include_energy=False)
+        anc_rt = z_rt_tr[:16].copy()
+        ab_rt = [rng_rt.standard_normal(k_rt).astype(np.float64) * 0.1 for _ in range(16)]
+        # Synthetic float64 params of exact shape (P,), (K, P), (K, P) for timing
+        md_rt = [
+            (
+                rng_rt.random(n_px_rt).astype(np.float64),
+                rng_rt.standard_normal((k_rt, n_px_rt)).astype(np.float64) * 1e-2,
+                rng_rt.standard_normal((k_rt, n_px_rt)).astype(np.float64) * 1e-2,
+            )
+            for _ in range(16)
+        ]
+        b_glob = benchmark_realtime_inference(wfs1[n_tr:], w_ref_rt, pca_rt.basis, pca_rt.std, md_rt[0], n_bench=600)
+        b_1nn = benchmark_gric_realtime(
+            wfs1[n_tr:], w_ref_rt, pca_rt.basis, pca_rt.std, anc_rt, ab_rt, md_rt, kcfg_rt, top_m=1, n_bench=600
+        )
+        b_top3 = benchmark_gric_realtime(
+            wfs1[n_tr:], w_ref_rt, pca_rt.basis, pca_rt.std, anc_rt, ab_rt, md_rt, kcfg_rt, top_m=3, n_bench=600
+        )
+        rt_rows.append(
+            {
+                "k_modes": int(k_rt),
+                "n_clusters": 16,
+                "global_ms": float(b_glob["ms_per_frame"]),
+                "global_hz": float(b_glob["rate_hz"]),
+                "gric_1nn_ms": float(b_1nn["ms_per_frame"]),
+                "gric_1nn_hz": float(b_1nn["rate_hz"]),
+                "gric_top3_ms": float(b_top3["ms_per_frame"]),
+                "gric_top3_hz": float(b_top3["rate_hz"]),
+                "gric_lookup_us": float(b_1nn["gric_lookup_us"]),
+            }
+        )
+        print(
+            f"[gric_rt] K={k_rt:3d} (C=16) | Global={b_glob['ms_per_frame']:.3f}ms ({b_glob['rate_hz']/1e3:.2f}kHz) | "
+            f"GRIC 1-NN={b_1nn['ms_per_frame']:.3f}ms ({b_1nn['rate_hz']/1e3:.2f}kHz, lookup={b_1nn['gric_lookup_us']:.1f}us) | "
+            f"GRIC Top-3={b_top3['ms_per_frame']:.3f}ms ({b_top3['rate_hz']/1e3:.2f}kHz)",
+            flush=True,
+        )
+
+    assert reg_loworder_1p4 is not None
+    print(f"[gric_local] Completed GRIC study in {time.time() - t0:.1f}s (libgric={gric_version()})", flush=True)
+    return {
+        "libgric_version": gric_version(),
+        "low_order_breakdown_scan": lo_scan,
+        "four_regimes": [reg_highdim, reg_loworder_1p4, reg_seeing, reg_lwe],
+        "realtime_latency": rt_rows,
+    }
 
 
 # ---------------------------------------------------------------------------

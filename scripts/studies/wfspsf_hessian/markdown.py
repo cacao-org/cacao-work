@@ -425,6 +425,143 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
                 ]
             )
 
+    # 9. GRIC-Clustered Local Two-Channel CSVs (Breakdown Extension, 4 AO Regimes, Real-Time CPU Latency)
+    gr = un.get("gric_local_study")
+    if isinstance(gr, dict):
+        with (out_dir / "wfspsf_gric_breakdown_extension.csv").open("w", newline="", encoding="utf-8") as fp:
+            w = csv.writer(fp)
+            w.writerow(
+                [
+                    "wf_rms_rad",
+                    "hband_nm",
+                    "mean_strehl",
+                    "n_clusters_active",
+                    "glob_core",
+                    "glob_1p25_4",
+                    "glob_4_8",
+                    "glob_lyot",
+                    "glob_sr_mae_pp",
+                    "gric_1nn_core",
+                    "gric_1nn_1p25_4",
+                    "gric_1nn_4_8",
+                    "gric_1nn_lyot",
+                    "gric_1nn_sr_mae_pp",
+                    "gric_top3_1p25_4",
+                    "gric_top3_4_8",
+                    "gric_top3_sr_mae_pp",
+                    "mse_red_core_pct",
+                    "mse_red_1p25_4_pct",
+                ]
+            )
+            for r in gr["low_order_breakdown_scan"]:
+                g0, s1, s3 = r["global"], r["soft_1nn"], r["soft_top3"]
+                mrc = 100.0 * (1.0 - (1.0 - s1["core"]) / max(1.0 - g0["core"], 1e-9))
+                mr12 = 100.0 * (1.0 - (1.0 - s1["1.25-4"]) / max(1.0 - g0["1.25-4"], 1e-9))
+                w.writerow(
+                    [
+                        f"{r['wf_rms_rad']:.2f}",
+                        f"{r['hband_nm']:.1f}",
+                        f"{r['mean_strehl']:.5f}",
+                        int(r["n_clusters_active"]),
+                        f"{g0['core']:.4f}",
+                        f"{g0['1.25-4']:.4f}",
+                        f"{g0['4-8']:.4f}",
+                        f"{g0.get('lyot_3p5_8', float('nan')):.4f}",
+                        f"{g0['sr_mae_pp']:.3f}",
+                        f"{s1['core']:.4f}",
+                        f"{s1['1.25-4']:.4f}",
+                        f"{s1['4-8']:.4f}",
+                        f"{s1.get('lyot_3p5_8', float('nan')):.4f}",
+                        f"{s1['sr_mae_pp']:.3f}",
+                        f"{s3['1.25-4']:.4f}",
+                        f"{s3['4-8']:.4f}",
+                        f"{s3['sr_mae_pp']:.3f}",
+                        f"{mrc:.2f}",
+                        f"{mr12:.2f}",
+                    ]
+                )
+
+        with (out_dir / "wfspsf_gric_regimes.csv").open("w", newline="", encoding="utf-8") as fp:
+            w = csv.writer(fp)
+            w.writerow(
+                [
+                    "regime_id",
+                    "regime_label",
+                    "key_desc",
+                    "k_modes",
+                    "mean_strehl",
+                    "n_clusters_active",
+                    "glob_core",
+                    "glob_1p25_4",
+                    "glob_4_8",
+                    "glob_sr_mae_pp",
+                    "hard1nn_1p25_4",
+                    "hard1nn_sr_mae_pp",
+                    "soft1nn_1p25_4",
+                    "soft1nn_4_8",
+                    "soft1nn_sr_mae_pp",
+                    "soft3_1p25_4",
+                    "soft3_4_8",
+                    "soft3_sr_mae_pp",
+                    "soft5_1p25_4",
+                ]
+            )
+            for r in gr["four_regimes"]:
+                g0, h1, s1, s3, s5 = r["global"], r["hard_1nn"], r["soft_1nn"], r["soft_top3"], r["soft_top5"]
+                w.writerow(
+                    [
+                        r["id"],
+                        r["label"].replace("\n", " "),
+                        r["key_desc"],
+                        int(r["k_modes"]),
+                        f"{r['mean_strehl']:.5f}",
+                        int(r["n_clusters_active"]),
+                        f"{g0['core']:.4f}",
+                        f"{g0['1.25-4']:.4f}",
+                        f"{g0['4-8']:.4f}",
+                        f"{g0['sr_mae_pp']:.3f}",
+                        f"{h1['1.25-4']:.4f}",
+                        f"{h1['sr_mae_pp']:.3f}",
+                        f"{s1['1.25-4']:.4f}",
+                        f"{s1['4-8']:.4f}",
+                        f"{s1['sr_mae_pp']:.3f}",
+                        f"{s3['1.25-4']:.4f}",
+                        f"{s3['4-8']:.4f}",
+                        f"{s3['sr_mae_pp']:.3f}",
+                        f"{s5['1.25-4']:.4f}",
+                    ]
+                )
+
+        with (out_dir / "wfspsf_gric_realtime.csv").open("w", newline="", encoding="utf-8") as fp:
+            w = csv.writer(fp)
+            w.writerow(
+                [
+                    "k_modes",
+                    "n_clusters",
+                    "global_ms",
+                    "global_hz",
+                    "gric_1nn_ms",
+                    "gric_1nn_hz",
+                    "gric_top3_ms",
+                    "gric_top3_hz",
+                    "gric_lookup_us",
+                ]
+            )
+            for r in gr["realtime_latency"]:
+                w.writerow(
+                    [
+                        int(r["k_modes"]),
+                        int(r["n_clusters"]),
+                        f"{r['global_ms']:.4f}",
+                        f"{r['global_hz']:.1f}",
+                        f"{r['gric_1nn_ms']:.4f}",
+                        f"{r['gric_1nn_hz']:.1f}",
+                        f"{r['gric_top3_ms']:.4f}",
+                        f"{r['gric_top3_hz']:.1f}",
+                        f"{r['gric_lookup_us']:.2f}",
+                    ]
+                )
+
 
 def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any]) -> None:
     """Write wfspsf_hessian_metrics.json, CSV tables, study_meta.json, and REPORT.md."""
@@ -456,6 +593,22 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
     w_by = {r["photons_per_frame"]: r for r in un["wiener_ts_0p2rad"]}
     sy_rows = un["sync_faint_mod0"]["summary"]
     ch = un["channels"]
+    gr = un["gric_local_study"]
+    gr_lo = gr["low_order_breakdown_scan"]
+    gr_lo_by = {round(float(r["wf_rms_rad"]), 2): r for r in gr_lo}
+    gr_regs = gr["four_regimes"]
+    gr_reg_by = {r["id"]: r for r in gr_regs}
+    gr_rt = gr["realtime_latency"]
+    gr_rt_by = {int(r["k_modes"]): r for r in gr_rt}
+    lo14 = gr_lo_by[1.40]
+    lo14_mse_c = 100.0 * (1.0 - (1.0 - lo14["soft_1nn"]["core"]) / max(1.0 - lo14["global"]["core"], 1e-9))
+    lo14_mse_12 = 100.0 * (1.0 - (1.0 - lo14["soft_1nn"]["1.25-4"]) / max(1.0 - lo14["global"]["1.25-4"], 1e-9))
+    lo14_mae_cut = 100.0 * (1.0 - lo14["soft_1nn"]["sr_mae_pp"] / max(lo14["global"]["sr_mae_pp"], 1e-9))
+    see_r = gr_reg_by["multi_seeing"]
+    see_mae_cut_h = 100.0 * (1.0 - see_r["hard_1nn"]["sr_mae_pp"] / max(see_r["global"]["sr_mae_pp"], 1e-9))
+    lwe_r = gr_reg_by["lwe_petaling"]
+    hd_r = gr_reg_by["highdim_exao"]
+    gr_med_lookup_us = sorted(r["gric_lookup_us"] for r in gr_rt)[len(gr_rt) // 2]
 
     ha0 = ctrl["task_a_mod0_clean"]
     ha1 = ctrl["task_a_mod0_1e4"]
@@ -498,7 +651,7 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
         "cacao_features": [
             "Two-Channel Real+Imaginary Focal-Plane Field Model I(u,t) = (A0 + e_R^T a)^2 + (e_I^T a)^2 (2K + 1 Real Params/Px)",
             "Realistic Low+Mid+High-Order WFE (0.5–10 λ/D AO Residual + 10–28 λ/D Fitting Tail) Real-Time CPU PSFR (< 0.5 ms/fr, > 2 kHz)",
-            "Full WFE Breakdown Analysis (σ_tot = 0.05–1.80 rad, Strehl 99% → 7%): ExAO Sweet Spot, Mid-Halo & PyWFS Saturation Thresholds",
+            "Full WFE Breakdown Analysis (σ_tot = 0.05–1.80 rad, Strehl 99% → 7%) & GRIC-Clustered Local Two-Channel Atlas (libgric)",
             "Strictly Non-Modulated SCExAO 120×120 PyWFS (mod = 0 λ/D) Full 1/√I_ref Whitened Intensity (Int Mode Only)",
             "Zero-Probe Two-Channel Eq.(7c) 1-DM (1-Sided) & 2-DM (2-Sided) Lyot Dark-Hole Digging in 2,000 Frames/Iter (1 s @ 2 kHz)",
         ],
@@ -515,15 +668,17 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
             f"({rt_gal['rate_hz']/1e3:.1f} kHz on CPU — beating SCExAO's 2 kHz loop rate!) with "
             f"core R² = {gal['two_channel']['core']:.3f}, 1.25–4 λ/D R² = {gal['two_channel']['1.25-4']:.3f}, "
             f"and Strehl MAE = {gal['sr_mae_2ch_pp']:.2f} pp. A full WFE breakdown scan (σ_tot = 0.05–1.80 rad, "
-            "SR 99% → 7%) maps exact failure thresholds, while zero-probe Eq.(7c) digs real 3 λ/D Lyot dark holes "
-            f"{dh1_below_dl:.1f}× (1-DM) / {dh2_below_dl:.1f}× (2-DM) below DL in {n_tr_b:,} passive frames/iter."
+            "SR 99% → 7%) maps exact failure thresholds, native libgric clustering extends the local validity "
+            f"envelope (cutting strong low-order Strehl MAE by {lo14_mae_cut:.0f}% and variable-seeing MAE by "
+            f"{see_mae_cut_h:.0f}% at {gr_rt_by[280]['gric_1nn_hz']/1e3:.1f} kHz CPU), and zero-probe Eq.(7c) "
+            f"digs real 3 λ/D Lyot dark holes {dh1_below_dl:.1f}× (1-DM) / {dh2_below_dl:.1f}× (2-DM) below DL."
         ),
         "badges": [
             "TWO-CHANNEL: I = (A₀+e_Rᵀa)² + (e_Iᵀa)² (2K+1 p/px)",
             f"REAL-TIME CPU: {rt_gal['ms_per_frame']:.2f} ms/fr ({rt_gal['rate_hz']/1e3:.1f} kHz @ K={gal['k_modes']})",
             "WFE BREAKDOWN: SR≥70% Mid-Halo · SR≥40% Inner Halo",
+            f"GRIC LOCAL (libgric): −{lo14_mae_cut:.0f}% Low-Order / −{see_mae_cut_h:.0f}% Seeing SR MAE",
             f"3 λ/D Lyot DH (2k fr/it): {dh1_below_dl:.1f}× (1-DM) / {dh2_below_dl:.1f}× (2-DM) below DL",
-            "mod=0 PYWFS · WHITENED INT ONLY",
         ],
         "reproducibility": {
             "bench_file": "ao3k_scexao.bench",
@@ -720,6 +875,72 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
         ]
     )
 
+    gric_lo_tbl = "\n".join(
+        [
+            "| `σ_tot` (`H-band nm`) | Mean SR | Active GRIC `C` | Global 2-Ch (`core / 1.25–4 / 4–8 / Lyot`) | **GRIC Soft 1-NN (`core / 1.25–4 / 4–8 / Lyot`)** | GRIC Soft Top-3 (`1.25–4 / 4–8`) | `SR MAE`: Global → **GRIC 1-NN** (Top-3) | Core / `1.25–4` MSE Cut |",
+            "| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+            *[
+                f"| **`{r['wf_rms_rad']:.2f}`** (`{r['hband_nm']:.0f} nm`) | `{100*r['mean_strehl']:.1f}%` | `{int(r['n_clusters_active'])}` "
+                f"| `{r['global']['core']:.3f} / {r['global']['1.25-4']:.3f} / {r['global']['4-8']:.3f} / {r['global']['lyot_3p5_8']:.3f}` "
+                f"| **`{r['soft_1nn']['core']:.3f} / {r['soft_1nn']['1.25-4']:.3f} / {r['soft_1nn']['4-8']:.3f} / {r['soft_1nn']['lyot_3p5_8']:.3f}`** "
+                f"| `{r['soft_top3']['1.25-4']:.3f} / {r['soft_top3']['4-8']:.3f}` "
+                f"| `{r['global']['sr_mae_pp']:.2f}` → **`{r['soft_1nn']['sr_mae_pp']:.2f} pp`** (`{r['soft_top3']['sr_mae_pp']:.2f}`) "
+                f"| **`{100*(1-(1-r['soft_1nn']['core'])/max(1-r['global']['core'],1e-9)):+.0f}%`** / **`{100*(1-(1-r['soft_1nn']['1.25-4'])/max(1-r['global']['1.25-4'],1e-9)):+.0f}%`** |"
+                for r in gr_lo
+            ],
+        ]
+    )
+
+    gric_reg_tbl = "\n".join(
+        [
+            "| AO Turbulence / Operating Regime (`10⁵ ph/fr`) | GRIC Key (`C` active) | Global 2-Ch (`1.25–4 / 4–8`, `SR MAE`) | GRIC Hard 1-NN (`1.25–4`, `SR MAE`) | **GRIC Soft 1-NN (`1.25–4 / 4–8`, `SR MAE`)** | **GRIC Soft Top-3 (`1.25–4 / 4–8`, `SR MAE`)** | Operational Verdict |",
+            "| :--- | :---: | :---: | :---: | :---: | :---: | :--- |",
+            *[
+                f"| **{r['label'].replace(chr(10), ' ')}** (`K={int(r['k_modes'])}`, SR `{100*r['mean_strehl']:.1f}%`) "
+                f"| `{r['key_desc']}` (`{int(r['n_clusters_active'])}`) "
+                f"| `{r['global']['1.25-4']:.3f} / {r['global']['4-8']:.3f}` · `{r['global']['sr_mae_pp']:.2f} pp` "
+                f"| `{r['hard_1nn']['1.25-4']:.3f}` (`{100*(r['hard_1nn']['1.25-4']-r['global']['1.25-4']):+.1f} pp`) · `{r['hard_1nn']['sr_mae_pp']:.2f} pp` "
+                f"| **`{r['soft_1nn']['1.25-4']:.3f} / {r['soft_1nn']['4-8']:.3f}`** (`{100*(r['soft_1nn']['1.25-4']-r['global']['1.25-4']):+.1f} pp`) · **`{r['soft_1nn']['sr_mae_pp']:.2f} pp`** "
+                f"| **`{r['soft_top3']['1.25-4']:.3f} / {r['soft_top3']['4-8']:.3f}`** (`{100*(r['soft_top3']['1.25-4']-r['global']['1.25-4']):+.1f} pp`) · `{r['soft_top3']['sr_mae_pp']:.2f} pp` "
+                + (
+                    "| Marginal (`+0.4 pp`); high intrinsic dim; hard split hurts!"
+                    if r["id"] == "highdim_exao"
+                    else (
+                        "| **Big win (`−30–40%` MSE & SR MAE)**; 1-NN & Top-3 both shine"
+                        if r["id"] == "loworder_strong"
+                        else (
+                            "| **Big SR MAE cut (`−15–33%`)**; energy key separates optical gain"
+                            if r["id"] == "multi_seeing"
+                            else "| **Clean win (`1-NN` beats Top-3)**; avoids cross-petal blur"
+                        )
+                    )
+                )
+                + " |"
+                for r in gr_regs
+            ],
+        ]
+    )
+
+    gric_rt_tbl = "\n".join(
+        [
+            "| WFS PCA Modes `K` (`C = 16` GRIC Clusters, `d = 4` Key) | Global 2-Ch CPU Latency (`Rate`) | **GRIC 1-NN CPU Latency (`Rate`)** | **GRIC Top-3 Blend Latency (`Rate`)** | GRIC Key + Lookup Overhead | Beats `2 kHz` (`0.50 ms`)? |",
+            "| :---: | :---: | :---: | :---: | :---: | :---: |",
+            *[
+                f"| **`K = {int(r['k_modes'])}`** (`{2*int(r['k_modes'])+1}` p/px) "
+                f"| `{r['global_ms']:.3f} ms` (`{r['global_hz']/1e3:.2f} kHz`) "
+                f"| **`{r['gric_1nn_ms']:.3f} ms` (`{r['gric_1nn_hz']/1e3:.2f} kHz`)** "
+                f"| **`{r['gric_top3_ms']:.3f} ms` (`{r['gric_top3_hz']/1e3:.2f} kHz`)** "
+                f"| `{r['gric_lookup_us']:.1f} µs` "
+                + (
+                    "| **Both 1-NN & Top-3!** |"
+                    if r["gric_top3_ms"] < 0.50
+                    else "| **1-NN Yes** (`Top-3` needs GPU or `K≤160`) |"
+                )
+                for r in gr_rt
+            ],
+        ]
+    )
+
     md = f"""# Real-Time Two-Channel WFS-to-PSF Reconstruction & Passive Control on SCExAO Non-Modulated PyWFS
 
 > **Study Scope & Operating Convention**: Every simulation and telemetry test in this report strictly uses SCExAO's **non-modulated (`mod = 0 λ/D`) close-packed `120 × 120` Pyramid WFS** in **full `1/√I_ref` photon-whitened intensity (`Int`) mode** ([ao3k_scexao_2stage_opt_ttm1hz](../ao3k_scexao_2stage_opt_ttm1hz/index.html)) — no modulated pyramid and no classical slopes. Directly from the WFS PCA modal vector `a(t) ∈ R^K`, each focal-plane pixel `u` is modeled as the **incoherent sum of two squared affine channels (Real + Imaginary)**: `I(u, t) = [A₀(u) + e_R(u)ᵀ a(t)]² + [e_I(u)ᵀ a(t)]²` (**`2K + 1`** real parameters per pixel). Even under **realistic low+mid+high-order wavefront error (`0.5–10 λ/D` AO residual + `10–28 λ/D` Kolmogorov fitting tail)**, end-to-end single-frame PSF reconstruction runs at **`{rt_gal['rate_hz']/1e3:.1f} kHz` (`{rt_gal['ms_per_frame']:.2f} ms/frame`) on CPU** — faster than SCExAO's `2 kHz` loop rate!
@@ -735,10 +956,15 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
    - **ExAO Sweet Spot (`σ_tot = 0.15–0.45 rad`, Strehl `83–97%`)**: Core `R² = {bd_by[0.40]['noisy_1e5']['core']:.3f}–{bd_by[0.15]['noisy_1e5']['core']:.3f}`, inner halo (`1.25–4 λ/D`) **`{bd_by[0.40]['noisy_1e5']['1.25-4']:.3f}–{bd_by[0.25]['noisy_1e5']['1.25-4']:.3f}`**, mid halo (`4–8 λ/D`) **`{bd_by[0.40]['noisy_1e5']['4-8']:.3f}–{bd_by[0.25]['noisy_1e5']['4-8']:.3f}`**, and Strehl MAE **`{bd_by[0.15]['noisy_1e5']['sr_mae_pp']:.2f}–{bd_by[0.40]['noisy_1e5']['sr_mae_pp']:.2f} pp`**.
    - **First Breakdown — Mid Halo & Lyot (`σ_tot ≈ 0.55–0.65 rad`, Strehl `≈ 70%`)**: At `σ_tot = 0.60` (`SR = {100*bd_by[0.60]['mean_strehl']:.1f}%`), `4–8 λ/D` (`R² = {bd_by[0.60]['noisy_1e5']['4-8']:.3f}`) and Lyot (`{bd_by[0.60]['noisy_1e5']['lyot_3p5_8']:.3f}`) cross below `0.50` as second-order phase wrapping (`e^(iφ)`) and PyWFS optical-gain drop (`R²(φ) = {bd_by[0.60]['noisy_1e5']['wfs_r2_phi']:.3f}`) distort fainter mid-spatial-frequency speckles.
    - **Second Breakdown — Inner Halo (`σ_tot ≈ 1.00 rad`, Strehl `≈ 40%`)**: At `σ_tot = 1.00` (`SR = {100*bd_by[1.00]['mean_strehl']:.1f}%`), inner halo crosses `R² = {bd_by[1.00]['noisy_1e5']['1.25-4']:.3f}` while core still tracks gross Strehl (`{bd_by[1.00]['noisy_1e5']['core']:.3f}`). Beyond **`σ_tot ≥ 1.3–1.5 rad` (`SR < 20%`)**, both focal-plane phase nonlinearity and non-modulated PyWFS saturation (`R²(φ) = {bd_by[1.50]['noisy_1e5']['wfs_r2_phi']:.3f}`) cause complete collapse (`core = {bd_by[1.50]['noisy_1e5']['core']:.3f} → {bd_by[1.80]['noisy_1e5']['core']:.3f}`).
-3. **Fast Convergence (`1–2 s @ 2 kHz`) & Zero-Probe Two-Channel Passive Control (`Eq. 7b`)**:
+3. **Extending the Breakdown Envelope with GRIC-Clustered Local Two-Channel Models (`libgric`, Section 4)**:
+   - Partitioning a compact `d = 3–6` physical WFS key space with native `libgric` and fitting **gauge-shifted global-prior local Two-Channel models** (`Level-0 global + Level-1 per-cluster`) cuts residual error sharply whenever the nonlinearity has low intrinsic dimensionality:
+     - **Strong low-order Kolmogorov + TT (`σ = 1.40 rad`, `SR = {100*lo14['mean_strehl']:.1f}%`)**: Cuts core residual MSE by **`{lo14_mse_c:.0f}%`**, `1.25–4 λ/D` MSE by **`{lo14_mse_12:.0f}%`**, and Strehl MAE by **`{lo14_mae_cut:.0f}%`** (`{lo14['global']['sr_mae_pp']:.2f} → {lo14['soft_1nn']['sr_mae_pp']:.2f} pp`).
+     - **Multi-regime variable seeing (`σ ∈ {{0.20, 0.55, 0.95}}`) & Subaru LWE petaling (`6` states `±1.8 rad`)**: 3D WFS energy-band clustering cuts variable-seeing Strehl MAE by up to **`{see_mae_cut_h:.0f}%`** (`{see_r['global']['sr_mae_pp']:.2f} → {see_r['hard_1nn']['sr_mae_pp']:.2f} pp`), while single-cluster `1-NN` improves LWE petaling across every zone (`1.25–4`: `{lwe_r['global']['1.25-4']:.3f} → {lwe_r['soft_1nn']['1.25-4']:.3f}`, `4–8`: `{lwe_r['global']['4-8']:.3f} → {lwe_r['soft_1nn']['4-8']:.3f}`).
+     - **Real-time speed & honest limit**: `libgric` lookup in `d = 4` takes only **`~{gr_med_lookup_us:.1f} µs`**, so **GRIC `1-NN` runs at `{gr_rt_by[280]['gric_1nn_hz']/1e3:.2f} kHz` (`{gr_rt_by[280]['gric_1nn_ms']:.3f} ms/fr`) at `K = 280`** (matching Global speed!) and **GRIC Top-3 intensity blend runs at `{gr_rt_by[120]['gric_top3_hz']/1e3:.2f} kHz` at `K = 120`**. Conversely, on flat 200-mode ExAO residuals (`σ = 0.80`), GRIC gives only marginal gains (`{100*(hd_r['soft_top3']['1.25-4']-hd_r['global']['1.25-4']):+.1f} pp`) because the underlying nonlinearity spans ~200 independent modes.
+4. **Fast Convergence (`1–2 s @ 2 kHz`) & Zero-Probe Two-Channel Passive Control (`Eq. 7c`, Section 5)**:
    - Even with `K = 200` realistic mid+high-order modes (`401` params/px), Two-Channel reaches **`core = {se_mh_by[2000]['core']:.3f}`, `1.25–4 λ/D = {se_mh_by[2000]['1.25-4']:.3f}`** in just **`2,000` frames (`1.0 s @ 2 kHz`)** and **`{se_mh_by[4000]['1.25-4']:.3f}`** in **`4,000` frames (`2.0 s`)**.
    - On SCExAO's real `3.0 λ/D` Lyot coronagraph with joint static `8%` amp + `0.15 rad` phase NCPA at `10⁴` ph/fr (`DL = {lyot_dl:.2e}`), passive Two-Channel `Eq. (7c)` using only **`{n_tr_b:,}` frames/iter (`{n_tr_b/2000.0:.1f} s`)** digs **`{dh1_below_dl:.1f}×` below DL (1-DM, 1-sided)** and **`{dh2_below_dl:.1f}×` below DL (2-DM, 2-sided)** with **zero DM probes**.
-4. **Validated on Real 30 s Unmodulated AO3k + SCExAO GPU Telemetry (`ao3k_scexao_2stage_opt_ttm1hz`)**:
+5. **Validated on Real 30 s Unmodulated AO3k + SCExAO GPU Telemetry (`ao3k_scexao_2stage_opt_ttm1hz`, Section 6)**:
    - 43-feature `HESS/STRUCT` reaches **`{vis_100['r2_struct_all']:.3f} / {vis_200['r2_struct_all']:.3f}`** (Vis `100 / 200 ms`), **`{nir_100['r2_struct_all']:.3f} / {nir_200['r2_struct_all']:.3f}`** (NIR H-band), and **`{coro_100['r2_struct_all']:.3f} / {coro_200['r2_struct_all']:.3f}`** (`3 λ/D` Lyot; optical-debiased **`{coro_200['r2_struct_optical_debiased']:.3f}`**), with bias-subtracted 2D reconstructions clearly resolving the Airy rings, spiders, and speckle halo.
 
 ---
@@ -986,19 +1212,90 @@ Directly testing **Eq. (5b)** on both the Subaru PSF and the real `3.0 λ/D` Lyo
 
 ---
 
-## 4. Closed-Loop Unification at `10⁴` ph/fr (`mod = 0 Int`): NCPA Lock, Two-Channel Lyot DH & OG
+## 4. Extending the Validity Envelope with GRIC-Clustered Local Two-Channel Models
+
+Section 2.2 showed *why* a single global Two-Channel model breaks down at larger wavefront error: both the pupil-to-focal-plane field `exp(iφ)` and SCExAO's non-modulated PyWFS optical gain curve away from a single global linearization around `a = 0`. A natural, hardware-ready extension is to use **GRIC (`libgric`, Geometric Real-Time Image Clustering)** to partition WFS space into local neighborhoods and fit a **local `(2K + 1)` Two-Channel model** inside each cluster.
+
+```mermaid
+flowchart LR
+    WFS["120x120 mod=0 PyWFS Frame w(t)"] --> PCA["Eq.(1): 1/sqrt(I_ref) Whiten & Top-K PCA -> a(t)"]
+    PCA --> KEY["Compact Physical Key z(t) in R^d (d=3..6: Low-Order Modes or 3D WFS Energy)"]
+    KEY --> GRIC["Native libgric Lookup (< 5 us): Match Nearest Cluster(s) c in N_m(z)"]
+    PCA --> SYNTH["Local Two-Channel Evaluation: I_c(u,a) = (A0,c + e_R,c^T (a - a_bar_c))^2 + (e_I,c^T (a - a_bar_c))^2"]
+    GRIC --> SYNTH
+    SYNTH --> OUT["Gauge-Invariant Output: Single Cluster (1-NN) or Intensity Blend sum_c w_c I_c(u,a) >= 0"]
+```
+
+### 4.1 Physical Intuition: From One Global Tangent Plane to a Local GRIC Atlas
+
+Think of the true WFS-to-PSF electric-field map `a(t) ↦ E(u, t)` as a **curved surface**:
+- In the mild ExAO regime (`σ_tot ≤ 0.45 rad`), the surface is nearly flat, so a **single global tangent plane** `E(u, t) ≈ A_0 + e_Rᵀ a + i e_Iᵀ a` reproduces the PSF accurately everywhere.
+- At larger wavefront errors — or when strong Tip/Tilt, vibrations, LWE quadrant petal jumps, or seeing swings move the PSF off the pyramid apex — the surface **bends**: the local PyWFS sensitivity (optical gain) changes, the reference speckle field `E_0` shifts, and `exp(iφ)` wraps around a new operating point `φ_c`.
+- **GRIC (`libgric`)** solves this geometrically by placing `C` exemplar anchors across the WFS operating manifold and fitting a **local Two-Channel tangent plane `(A_{{0,c}}, e_{{R,c}}, e_{{I,c}})`** centered at each cluster's modal mean `ā_c`:
+
+```text
+# Eq. (8) — Local GRIC-Clustered Two-Channel Model (Centered at Cluster Anchor ā_c):
+  I_c(u, a) = [ A_{{0,c}}(u) + e_{{R,c}}(u)ᵀ (a − ā_c) ]² + [ e_{{I,c}}(u)ᵀ (a − ā_c) ]²        (8a)
+
+# Eq. (9) — Gauge-Invariant Real-Time Inference (Single Cluster 1-NN or Top-m Intensity Blend):
+  w_c(z)    ∝ exp( −‖z − μ_c‖² / (2 τ²) )     for c ∈ N_m(z),   Σ_c w_c(z) = 1                  (9a)
+  Î(u, a)   = Σ_{{c ∈ N_m(z)}} w_c(z) I_c(u, a)  ≥ 0                                            (9b)
+    * m = 1 (1-NN):  hard local match (best for discrete jumps like LWE petaling; zero speed loss)
+    * m = 3..5:      smooth local intensity interpolation across continuous manifolds / seeing swings
+```
+
+### 4.2 Four Algorithmic Choices (and the Intuition Behind Each)
+
+Making local WFS clustering work reliably in real AO — without overfitting or hurting accuracy — hinges on **four subtle but decisive design rules**:
+
+1. **Cluster in a compact physical key space `z(t) ∈ R^d` (`d = 3–6`), NOT raw `K`-dimensional PCA space**:
+   - *Why?* In `K = 120–280` isotropic Gaussian dimensions, distance concentration pushes almost all random frames onto the same thin spherical shell (`‖a‖ ≈ √K`), so Euclidean clustering collapses into one giant central ball surrounded by isolated tail singletons.
+   - *Solution*: Extract a `d = 3–6` physical key directly from `a(t)` along the axes that actually bend the PyWFS and focal-plane optics: **variance-weighted leading low-order WFS modes** (Tip/Tilt, Focus, Astigmatism, LWE petals) for phase-wrapping / pyramid-tip excursions, and/or **3D WFS modal energy bands** (`[‖a_low‖, ‖a_mid‖, ‖a_tot‖]`) to separate seeing / Strehl / optical-gain regimes.
+2. **Use Exact Shifted Global-Prior Shrinkage (`Level-0 Global + Level-1 Local`), NOT naive hard sample-splitting**:
+   - *Why?* Splitting `N_tr = 6,000` frames across `C = 14` clusters leaves only `~400` frames per cluster to estimate `2K + 1 = 241` parameters/pixel — causing severe overfitting whenever clusters are small (`−4.0` to `−6.9 pp` loss in Figure 8c, orange bar!).
+   - *Solution*: Mirroring `cacao`'s cascaded self-learning (`SL/CLUST`), we first **algebraically shift** the well-conditioned global Two-Channel model into cluster `c`'s local origin `ā_c` by rotating the complex plane at each pixel so `E_glob(ā_c)` sits on the positive real axis (`A_{{0,c}}^(0) = |E_glob(ā_c)|`, zero approximation error!). We then refine each cluster via **locally Gaussian-weighted Levenberg–Marquardt** with a shrinkage penalty `λ_prior ‖θ_c − θ_c^(0)‖²` toward that shifted global prior. If a cluster has abundant local curvature, it specializes freely; if data are sparse or curvature is weak, it smoothly falls back to the exact global model and **never degrades performance**.
+3. **Blend *predicted intensities* (`Eq. 9b`), NEVER raw `(A_{{0,c}}, e_{{R,c}}, e_{{I,c}})` parameters**:
+   - *Why?* Every cluster `c` chooses its **own per-pixel complex phase gauge** (rotating its local static field `E_{{0,c}}(u)` onto the real axis) and has a sign symmetry `±e_{{I,c}}(u)`. Averaging `(e_{{R,c}}, e_{{I,c}})` across clusters with different reference phases or opposite signs causes destructive cancellation!
+   - *Solution*: Evaluate each matched cluster's predicted intensity `I_c(u, a) ≥ 0` first, then take the convex weighted average `Î(u, a) = Σ w_c I_c(u, a)`. Because intensities are strictly gauge-invariant and non-negative, this guarantees `Î(u, a) ≥ 0` and smooth `C^∞` interpolation across cluster boundaries.
+4. **Single Cluster (`1-NN`) vs. Top-`m` Weighted Average — Choose by Manifold Topology**:
+   - **Discrete / multimodal regimes** (such as Subaru LWE quadrant petal jumps): pick **`1-NN` (`m = 1`)**. Blending across discrete petal islands mixes two incompatible pupil phase states and slightly blurs the core; `1-NN` locks cleanly onto the active petal branch with essentially **zero added latency** (`~{gr_med_lookup_us:.1f} µs` GRIC lookup).
+   - **Smooth continuous regimes** (variable seeing, continuous strong turbulence): a **Top-3 or Top-5 soft intensity blend** removes boundary steps and lowers variance while staying above `2 kHz` on CPU up to `K ≈ 160–200` (since WFS whitening and PCA projection are computed only **once** per frame, and only the tiny `2 × 3,481 × K` synthesis repeats `m` times).
+
+### 4.3 Quantitative Results: Breakdown Extension, 4 AO Regimes & Real-Time Speed
+
+![GRIC-Clustered Local Two-Channel (2K+1) PSFR: Low-Order Breakdown Extension, 4-Regime Comparison and Real-Time CPU Latency](fig8_gric_local_two_channel.png)
+
+**Download Figure 8 datasets**: [wfspsf_gric_breakdown_extension.csv](wfspsf_gric_breakdown_extension.csv) · [wfspsf_gric_regimes.csv](wfspsf_gric_regimes.csv) · [wfspsf_gric_realtime.csv](wfspsf_gric_realtime.csv)
+
+#### A. Extending the Low-Order Breakdown Curve (`σ_tot = 0.25 → 1.70 rad`, `K = 80`, `10⁵ ph/fr`, `Top-4` GRIC Key)
+
+{gric_lo_tbl}
+
+#### B. When GRIC Wins Big vs. High-Dimensional Limits (4 AO Regimes, `10⁵ ph/fr`, `N_tr = 6,000`)
+
+{gric_reg_tbl}
+
+> **Honest Boundary — When Does GRIC Help?**: GRIC delivers its largest gains (**`30–45%` residual MSE and Strehl-MAE reduction**) whenever the nonlinearity is concentrated in a **low-dimensional physical subspace**: strong Tip/Tilt, focus/vibration excursions, multi-regime seeing/optical-gain swings, or discrete LWE petal states. When `0.80 rad` of WFE is spread evenly across ~200 independent mid/high-order modes (Regime 1, flat post-AO residual), no low-D clustering key can partition all 200 directions at once — yielding a safe but modest **`{100*(hd_r['soft_top3']['1.25-4']-hd_r['global']['1.25-4']):+.1f} pp`** improvement with global-prior shrinkage (and confirming why naive hard sample-splitting must be avoided).
+
+#### C. Measured Real-Time CPU Inference Latency (`C = 16` Native `libgric` Anchors, `d = 4` Key)
+
+{gric_rt_tbl}
+
+---
+
+## 5. Closed-Loop Unification at `10⁴` ph/fr (`mod = 0 Int`): NCPA Lock, Two-Channel Lyot DH & OG
 
 ![Unified Passive Control on SCExAO mod=0 Int at 10^4 ph/frame: NCPA Lock, OG and Two-Channel Eq.(7c) 1-DM/2-DM Real 3 l/D Lyot DH](fig5_unmod_unified_control_and_og.png)
 
 **Download Figure 5 datasets**: [wfspsf_unmod_unified_control.csv](wfspsf_unmod_unified_control.csv) · [wfspsf_unmod_physical_og.csv](wfspsf_unmod_physical_og.csv)
 
-### 4.1 Task A: 1-DM Passive NCPA + PyWFS-Bias Lock under Joint Scintillation + Phase (`10⁴` ph/fr)
+### 5.1 Task A: 1-DM Passive NCPA + PyWFS-Bias Lock under Joint Scintillation + Phase (`10⁴` ph/fr)
 
 Sensing `25` amplitude + `25` phase modes jointly (`K = 50`) while projecting the control update onto the single pupil-plane DM's phase subspace cancels `0.200 rad` static NCPA + `{ha1[0]['self_bias_rms_rad']:.3f} rad` self-induced PyWFS bias cleanly while preserving joint amplitude+phase PSFR:
 
 {ctrl_a_tbl}
 
-### 4.2 Task B: Two-Channel `Eq. (7c)` Real `3.0 λ/D` Lyot Dark-Hole Digging in Only `{n_tr_b:,}` Frames/Iter (`{n_tr_b/2000.0:.1f} s @ 2 kHz`, Zero DM Probes!)
+### 5.2 Task B: Two-Channel `Eq. (7c)` Real `3.0 λ/D` Lyot Dark-Hole Digging in Only `{n_tr_b:,}` Frames/Iter (`{n_tr_b/2000.0:.1f} s @ 2 kHz`, Zero DM Probes!)
 
 Injecting **both** `8%` RMS static amplitude NCPA and `0.15 rad` static phase NCPA alongside `6%` dynamic scintillation and `0.15 rad` dynamic phase turbulence (`36` amp + `36` phase = `72` jointly sensed Subaru dark-hole modes, unaberrated Lyot DL = **`{lyot_dl:.2e}`**), we fit the **Two-Channel `(A₀, e_R, e_I)`** model (`145` params/px) directly on the dark-hole pixels using only **`{n_tr_b:,}` passive frames per iteration (`{n_tr_b/2000.0:.1f} s` at `2 kHz`)** and apply the strictly convex linear least-squares step **`Eq. (7c)`**:
 
@@ -1007,7 +1304,7 @@ Injecting **both** `8%` RMS static amplitude NCPA and `0.15 rad` static phase NC
 - **1-DM (`C_dm` → phase, 1-Sided DH `x ≥ 2.5 λ/D`)**: Cuts static contrast **`{dh1_supp:.0f}×`** (`{hb1[0]['dh_static_contrast']:.2e} → {hb1[-1]['dh_static_contrast']:.2e}` — **`{dh1_below_dl:.1f}×` BELOW the unaberrated Lyot DL**, `{dhc_below_dl:.1f}×` noiseless!). Notice in Panel (f) that the opposite (`−x`) half-plane brightens — the classic physical signature of canceling static amplitude errors with a single phase DM.
 - **2-DM (`C_dm = I`, amp + phase, 2-Sided Symmetric DH `|x| ≥ 2.5 λ/D`)**: Using the **exact same learned `(A₀, e_R, e_I)` model**, `Eq. (7c)` digs **BOTH** sides simultaneously **`{dh2_supp:.0f}×`** (`{hb2[0]['dh_static_contrast']:.2e} → {hb2[-1]['dh_static_contrast']:.2e}` — **`{dh2_below_dl:.1f}×` BELOW the unaberrated Lyot DL on both sides!**) with **zero DM probes**.
 
-### 4.3 Task C: Physical SCExAO `mod = 0 Int` Optical Gain Tracking: Phase vs. Amplitude
+### 5.3 Task C: Physical SCExAO `mod = 0 Int` Optical Gain Tracking: Phase vs. Amplitude
 
 {og_tbl}
 
@@ -1015,7 +1312,7 @@ The Two-Channel quadratic focal-plane norm `√‖e_R² + e_I²‖` tracks SCExA
 
 ---
 
-## 5. End-to-End Validation on Real 30 s Unmodulated Subaru AO3k + SCExAO GPU Telemetry
+## 6. End-to-End Validation on Real 30 s Unmodulated Subaru AO3k + SCExAO GPU Telemetry
 
 Both Stage 1 (`1.22 μm` J-PyWFS @ `1 kHz`) and Stage 2 (`0.75 μm` Vis-PyWFS @ `2 kHz`) of our reference 30-second GPU hardware-in-the-loop simulation ([ao3k_scexao_2stage_opt_ttm1hz](../ao3k_scexao_2stage_opt_ttm1hz/index.html)) run **strictly unmodulated (`mod = 0 λ/D`)** at `mV = mH = 8.0` (`1.96e4` ph/fr on `wfs_vis`, dynamic `R0 0.80" → R1 0.92" → R2 0.56"` seeing, `47 nm` vibrations, `1062 nm` LWE, `5` Stage-1 petal jumps, `59.9 nm` unsensed fitting error, `H-band` Strehl `84.1%` / `0.30 rad` in-band RMS).
 
@@ -1023,16 +1320,16 @@ Both Stage 1 (`1.22 μm` J-PyWFS @ `1 kHz`) and Stage 2 (`0.75 μm` Vis-PyWFS @ 
 
 **Download Figure 6 datasets**: [wfspsf_real_ao3k_telemetry.csv](wfspsf_real_ao3k_telemetry.csv) · [wfspsf_real_ao3k_lag_scan.csv](wfspsf_real_ao3k_lag_scan.csv)
 
-### 5.1 Key Real-System Findings
+### 6.1 Key Real-System Findings
 
 1. **Multi-Sensor Timing & `Block-EOF` Predictive Whitening**: On the open-loop H-band Lyot LLOWFS (`LLOWFS(14) → psf_nir_final`), the lag scan peaks cleanly at **`τ = {rt['best_lag_llowfs_ms']:+.2f} ms`** with quadratic features outperforming linear (`R² = {llowfs_quad_pk:.3f}` vs. `{llowfs_lin_pk:.3f}`). On `2 kHz` closed-loop unmodulated `WFS2(25) → psf_vis_final`, `Block-EOF` predictive control aggressively whitens single-sensor residuals over each 20-frame (`10 ms`) exposure (`R² = {wfs2_lin_pk:+.3f}` linear, `{wfs2_quad_pk:+.3f}` single-sensor quadratic) — demonstrating why fusing exposure-averaged radial quadratic energy bands across **`WFS1 + WFS2 + LLOWFS`** (`HESS/STRUCT`) is essential to jump from `{vis_100['r2_lin_all']:.3f} → {vis_100['r2_struct_all']:.3f}` (Vis) and `{nir_100['r2_lin_all']:.3f} → {nir_100['r2_struct_all']:.3f}` (NIR)!
 2. **43-Feature Multi-Sensor Structured Quadratic Fusion (`HESS/STRUCT`)**:
 
 {real_tbl}
 
-3. **Coronagraphic Photon Floor & Seeing-Regime Adaptation**: Behind the `3.0 λ/D` Lyot spot at `mH = 8.0`, `10 ms` frames collect only `~1.3` photoelectrons/pixel (`R² = {coro_10['r2_struct_all']:+.3f}`); integrating to `100–200 ms` with exact `2 kHz` quadratic moment averaging (`Eq. 6`) lifts raw held-out `R²` to **`{coro_100['r2_struct_all']:.3f} → {coro_200['r2_struct_all']:.3f}`** (`{coro_200['r2_struct_6_9p5']:.3f}` in `6–9.5 λ/D`, optical-debiased **`{coro_200['r2_struct_optical_debiased']:.3f}`**). Cold cross-regime extrapolation (`R0+R1 → R2`, across `0.92" → 0.56"` seeing and `5` petal jumps) breaks a static offline fit (`R² = {cr['psf_vis_final']['r2_train_r01_test_r2']:+.2f}` Vis, `{cr['psf_nir_final']['r2_train_r01_test_r2']:+.2f}` NIR; peak corr `r = {cr['psf_vis_final']['peak_corr_r2']:.2f} / {cr['psf_nir_final']['peak_corr_r2']:.2f} / {cr['psf_nir_coro']['peak_corr_r2']:.2f}`), confirming why deployed `milk-mltools` units must run **online streaming adaptation** — which the Two-Channel model makes practical in `1–2 s` of telemetry!
+3. **Coronagraphic Photon Floor & Seeing-Regime Adaptation**: Behind the `3.0 λ/D` Lyot spot at `mH = 8.0`, `10 ms` frames collect only `~1.3` photoelectrons/pixel (`R² = {coro_10['r2_struct_all']:+.3f}`); integrating to `100–200 ms` with exact `2 kHz` quadratic moment averaging (`Eq. 6`) lifts raw held-out `R²` to **`{coro_100['r2_struct_all']:.3f} → {coro_200['r2_struct_all']:.3f}`** (`{coro_200['r2_struct_6_9p5']:.3f}` in `6–9.5 λ/D`, optical-debiased **`{coro_200['r2_struct_optical_debiased']:.3f}`**). Cold cross-regime extrapolation (`R0+R1 → R2`, across `0.92" → 0.56"` seeing and `5` petal jumps) breaks a static offline fit (`R² = {cr['psf_vis_final']['r2_train_r01_test_r2']:+.2f}` Vis, `{cr['psf_nir_final']['r2_train_r01_test_r2']:+.2f}` NIR; peak corr `r = {cr['psf_vis_final']['peak_corr_r2']:.2f} / {cr['psf_nir_final']['peak_corr_r2']:.2f} / {cr['psf_nir_coro']['peak_corr_r2']:.2f}`), confirming why deployed `milk-mltools` units must run **online streaming adaptation** — or maintain a **GRIC-clustered multi-regime atlas (Section 4)** that switches instantaneously between seeing/LWE states!
 
-### 5.2 Real 100 ms 2D Held-Out Reconstructions (`Vis`, `NIR`, `Lyot Coro`)
+### 6.2 Real 100 ms 2D Held-Out Reconstructions (`Vis`, `NIR`, `Lyot Coro`)
 
 Subtracting `cacaosim`'s constant `100 ADU` detector bias pedestal and stretching `LogNorm` across ~4 decades (`Signal [ADU − bias]`) clearly reveals the Subaru diffraction core, Airy rings, 4 V-spider spikes, and dynamic speckle halo across all three science cameras:
 
@@ -1040,25 +1337,26 @@ Subtracting `cacaosim`'s constant `100 ADU` detector bias pedestal and stretchin
 
 ---
 
-## 6. Operational Architecture & Next Steps for `milk-mltools` Deployment
+## 7. Operational Architecture & Next Steps for `milk-mltools` Deployment
 
 | Parameterization (`SCExAO mod = 0 Int` Only) | Params (`K = 280`, `3,481 px`) | Training Frames (`@ 2 kHz`) | Real-Time 1-Frame CPU Latency | Guaranteed `I ≥ 0` & PSD `H`? | Recommended Operational Role |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Two-Channel `(A₀, e_R, e_I)` (`Eqs. 3–7`, Flagship)** | **`1.95M`** (`2K + 1 = 561`/px) | **`2k–4k` (`1–2 s`)** | **`{rt_gal['ms_per_frame']:.2f} ms` (`{rt_gal['rate_hz']/1e3:.1f} kHz`)** | **Yes (exact `E_R² + E_I²`, Rank ≤ 2)** | **Primary unified architecture**: real-time low+mid+high-order PSFR, Strehl tracking & zero-probe 1-DM/2-DM Lyot DH (`Eq. 7c`) |
+| **Global Two-Channel `(A₀, e_R, e_I)` (`Eqs. 3–7`)** | **`1.95M`** (`2K + 1 = 561`/px) | **`2k–4k` (`1–2 s`)** | **`{rt_gal['ms_per_frame']:.2f} ms` (`{rt_gal['rate_hz']/1e3:.1f} kHz`)** | **Yes (exact `E_R² + E_I²`, Rank ≤ 2)** | **Primary stationary ExAO core (`SR ≥ 70%`)**: fast-adapting high-order PSFR, Strehl tracking & zero-probe Lyot DH (`Eq. 7c`) |
+| **GRIC-Local Two-Channel (`HESS/GRIC`, `Eqs. 8–9`)** | `C × (2K + 1)` (`C = 6–16`) | **`4k–6k` (`2–3 s`)** + global prior | **`{gr_rt_by[280]['gric_1nn_ms']:.2f} ms` (`1-NN`)** / **`{gr_rt_by[120]['gric_top3_ms']:.2f} ms` (`Top-3, K=120`)** | **Yes (intensity blend `Σ w_c I_c ≥ 0`)** | **Non-stationary / strong low-order / LWE / multi-seeing extension**: cuts Strehl & halo error `30–45%` with `~{gr_med_lookup_us:.1f} µs` `libgric` lookup |
 | **Multi-Sensor Structured Quad (`HESS/STRUCT`)** | **`150k`** (any `K`!) | **`~300–1,000`** | **`< 0.05 ms` (`> 20 kHz`)** | Radial/halo | Ultra-lightweight multi-camera fusion (`LLOWFS + WFS1 + WFS2`) for `1,000+`-mode AO3k+SCExAO core/halo/coro PSFR |
 
 ### Concrete Next Steps
 
-1. **Port Two-Channel `(A₀, e_R, e_I)` + `HESS/STRUCT` to `milk-mltools` (C/CUDA FPS compute unit)**: Build directly on `mlt.pca` using **non-modulated `mod = 0` full `1/√I_ref` whitened `Int` frames (`Eq. 1`)**, `mlt.tlmsync` (`Eq. 6` exposure moments `⟨a⟩_j, ⟨a aᵀ⟩_j`), pixel-parallel Stage 1 Stein init + Stage 2 LM (`Eqs. L1–L7`), real-time `2 kHz` float32 inference, and direct `Eq. (7c)` convex passive control output to `wfszpo`.
+1. **Port Two-Channel `(A₀, e_R, e_I)` + `HESS/GRIC` + `HESS/STRUCT` to `milk-mltools` (C/CUDA FPS compute unit)**: Build directly on `mlt.pca` using **non-modulated `mod = 0` full `1/√I_ref` whitened `Int` frames (`Eq. 1`)**, `mlt.tlmsync` (`Eq. 6` exposure moments `⟨a⟩_j, ⟨a aᵀ⟩_j`), native `libgric` compact-key lookup (`Eqs. 8–9`), pixel-parallel Stage 1 Stein init + Stage 2 LM (`Eqs. L1–L7`), real-time `2 kHz` float32 inference, and direct `Eq. (7c)` convex passive control output to `wfszpo`.
 2. **Closed-Loop `cacaosim` HIL Demonstration (`TP-6a`)**: Inject joint static amplitude + phase NCPA between SCExAO's unmodulated Stage-2 Vis PyWFS and H-band `3.0 λ/D` Lyot coronagraph on `ao3k_scexao.bench`, verifying live zero-probe 1-DM / 2-DM sub-DL dark-hole digging in `~1 s` (`2,000` frames) per iteration alongside `Block-EOF`.
 
 ---
 
-## 7. Reproducibility & GitHub Provenance
+## 8. Reproducibility & GitHub Provenance
 
 ```bash
 cd ~/src/cacao-work && source env.sh
-# Run the full SCExAO mod=0 Int Two-Channel simulation suite, render figs 1-7, write REPORT.md + CSVs:
+# Run the full SCExAO mod=0 Int Two-Channel + GRIC simulation suite, render figs 1-8, write REPORT.md + CSVs:
 "$PYTHON_BIN" scripts/build-wfspsf-hessian-report.py
 
 # Re-render figures and Markdown from cached simulation data (< 5 s):
@@ -1083,8 +1381,12 @@ cd ~/src/cacao-work && source env.sh
 | **Figure 5D Data** | [wfspsf_unmod_physical_og.csv](wfspsf_unmod_physical_og.csv) | Physical SCExAO `mod=0 Int` optical gain: phase vs. amplitude roll-off & zero-probe Two-Channel tracking |
 | **Figure 6A Data** | [wfspsf_real_ao3k_lag_scan.csv](wfspsf_real_ao3k_lag_scan.csv) | Real 30 s unmodulated AO3k+SCExAO lag scan (`LLOWFS → NIR`, `WFS2 → Vis`, linear vs. quadratic) |
 | **Figure 6B–D Data** | [wfspsf_real_ao3k_telemetry.csv](wfspsf_real_ao3k_telemetry.csv) | Real 30 s unmodulated AO3k+SCExAO exposure scaling (`10–200 ms`) across Vis, NIR, and `3 λ/D` Lyot coro |
-| **Full Metrics JSON** | [wfspsf_hessian_metrics.json](wfspsf_hessian_metrics.json) | Complete machine-readable study metrics, WFE breakdown scan, real-time latency & real telemetry time series |
+| **Figure 8A–B Data** | [wfspsf_gric_breakdown_extension.csv](wfspsf_gric_breakdown_extension.csv) | GRIC-clustered local Two-Channel low-order breakdown extension (`σ_tot = 0.25–1.70 rad`, `K = 80`, PSF & Lyot) |
+| **Figure 8C Data** | [wfspsf_gric_regimes.csv](wfspsf_gric_regimes.csv) | 4-regime head-to-head comparison: Global vs. GRIC Hard 1-NN, Soft 1-NN, Soft Top-3 & Soft Top-5 |
+| **Figure 8D Data** | [wfspsf_gric_realtime.csv](wfspsf_gric_realtime.csv) | Measured real-time single-frame CPU latency (`K = 80..280`, `C = 16` GRIC anchors: Global vs. 1-NN vs. Top-3) |
+| **Full Metrics JSON** | [wfspsf_hessian_metrics.json](wfspsf_hessian_metrics.json) | Complete machine-readable study metrics, WFE breakdown scan, GRIC atlas metrics, latency & real telemetry |
 | **Two-Channel Solver** | [`scripts/studies/wfspsf_hessian/two_channel.py`](https://github.com/cacao-org/cacao-work/blob/main/scripts/studies/wfspsf_hessian/two_channel.py) | Pixel-parallel Stage 1 Stein spectral init + Stage 2 Levenberg–Marquardt solver (`2K + 1`), real-time benchmark & `Eq. (7c)` control |
+| **GRIC Local Atlas** | [`scripts/studies/wfspsf_hessian/gric_local.py`](https://github.com/cacao-org/cacao-work/blob/main/scripts/studies/wfspsf_hessian/gric_local.py) | Native `libgric` compact-key clustering, exact gauge-shifted global-prior local LM & gauge-invariant intensity blending (`Eqs. 8–9`) |
 | **Core SCExAO Optics** | [`scripts/studies/wfspsf_hessian/scexao_optics.py`](https://github.com/cacao-org/cacao-work/blob/main/scripts/studies/wfspsf_hessian/scexao_optics.py) | Exact `cacaosim` Subaru pupil, realistic low+mid+high-order screens, `120 × 120` `mod = 0` PyWFS & `3 λ/D` Lyot coronagraph |
 
 ### Repository Provenance

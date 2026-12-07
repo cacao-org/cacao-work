@@ -3357,6 +3357,103 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
             "panels": f6_panels,
         }
 
+    # Figure 8: GRIC-Clustered Local Two-Channel (2K+1) Breakdown Extension, 4-Regime Comparison & Real-Time Speed
+    _, grows = _read_csv_rows(out_dir / "wfspsf_gric_breakdown_extension.csv")
+    _, rrows = _read_csv_rows(out_dir / "wfspsf_gric_regimes.csv")
+    _, rt_grows = _read_csv_rows(out_dir / "wfspsf_gric_realtime.csv")
+    f8_panels: list[dict[str, object]] = []
+    if grows:
+        xs_g = [_r(_sf(r.get("wf_rms_rad")), 2) for r in grows]
+        f8_panels.append(
+            {
+                "type": "line",
+                "title": "(a) Low-Order Breakdown Extension: GRIC Local vs. Global (K=80)",
+                "x_label": "Total Wavefront RMS σ_tot [rad eq.]",
+                "y_label": "Held-Out PSF / Lyot R²",
+                "x": xs_g,
+                "hlines": [{"y": 0.50, "label": "R² = 0.50", "color": "#64748b"}],
+                "series": [
+                    {"name": "Global 2-Ch: 1.25–4 λ/D", "y": [_r(_sf(r.get("glob_1p25_4")), 4) for r in grows], "color": "#2563eb", "dash": "dashed", "points": True},
+                    {"name": "GRIC Local (1-NN): 1.25–4 λ/D", "y": [_r(_sf(r.get("gric_1nn_1p25_4")), 4) for r in grows], "color": "#1d4ed8", "points": True, "width": 2.5},
+                    {"name": "Global 2-Ch: 4–8 λ/D", "y": [_r(_sf(r.get("glob_4_8")), 4) for r in grows], "color": "#0f766e", "dash": "dashed", "points": True},
+                    {"name": "GRIC Local (1-NN): 4–8 λ/D", "y": [_r(_sf(r.get("gric_1nn_4_8")), 4) for r in grows], "color": "#059669", "points": True, "width": 2.4},
+                    {"name": "Global 2-Ch: 3 λ/D Lyot", "y": [_r(_sf(r.get("glob_lyot")), 4) for r in grows], "color": "#9333ea", "dash": "dashed", "points": True},
+                    {"name": "GRIC Local (1-NN): 3 λ/D Lyot", "y": [_r(_sf(r.get("gric_1nn_lyot")), 4) for r in grows], "color": "#7c3aed", "points": True, "width": 2.3},
+                ],
+            }
+        )
+        f8_panels.append(
+            {
+                "type": "line",
+                "title": "(b) Strehl Error & Residual MSE Cut vs. WFE (K=80, C=16)",
+                "x_label": "Total Wavefront RMS σ_tot [rad eq.]",
+                "y_label": "Per-Frame Strehl MAE [pp]",
+                "y_unit": "pp",
+                "y2_label": "Residual MSE Reduction [%]",
+                "y2_unit": "%",
+                "x": xs_g,
+                "series": [
+                    {"name": "Global 2-Ch: Strehl MAE [pp]", "y": [_r(_sf(r.get("glob_sr_mae_pp")), 3) for r in grows], "color": "#ea580c", "dash": "dashed", "points": True},
+                    {"name": "GRIC Local (1-NN): Strehl MAE [pp]", "y": [_r(_sf(r.get("gric_1nn_sr_mae_pp")), 3) for r in grows], "color": "#1d4ed8", "points": True, "width": 2.5},
+                    {"name": "GRIC Local (Top-3): Strehl MAE [pp]", "y": [_r(_sf(r.get("gric_top3_sr_mae_pp")), 3) for r in grows], "color": "#0f766e", "points": True, "width": 2.1},
+                    {"name": "Core MSE Reduction [%]", "y": [_r(_sf(r.get("mse_red_core_pct")), 1) for r in grows], "color": "#7c3aed", "dash": "dotted", "points": True, "y_axis": 2},
+                    {"name": "1.25–4 λ/D MSE Reduction [%]", "y": [_r(_sf(r.get("mse_red_1p25_4_pct")), 1) for r in grows], "color": "#dc2626", "dash": "dashdot", "points": True, "y_axis": 2},
+                ],
+            }
+        )
+    if rrows:
+        f8_panels.append(
+            {
+                "type": "bar",
+                "title": "(c) 4 AO Regimes: Δ Inner-Halo R² vs. Global [pp]",
+                "x_label": "AO Turbulence / Operating Regime",
+                "y_label": "Δ Held-Out 1.25–4 λ/D R² [pp]",
+                "categories": [str(r.get("regime_label") or r.get("regime_id")) for r in rrows],
+                "series": [
+                    {
+                        "name": "GRIC Hard-Fit (1-NN)",
+                        "y": [_r(100.0 * ((_sf(r.get("hard1nn_1p25_4")) or 0.0) - (_sf(r.get("glob_1p25_4")) or 0.0)), 2) for r in rrows],
+                        "color": "#ea580c",
+                    },
+                    {
+                        "name": "GRIC Soft-Prior (1-NN)",
+                        "y": [_r(100.0 * ((_sf(r.get("soft1nn_1p25_4")) or 0.0) - (_sf(r.get("glob_1p25_4")) or 0.0)), 2) for r in rrows],
+                        "color": "#1d4ed8",
+                    },
+                    {
+                        "name": "GRIC Soft-Prior (Top-3 blend)",
+                        "y": [_r(100.0 * ((_sf(r.get("soft3_1p25_4")) or 0.0) - (_sf(r.get("glob_1p25_4")) or 0.0)), 2) for r in rrows],
+                        "color": "#059669",
+                    },
+                ],
+            }
+        )
+    if rt_grows:
+        f8_panels.append(
+            {
+                "type": "bar",
+                "title": "(d) Real-Time CPU Latency: Global vs. GRIC Local (C=16)",
+                "x_label": "WFS PCA Modes K",
+                "y_label": "End-to-End CPU Latency [ms/frame]",
+                "y_unit": "ms",
+                "categories": [f"K={int(_sf(r.get('k_modes')) or 0)}" for r in rt_grows],
+                "hlines": [{"y": 0.50, "label": "SCExAO 2 kHz budget (0.50 ms)", "color": "#ea580c"}],
+                "series": [
+                    {"name": "Global Two-Channel", "y": [_r(_sf(r.get("global_ms")), 3) for r in rt_grows], "color": "#475569"},
+                    {"name": "GRIC Local 1-NN (C=16)", "y": [_r(_sf(r.get("gric_1nn_ms")), 3) for r in rt_grows], "color": "#1d4ed8"},
+                    {"name": "GRIC Local Top-3 Blend (C=16)", "y": [_r(_sf(r.get("gric_top3_ms")), 3) for r in rt_grows], "color": "#059669"},
+                ],
+            }
+        )
+    if f8_panels:
+        out["fig8_gric_local_two_channel.png"] = {
+            "id": "wfspsf_fig8",
+            "type": "multi",
+            "cols": 2,
+            "share_x": False,
+            "panels": f8_panels,
+        }
+
     return out
 
 

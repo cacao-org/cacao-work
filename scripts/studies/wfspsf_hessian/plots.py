@@ -979,13 +979,191 @@ def _plot_fig7_real_2d_reconstructions(
     return out_path
 
 
+def _plot_fig8_gric_local(out_dir: Path, meta: dict[str, Any]) -> Path:
+    """2x2: GRIC-Clustered Local Two-Channel (2K+1) PSFR — (a) Low-order breakdown extension,
+    (b) Strehl MAE & residual MSE reduction, (c) 4-regime comparison (when GRIC helps vs high-dim limit),
+    (d) Real-time CPU latency scaling (Global vs GRIC 1-NN vs GRIC Top-3)."""
+    gr = meta["unmod_small_aberration"]["gric_local_study"]
+    lo_rows = gr["low_order_breakdown_scan"]
+    reg_rows = gr["four_regimes"]
+    rt_rows = gr["realtime_latency"]
+
+    fig, axes = plt.subplots(2, 2, figsize=(13.8, 9.5), constrained_layout=True)
+
+    # (a) Low-order Kolmogorov+TT Breakdown Extension (Global vs GRIC Soft 1-NN across PSF & Lyot)
+    ax = axes[0, 0]
+    sig = np.array([r["wf_rms_rad"] for r in lo_rows], dtype=float)
+    g12 = np.array([r["global"]["1.25-4"] for r in lo_rows], dtype=float)
+    l12 = np.array([r["soft_1nn"]["1.25-4"] for r in lo_rows], dtype=float)
+    g48 = np.array([r["global"]["4-8"] for r in lo_rows], dtype=float)
+    l48 = np.array([r["soft_1nn"]["4-8"] for r in lo_rows], dtype=float)
+    gly = np.array([r["global"]["lyot_3p5_8"] for r in lo_rows], dtype=float)
+    lly = np.array([r["soft_1nn"]["lyot_3p5_8"] for r in lo_rows], dtype=float)
+
+    ax.fill_between(sig, g12, l12, color=C_BLUE, alpha=0.14)
+    ax.fill_between(sig, g48, l48, color=C_GREEN, alpha=0.14)
+    ax.fill_between(sig, gly, lly, color=C_PURPLE, alpha=0.14)
+    ax.plot(sig, g12, "s--", color=C_SKY, lw=1.7, ms=4.8, alpha=0.80, label="Global 2-Ch: Inner Halo (1.25–4 λ/D)")
+    ax.plot(sig, l12, "s-", color=C_BLUE, lw=2.5, ms=5.8, label="GRIC Local (1-NN): Inner Halo (1.25–4 λ/D)")
+    ax.plot(sig, g48, "D--", color=C_TEAL, lw=1.6, ms=4.6, alpha=0.78, label="Global 2-Ch: Mid Halo (4–8 λ/D)")
+    ax.plot(sig, l48, "D-", color=C_GREEN, lw=2.4, ms=5.5, label="GRIC Local (1-NN): Mid Halo (4–8 λ/D)")
+    ax.plot(sig, gly, "^--", color="#9333ea", lw=1.6, ms=4.6, alpha=0.75, label="Global 2-Ch: Real 3 λ/D Lyot")
+    ax.plot(sig, lly, "^-", color=C_PURPLE, lw=2.3, ms=5.5, label="GRIC Local (1-NN): Real 3 λ/D Lyot")
+    ax.axhline(0.50, color=C_SLATE, ls=":", lw=1.1)
+    ax.set_title("(a) Low-Order Breakdown Extension: GRIC Local vs. Global (K=80)")
+    ax.set_xlabel("Total Wavefront RMS σ_tot [rad eq.]  (Kolmogorov + TT, 10⁵ ph/fr)")
+    ax.set_ylabel("Held-Out PSF / Lyot R²")
+    ax.set_xlim(0.18, 1.78)
+    ymin_a = min(float(min(g48.min(), gly.min(), lly.min())) - 0.12, 0.25)
+    ax.set_ylim(max(ymin_a, -0.05), 1.04)
+    ax.grid(True)
+    ax.legend(loc="lower left", fontsize=6.5, frameon=True, framealpha=0.94)
+
+    ax_top = ax.twiny()
+    ax_top.set_xlim(ax.get_xlim())
+    ax_top.set_xticks(sig)
+    ax_top.set_xticklabels([f"{100.0 * r['mean_strehl']:.0f}%" for r in lo_rows], fontsize=7.4)
+    ax_top.set_xlabel("Mean Strehl Ratio", fontsize=7.8, labelpad=3)
+    ax_top.spines["right"].set_visible(False)
+
+    # (b) Strehl MAE & Residual Halo MSE Reduction vs WFE
+    ax = axes[0, 1]
+    mae_g = np.array([r["global"]["sr_mae_pp"] for r in lo_rows], dtype=float)
+    mae_1 = np.array([r["soft_1nn"]["sr_mae_pp"] for r in lo_rows], dtype=float)
+    mae_3 = np.array([r["soft_top3"]["sr_mae_pp"] for r in lo_rows], dtype=float)
+    mse_red_c = np.array(
+        [100.0 * (1.0 - (1.0 - r["soft_1nn"]["core"]) / max(1.0 - r["global"]["core"], 1e-9)) for r in lo_rows],
+        dtype=float,
+    )
+    mse_red_12 = np.array(
+        [100.0 * (1.0 - (1.0 - r["soft_1nn"]["1.25-4"]) / max(1.0 - r["global"]["1.25-4"], 1e-9)) for r in lo_rows],
+        dtype=float,
+    )
+    l1 = ax.plot(sig, mae_g, "o--", color=C_ORANGE, lw=2.1, ms=5.6, label="Global 2-Ch: Strehl MAE [pp]")
+    l2 = ax.plot(sig, mae_1, "s-", color=C_BLUE, lw=2.5, ms=5.8, label="GRIC Local (1-NN): Strehl MAE [pp]")
+    l3 = ax.plot(sig, mae_3, "D-", color=C_TEAL, lw=2.0, ms=5.0, label="GRIC Local (Top-3): Strehl MAE [pp]")
+    ax.set_title("(b) Strehl Error & Residual MSE Cut vs. WFE (K=80, C=16)")
+    ax.set_xlabel("Total Wavefront RMS σ_tot [rad eq.]")
+    ax.set_ylabel("Per-Frame Strehl MAE [percentage points]", color=C_BLUE)
+    ax.set_xlim(0.18, 1.78)
+    ax.set_ylim(0.0, float(mae_g.max()) * 1.42)
+    ax.grid(True)
+
+    ax2 = ax.twinx()
+    l4 = ax2.plot(sig, mse_red_c, "^:", color=C_PURPLE, lw=2.0, ms=5.4, label="Core MSE Reduction [%] (right)")
+    l5 = ax2.plot(sig, mse_red_12, "v-.", color=C_RED, lw=2.1, ms=5.4, label="1.25–4 λ/D MSE Reduction [%] (right)")
+    ax2.set_ylabel("Residual MSE Reduction vs. Global [%]", color=C_RED)
+    ax2.set_ylim(-5.0, max(float(max(mse_red_c.max(), mse_red_12.max())) * 1.38, 45.0))
+    ax2.spines["top"].set_visible(False)
+    all_l = l1 + l2 + l3 + l4 + l5
+    ax.legend(all_l, [ln.get_label() for ln in all_l], loc="upper center", ncol=2, fontsize=6.4, frameon=True, framealpha=0.94)
+
+    # (c) 4-Regime Head-to-Head: When GRIC Helps vs. High-Dim Limits (Delta 1.25-4 R2 + SR MAE drop annotations)
+    ax = axes[1, 0]
+    x = np.arange(len(reg_rows))
+    w = 0.25
+    d_h1 = [100.0 * (r["hard_1nn"]["1.25-4"] - r["global"]["1.25-4"]) for r in reg_rows]
+    d_s1 = [100.0 * (r["soft_1nn"]["1.25-4"] - r["global"]["1.25-4"]) for r in reg_rows]
+    d_s3 = [100.0 * (r["soft_top3"]["1.25-4"] - r["global"]["1.25-4"]) for r in reg_rows]
+
+    b1 = ax.bar(x - w, d_h1, w, color=C_ORANGE, label="GRIC Hard-Fit (1-NN: sample-split risk!)")
+    b2 = ax.bar(x, d_s1, w, color=C_BLUE, label="GRIC Soft-Prior (1-NN: best discrete/low-order)")
+    b3 = ax.bar(x + w, d_s3, w, color=C_GREEN, label="GRIC Soft-Prior (Top-3 blend: smooth manifolds)")
+    ax.axhline(0.0, color=C_DARK, lw=1.0)
+    for bars in (b1, b2, b3):
+        for b in bars:
+            hv = b.get_height()
+            va = "bottom" if hv >= 0.0 else "top"
+            off = 0.12 if hv >= 0.0 else -0.14
+            ax.text(b.get_x() + b.get_width() / 2.0, hv + off, f"{hv:+.1f}", ha="center", va=va, fontsize=6.8, fontweight="bold")
+    # Annotate best SR MAE reduction above each regime group
+    ymax_c = max(max(d_h1 + d_s1 + d_s3), 2.5)
+    ymin_c = min(min(d_h1 + d_s1 + d_s3), -1.0)
+    for i_r, rr in enumerate(reg_rows):
+        best_mae = min(rr["hard_1nn"]["sr_mae_pp"], rr["soft_1nn"]["sr_mae_pp"], rr["soft_top3"]["sr_mae_pp"])
+        pct_mae = 100.0 * (1.0 - best_mae / max(rr["global"]["sr_mae_pp"], 1e-6))
+        y_top_bar = max(d_h1[i_r], d_s1[i_r], d_s3[i_r], 0.0)
+        ax.text(
+            i_r,
+            y_top_bar + 0.68,
+            f"SR MAE: −{pct_mae:.0f}%" if pct_mae >= 1.0 else "SR MAE: ~0%",
+            ha="center",
+            fontsize=6.9,
+            fontweight="bold",
+            color="#065f46" if pct_mae >= 10.0 else "#475569",
+            bbox={"boxstyle": "round,pad=0.16", "facecolor": "#ecfdf5" if pct_mae >= 10.0 else "#f1f5f9", "edgecolor": "#cbd5e1"},
+        )
+    ax.set_title("(c) When GRIC Helps vs. High-Dim Limits (Δ Inner-Halo R² [pp])")
+    ax.set_xticks(x)
+    ax.set_xticklabels([r["label"] for r in reg_rows], fontsize=7.6)
+    ax.set_ylabel("Δ Held-Out 1.25–4 λ/D Halo R² vs. Global [pp]")
+    ax.set_ylim(ymin_c - 1.0, ymax_c + 2.4)
+    ax.grid(True, axis="y")
+    ax.legend(loc="upper right", fontsize=6.5, frameon=True, framealpha=0.94)
+
+    # (d) Real-Time CPU Latency Scaling (Global vs GRIC 1-NN vs GRIC Top-3)
+    ax = axes[1, 1]
+    ks = np.array([r["k_modes"] for r in rt_rows], dtype=float)
+    xg = np.arange(len(ks))
+    wb = 0.25
+    t_gl = [r["global_ms"] for r in rt_rows]
+    t_1n = [r["gric_1nn_ms"] for r in rt_rows]
+    t_3b = [r["gric_top3_ms"] for r in rt_rows]
+    bg1 = ax.bar(xg - wb, t_gl, wb, color=C_SLATE, label="Global Two-Channel (1 model)")
+    bg2 = ax.bar(xg, t_1n, wb, color=C_BLUE, label="GRIC Local 1-NN (C=16, < 5 µs lookup)")
+    bg3 = ax.bar(xg + wb, t_3b, wb, color=C_GREEN, label="GRIC Local Top-3 Intensity Blend (C=16)")
+    ax.axhline(0.50, color=C_ORANGE, ls="--", lw=1.8, label="SCExAO 2 kHz Real-Time Budget (0.50 ms)")
+    for bars in (bg1, bg2, bg3):
+        for b in bars:
+            hv = b.get_height()
+            ax.text(
+                b.get_x() + b.get_width() / 2.0,
+                hv + 0.014,
+                f"{hv:.2f}\n({1e3/max(hv,1e-6)/1e3:.1f}k)",
+                ha="center",
+                va="bottom",
+                fontsize=6.5,
+                fontweight="bold",
+            )
+    med_us = float(np.median([r["gric_lookup_us"] for r in rt_rows]))
+    ax.annotate(
+        f"Native libgric (d=4, C=16):\n"
+        f"Key + anchor lookup ≈ {med_us:.1f} µs!\n"
+        f"1-NN beats 2 kHz @ K=280 ({rt_rows[-1]['gric_1nn_hz']/1e3:.1f} kHz)\n"
+        f"Top-3 beats 2 kHz up to K ≈ 160",
+        xy=(1.0, t_1n[1]),
+        xytext=(0.05, max(max(t_3b) * 0.88, 0.56)),
+        fontsize=6.9,
+        fontweight="bold",
+        color="#1e3a8a",
+        bbox={"boxstyle": "round,pad=0.30", "facecolor": "#eff6ff", "edgecolor": "#93c5fd"},
+    )
+    ax.set_title("(d) Real-Time CPU Inference Budget: Global vs. GRIC Local (C=16)")
+    ax.set_xticks(xg)
+    ax.set_xticklabels([f"K = {int(k)}\n({2*int(k)+1} p/px)" for k in ks], fontsize=8.0)
+    ax.set_ylabel("End-to-End CPU Latency [ms / frame]  (rate in kHz)")
+    ax.set_ylim(0.0, max(max(t_3b) * 1.30, 0.78))
+    ax.grid(True, axis="y")
+    ax.legend(loc="upper left", fontsize=6.6, frameon=True, framealpha=0.94)
+
+    fig.suptitle(
+        f"GRIC-Clustered Local Two-Channel (2K+1) PSFR (libgric v{gr.get('libgric_version', '1.0')}): Breakdown Extension, Regime Map & Real-Time Speed",
+        fontsize=10.8,
+        fontweight="bold",
+    )
+    out_path = out_dir / "fig8_gric_local_two_channel.png"
+    fig.savefig(out_path)
+    plt.close(fig)
+    return out_path
+
+
 def generate_all_figures(
     *,
     out_dir: Path,
     meta: dict[str, Any],
     arrays: dict[str, np.ndarray],
 ) -> list[Path]:
-    """Clean stale figure PNGs and render all 7 SCExAO E0-aligned complex-field figures."""
+    """Clean stale figure PNGs and render all SCExAO Two-Channel figures."""
     _set_style()
     out_dir.mkdir(parents=True, exist_ok=True)
     for old_png in out_dir.glob("fig*.png"):
@@ -1000,4 +1178,6 @@ def generate_all_figures(
         _plot_fig6_real_telemetry(out_dir, meta),
         _plot_fig7_real_2d_reconstructions(out_dir, meta, arrays),
     ]
+    if "gric_local_study" in meta.get("unmod_small_aberration", {}):
+        figs.append(_plot_fig8_gric_local(out_dir, meta))
     return figs
