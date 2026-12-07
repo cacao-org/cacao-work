@@ -1736,42 +1736,39 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
     },
     {
         "code": "HESS/CORO",
-        "name": "SCExAO Non-Modulated PyWFS-to-PSF Quadratic / Hessian Model",
+        "name": "SCExAO Non-Modulated PyWFS Two-Channel Real+Imaginary WFS-to-PSF Model",
         "role": "planned",
         "status": "planned",
         "stages": ["stg2", "2stg"],
-        "summary": "Unifies joint amplitude+phase PSFR, passive 1-DM/2-DM sub-DL Lyot dark-hole digging & OG anchoring via the E0-aligned complex-field Hessian on SCExAO's unmod PyWFS.",
+        "summary": "Unifies PSFR, Strehl tracking & zero-probe 1-DM/2-DM Lyot dark-hole digging via a compact 2K+1 Two-Channel model on SCExAO's mod=0 PyWFS full Int frames.",
         "details": [
-            "Formulates both the science focal plane and SCExAO's close-packed `120x120` non-modulated PyWFS "
-            "(`ao3k_scexao.bench`: Subaru 7.95 m Nasmyth-IR pupil, `pup_sep = 0.50` / `3.75 px` gap + central "
-            "diamond, and H-band `3.0 l/D` Subaru Lyot coronagraph) in the per-pixel `E0`-aligned complex "
-            "pupil field basis (separate real `m_k` amplitude and imaginary `n_l` phase modes, rotated at "
-            "every pixel so `E0(u)` lies on the positive real axis). This yields an exact, cross-term-free "
-            "intensity law `I(u) = A0^2 + 2 A0 dE_par + dE_par^2 + dE_perp^2` (`R^2 = 1.0000` across "
-            "`0.05-0.40` on both PSF and Lyot) where `S_par = g g^T / (4 c)` is fixed by `(c, g)` and the "
-            "residual `S_perp = H - S_par` collapses to strictly Rank 1 (recovered passively to median "
-            "`cos = 0.990` PSF / `0.995` Lyot, with `v_par` to `0.9997` / `0.9998`).",
-            "On SCExAO's `120x120` `mod = 0` PyWFS, `1/sqrt(I_ref)` photon-whitened full intensity frames "
-            "jointly recover both amplitude (`s_m = 1.33`) and phase (`s_n = 1.28`, single-mode TT `98.8%` of `sqrt(2)`, "
-            "`m-n` cross-talk `cos = 0.045`, central diamond `+29%` defocus), reaching `R^2 = 0.863` inner-halo at "
-            "`10^4 ph/frame` (`+21.8 pp` over amplitude-blind `mod = 0` normalized slopes) and `R^2 = 0.979` inner-halo "
-            "with `0.49 pp` Strehl MAE at doubled WFE (`sigma_tot = 0.40`, `10^5 ph/frame`, mean SR `84.2%`). One "
-            "passively learned operator drives zero-probe Newton control (`Delta d = -0.5 (C_dm^T H C_dm)^-1 "
-            "C_dm^T g`) for 1-DM Strehl lock (`96.1% -> 99.93%`), real `3.0 l/D` Lyot DH digging against "
-            "joint `8%` amp + `0.15 rad` phase NCPA (`2.5x` below DL 1-DM 1-sided; `3.2x` below DL 2-DM "
-            "2-sided at `10^4 ph/frame`), and Hessian `sqrt(||H_nn||)` OG tracking (`<= 0.49%` for `<= 0.25`, "
-            "`<= 0.98%` to `0.35`), plus 43-feature `HESS/STRUCT` validation on real 30 s AO3k+SCExAO telemetry.",
+            "Strictly operates on SCExAO's close-packed `120x120` non-modulated PyWFS (`mod = 0`, full "
+            "`1/sqrt(I_ref)` photon-whitened `Int` frames only; no modulated pyramid, no slopes). From "
+            "the WFS PCA modal vector `a(t) in R^K`, each focal-plane pixel `u` is modeled as the "
+            "incoherent sum of two squared affine channels (real + imaginary): "
+            "`I(u, t) = [A0(u) + e_R(u)^T a(t)]^2 + [e_I(u)^T a(t)]^2` (`2K + 1` real parameters/px, "
+            "guaranteed non-negative and Rank <= 2). Learned independently per pixel via Stage 1 Stein "
+            "second-moment spectral initialization + Stage 2 Levenberg-Marquardt (`20.6x` fewer "
+            "parameters than an unstructured Hessian at `K = 80`).",
+            "Converges in `0.5-1.0 s` of `2 kHz` telemetry (`1,000-2,000` frames: `+41 pp` over full "
+            "Hessian at `1,000` fr, `sigma_tot = 0.40`, `10^5 ph/fr`), tracks doubled-WFE Strehl to "
+            "`0.73 pp` MAE (`K = 120`, `241 p/px`), and drives strictly convex zero-probe control "
+            "`Delta d = -(C_dm^T H_Omega C_dm + mu I)^-1 (C_dm^T sum A0 e_R)` on SCExAO's real "
+            "`3.0 l/D` Lyot coronagraph against joint `8%` amp + `0.15 rad` phase NCPA — reaching "
+            "`18.4x` below DL (1-DM 1-sided) and `13.7x` below DL (2-DM 2-sided) using only `2,000` "
+            "passive frames/iteration (`1 s @ 2 kHz`), plus 43-feature `HESS/STRUCT` validation on "
+            "real 30 s AO3k+SCExAO telemetry.",
         ],
         "units": ["algo/wfspsf_hessian", "scripts/studies/wfspsf_hessian (milk-mltools C port planned)"],
         "variants": [
             {
-                "code": "HESS/QUAD",
-                "summary": "SCExAO close-packed `mod=0` PyWFS (`1/sqrt(I_ref)` whitened full intensity PCA, sensing both `m_k` amp & `n_l` phase) + streaming normal-eq accumulator (`K <= 80`, Wiener denoising).",
+                "code": "HESS/2CH",
+                "summary": "Flagship Two-Channel `(A0, e_R, e_I)` model (`2K + 1` params/px, Stage 1 Stein init + Stage 2 LM) on `mod=0` whitened `Int` PCA modes (`0.5-1 s` convergence, PSD Rank-2 `H_Omega`).",
                 "flags": ["--save-telemetry"],
             },
             {
-                "code": "HESS/E0-R1",
-                "summary": "Per-pixel `E0`-aligned Rank-1 residual (`2K + 1` params/px): `S_par = g g^T/(4c)` fixed by `(c, g)` + strictly Rank-1 perpendicular channel `S_perp` (`cos = 0.990-0.995` passively).",
+                "code": "HESS/QUAD",
+                "summary": "Full unstructured quadratic Hessian (`K^2/2` params/px) streaming normal-eq reference benchmark for small `K <= 80`.",
                 "flags": ["--save-telemetry"],
             },
             {
@@ -1789,14 +1786,15 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "fps_refs": [],
         "sources": [
             ("cacao-work", "algo/wfspsf_hessian/README.md"),
+            ("cacao-work", "scripts/studies/wfspsf_hessian/two_channel.py"),
             ("cacao-work", "scripts/studies/wfspsf_hessian/scexao_optics.py"),
             ("cacao-work", "scripts/studies/wfspsf_hessian/experiments.py"),
         ],
-        "tests": ["TP-6a (planned): live cacaosim SCExAO unmod-PyWFS joint amp+phase NCPA/Lyot DH passive Newton nulling & milk-mltools C unit"],
+        "tests": ["TP-6a (planned): live cacaosim SCExAO mod=0 Int Two-Channel NCPA/Lyot DH passive nulling & milk-mltools C unit"],
         "metrics": [
-            "E0-aligned Eq.(3)-(5) on SCExAO (40m+40n): exact R^2=1.0000 across 0.05-0.40; passive v_par cos=0.9997/0.9998 & Rank-1 v_perp cos=0.990/0.995 (PSF/Lyot)",
-            "Joint amp+phase mod=0 PSFR: @ 10^4 ph/fr (sigma=0.20) 1.25-4 R^2=0.863 vs 0.645 slopes (+21.8 pp); @ 10^5 ph/fr (sigma=0.40, SR 84.2%) 1.25-4 R^2=0.979 & SR MAE 0.49 pp vs 1.33 pp slopes",
-            "Passive unified control @ 10^4 ph/fr (static 8% amp + 0.15 rad phase NCPA): 1-DM Strehl 96.1%->99.93%, Lyot DH 2.5x below DL (1-DM 1-sided) & 3.2x below DL (2-DM 2-sided), OG err <= 0.49% (<=0.25)",
+            "Two-Channel (2K+1 = 161 p/px vs 3,321 Full Hess) @ sigma=0.40, 10^5 ph/fr: 1,000 fr (0.5 s) R^2=0.928 vs 0.518 (+41 pp); 2,000 fr (1 s) R^2=0.941 vs 0.718 (+22 pp)",
+            "Doubled-WFE gallery (sigma=0.40, 10^5 ph/fr, K=120 / 241 p/px, mod=0 Int): core=0.993, 1.25-4=0.962, 4-8=0.943, SR MAE=0.73 pp",
+            "Two-Channel Eq.(7b) zero-probe Lyot DH (2,000 fr/it @ 10^4 ph/fr, static 8% amp + 0.15 rad phase): 1-DM 18.4x below DL (1-sided), 2-DM 13.7x below DL (2-sided)",
             "Real 30 s unmod AO3k+SCExAO (100-200 ms, 43-feat multi-sensor): R^2 = 0.97-0.98 Vis, 0.88-0.91 H-band, 0.30-0.43 Lyot Coro",
         ],
         "related_reports": ["wfspsf_hessian_report"],

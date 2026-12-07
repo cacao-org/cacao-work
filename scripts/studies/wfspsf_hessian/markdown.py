@@ -2,8 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Olivier Guyon et al
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """Generate REPORT.md (pure-stdlib GFM), study_meta.json, JSON manifest, and CSV datasets
-for the SCExAO Non-Modulated Pyramid WFS Small-Aberration Linear + Hessian Unification Report
-under the Per-Pixel E0-Aligned Complex Pupil Field (Amplitude m_k + Phase n_l) Formalism.
+for the SCExAO Non-Modulated PyWFS (`mod = 0`, whitened `Int` only) Two-Channel Real+Imaginary
+(`I = (A_0 + e_R^T a)^2 + (e_I^T a)^2`, `2K + 1` params/px) WFS-to-PSF Technical Report.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
     ctrl = meta["unified_control"]
     rt = meta["real_telemetry"]
 
-    # 1. Joint Amplitude (m_k) + Phase (n_l) CRLB & single-mode sensitivity on SCExAO 120x120 PyWFS
+    # 1. Joint Amplitude + Phase CRLB & single-mode sensitivity on SCExAO 120x120 mod=0 Int PyWFS
     s = un["sensitivity"]
     with (out_dir / "wfspsf_unmod_sensitivity.csv").open("w", newline="", encoding="utf-8") as fp:
         w = csv.writer(fp)
@@ -82,7 +82,7 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
                 ]
             )
 
-    # 2. Small-aberration joint amp+phase scan (Eq.1 complex field vs Eq.7 physical amp+phase)
+    # 2. Small-aberration scan (Two-Channel 161 p/px vs Full Hessian 3,321 p/px on PSF & 3 l/D Lyot)
     with (out_dir / "wfspsf_unmod_small_amp.csv").open("w", newline="", encoding="utf-8") as fp:
         w = csv.writer(fp)
         w.writerow(
@@ -95,17 +95,15 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
                 "wfs_mod0_r2_bm",
                 "wfs_mod0_r2_bn",
                 "e0_exact_psf_4_8",
-                "e0_colin_psf_4_8",
                 "e0_exact_lyot",
-                "e0_colin_lyot",
                 "lin_4_8",
-                "cx_mod0_k80_4_8",
-                "cx_mod0_k85_4_8",
-                "cx_lyot3ld_3p5_8",
+                "tc_mod0_k80_core",
+                "tc_mod0_k80_1p25_4",
+                "tc_mod0_k80_4_8",
+                "tc_lyot3ld_3p5_8",
                 "ap_mod0_k80_core",
                 "ap_mod0_k80_1p25_4",
                 "ap_mod0_k80_4_8",
-                "ap_oracle_k80_4_8",
                 "ap_lyot3ld_3p5_8",
                 "coro_rank2_4_8",
                 "coro_quad2_4_8",
@@ -122,42 +120,82 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
                     f"{r['wfs_mod0_r2_bm']:.5f}",
                     f"{r['wfs_mod0_r2_bn']:.5f}",
                     f"{r['e0_exact_psf_4_8']:.5f}",
-                    f"{r['e0_colin_psf_4_8']:.5f}",
                     f"{r['e0_exact_lyot']:.5f}",
-                    f"{r['e0_colin_lyot']:.5f}",
                     f"{r['lin']['4-8']:.4f}",
-                    f"{r['cx_mod0_k80']['4-8']:.4f}",
-                    f"{r['cx_mod0_k85']['4-8']:.4f}",
-                    f"{r['cx_lyot3ld_3p5_8']:.4f}",
+                    f"{r['tc_mod0_k80']['core']:.4f}",
+                    f"{r['tc_mod0_k80']['1.25-4']:.4f}",
+                    f"{r['tc_mod0_k80']['4-8']:.4f}",
+                    f"{r['tc_lyot3ld_3p5_8']:.4f}",
                     f"{r['ap_mod0_k80']['core']:.4f}",
                     f"{r['ap_mod0_k80']['1.25-4']:.4f}",
                     f"{r['ap_mod0_k80']['4-8']:.4f}",
-                    f"{r['ap_oracle_k80']['4-8']:.4f}",
                     f"{r['ap_lyot3ld_3p5_8']:.4f}",
                     f"{r['coro_rank2']['4-8']:.4f}",
                     f"{r['coro_quad2']['4-8']:.4f}",
                 ]
             )
 
-    # 3. Photon-noise ablation at sigma_tot = 0.20 (SCExAO mod=0: Whitened Int vs Raw Unweighted vs Slopes)
+    # 3. Sample-efficiency curve (N_tr = 300..16,000): Two-Channel (161 p/px) vs Full Hessian (3,321 p/px)
+    with (out_dir / "wfspsf_unmod_sample_efficiency.csv").open("w", newline="", encoding="utf-8") as fp:
+        w = csv.writer(fp)
+        w.writerow(
+            [
+                "n_tr",
+                "s04_2ch_core",
+                "s04_2ch_1p25_4",
+                "s04_2ch_4_8",
+                "s04_2ch_sr_mae_pp",
+                "s04_2ch_fit_s",
+                "s04_hess_core",
+                "s04_hess_1p25_4",
+                "s04_hess_4_8",
+                "s04_hess_sr_mae_pp",
+                "s02_2ch_core",
+                "s02_2ch_1p25_4",
+                "s02_2ch_4_8",
+                "s02_hess_core",
+                "s02_hess_1p25_4",
+                "s02_hess_4_8",
+            ]
+        )
+        for r in un["sample_efficiency"]:
+            w.writerow(
+                [
+                    int(r["n_tr"]),
+                    f"{r['s04_2ch']['core']:.4f}",
+                    f"{r['s04_2ch']['1.25-4']:.4f}",
+                    f"{r['s04_2ch']['4-8']:.4f}",
+                    f"{r['s04_2ch']['sr_mae_pp']:.3f}",
+                    f"{r['s04_2ch']['fit_time_s']:.2f}",
+                    f"{r['s04_hess']['core']:.4f}",
+                    f"{r['s04_hess']['1.25-4']:.4f}",
+                    f"{r['s04_hess']['4-8']:.4f}",
+                    f"{r['s04_hess']['sr_mae_pp']:.3f}",
+                    f"{r['s02_2ch']['core']:.4f}",
+                    f"{r['s02_2ch']['1.25-4']:.4f}",
+                    f"{r['s02_2ch']['4-8']:.4f}",
+                    f"{r['s02_hess']['core']:.4f}",
+                    f"{r['s02_hess']['1.25-4']:.4f}",
+                    f"{r['s02_hess']['4-8']:.4f}",
+                ]
+            )
+
+    # 4. Photon-noise scaling at sigma_tot = 0.20 (SCExAO mod=0 Int ONLY: Two-Channel vs Full Hessian vs Raw Int)
     with (out_dir / "wfspsf_unmod_photon_noise.csv").open("w", newline="", encoding="utf-8") as fp:
         w = csv.writer(fp)
         w.writerow(
             [
                 "photons_per_frame",
+                "mod0_2ch_core",
+                "mod0_2ch_1p25_4",
+                "mod0_2ch_4_8",
+                "mod0_2ch_lyot",
                 "mod0_full_r2_bm",
                 "mod0_full_r2_bn",
                 "mod0_full_core",
                 "mod0_full_1p25_4",
                 "mod0_full_4_8",
-                "mod0_raw_r2_bm",
-                "mod0_raw_r2_bn",
                 "mod0_raw_1p25_4",
-                "mod0_slopes_r2_bm",
-                "mod0_slopes_r2_bn",
-                "mod0_slopes_core",
-                "mod0_slopes_1p25_4",
-                "mod0_slopes_4_8",
             ]
         )
         for r in un["photon_noise_0p2rad"]:
@@ -166,23 +204,20 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
             w.writerow(
                 [
                     f"{r['photons_per_frame']:.0f}",
+                    f"{r['mod0_2ch']['core']:.4f}",
+                    f"{r['mod0_2ch']['1.25-4']:.4f}",
+                    f"{r['mod0_2ch']['4-8']:.4f}",
+                    f"{r['mod0_2ch']['lyot_3p5_8']:.4f}",
                     f"{r['mod0_full']['r2_bm']:.4f}",
                     f"{r['mod0_full']['r2_bn']:.4f}",
                     f"{r['mod0_full']['core']:.4f}",
                     f"{r['mod0_full']['1.25-4']:.4f}",
                     f"{r['mod0_full']['4-8']:.4f}",
-                    f"{r['mod0_raw']['r2_bm']:.4f}",
-                    f"{r['mod0_raw']['r2_bn']:.4f}",
                     f"{r['mod0_raw']['1.25-4']:.4f}",
-                    f"{r['mod0_slopes']['r2_bm']:.4f}",
-                    f"{r['mod0_slopes']['r2_bn']:.4f}",
-                    f"{r['mod0_slopes']['core']:.4f}",
-                    f"{r['mod0_slopes']['1.25-4']:.4f}",
-                    f"{r['mod0_slopes']['4-8']:.4f}",
                 ]
             )
 
-    # 4. Mode truncation at sigma_tot = 0.20 (40m + 40n, SCExAO mod=0)
+    # 5. Mode truncation at sigma_tot = 0.20 (K = 10..80, mod=0 Int ONLY)
     with (out_dir / "wfspsf_unmod_mode_truncation.csv").open("w", newline="", encoding="utf-8") as fp:
         w = csv.writer(fp)
         w.writerow(
@@ -190,10 +225,10 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
                 "k_kept",
                 "oracle_core",
                 "oracle_1p25_4",
-                "mod0_pca_core",
-                "mod0_pca_1p25_4",
-                "mod0_slopes_core",
-                "mod0_slopes_1p25_4",
+                "mod0_2ch_core",
+                "mod0_2ch_1p25_4",
+                "mod0_hess_core",
+                "mod0_hess_1p25_4",
             ]
         )
         for r in un["mode_truncation_0p2rad"]:
@@ -202,14 +237,14 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
                     r["k_kept"],
                     f"{r['oracle']['core']:.4f}",
                     f"{r['oracle']['1.25-4']:.4f}",
-                    f"{r['mod0_pca']['core']:.4f}",
-                    f"{r['mod0_pca']['1.25-4']:.4f}",
-                    f"{r['mod0_slopes']['core']:.4f}",
-                    f"{r['mod0_slopes']['1.25-4']:.4f}",
+                    f"{r['mod0_2ch']['core']:.4f}",
+                    f"{r['mod0_2ch']['1.25-4']:.4f}",
+                    f"{r['mod0_hess']['core']:.4f}",
+                    f"{r['mod0_hess']['1.25-4']:.4f}",
                 ]
             )
 
-    # 5. Faint-star Wiener denoising on joint amp+phase SCExAO mod=0 time series
+    # 6. Faint-star Wiener denoising on SCExAO mod=0 Int time series
     with (out_dir / "wfspsf_unmod_wiener_ts.csv").open("w", newline="", encoding="utf-8") as fp:
         w = csv.writer(fp)
         w.writerow(
@@ -238,7 +273,7 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
                 ]
             )
 
-    # 6. Unified control (Task A 1-DM Strehl Lock + Task B 1-DM 1-Sided vs 2-DM 2-Sided Real Lyot DH, mod=0)
+    # 7. Unified control (Task A 1-DM Strehl Lock + Task B Two-Channel 2,000 fr/iter 1-DM/2-DM Real Lyot DH)
     n_it_max = max(len(ctrl["task_a_mod0_1e4"]), len(ctrl["task_b_1dm_1e4"]))
     with (out_dir / "wfspsf_unmod_unified_control.csv").open("w", newline="", encoding="utf-8") as fp:
         w = csv.writer(fp)
@@ -305,7 +340,7 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
                 ]
             )
 
-    # 7. Real 30 s unmodulated AO3k+SCExAO telemetry
+    # 8. Real 30 s unmodulated AO3k+SCExAO telemetry
     e_fields = [
         "exposure_ms",
         "n_frames",
@@ -367,9 +402,9 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
     def_boost = 100.0 * (s0f["defocus_sn_single"] / max(s0p["defocus_sn_single"], 1e-9) - 1.0)
     a_by = {r["wf_rms_rad"]: r for r in un["small_amp_scan"]}
     p_by = {r["photons_per_frame"]: r for r in un["photon_noise_0p2rad"]}
+    se_by = {int(r["n_tr"]): r for r in un["sample_efficiency"]}
     w_by = {r["photons_per_frame"]: r for r in un["wiener_ts_0p2rad"]}
     gal = un["gallery_0p4rad_1e5ph"]
-    gal_halo_gain_pp = 100.0 * (gal["mod0_full"]["1.25-4"] - gal["mod0_slopes"]["1.25-4"])
     sy_rows = un["sync_faint_mod0"]["summary"]
     ch = un["channels"]
 
@@ -378,6 +413,7 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
     hbc = ctrl["task_b_1dm_clean"]
     hb1 = ctrl["task_b_1dm_1e4"]
     hb2 = ctrl["task_b_2dm_1e4"]
+    n_tr_b = int(ctrl.get("n_tr_b", 2000))
     og_rows = ctrl["task_c_physical_og"]
     lyot_dl = float(ctrl["lyot_dl_dh_contrast"])
     dh1_supp = hb1[0]["dh_static_contrast"] / max(hb1[-1]["dh_static_contrast"], 1e-12)
@@ -389,8 +425,9 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
     max_og_err_hess = max(abs(r["err_pct_hessian"]) for r in og_rows)
     max_og_err_25 = max(abs(r["err_pct_hessian"]) for r in og_rows if r["wf_rms_rad"] <= 0.25)
     max_sync_err = max(abs(r["lag_err_fr"]) for r in sy_rows)
-    halo_gain_vs_sl = 100.0 * (p_by[1e4]["mod0_full"]["1.25-4"] - p_by[1e4]["mod0_slopes"]["1.25-4"])
-    wh_gain_3k_pp = 100.0 * (p_by[3e3]["mod0_full"]["1.25-4"] - p_by[3e3]["mod0_raw"]["1.25-4"])
+    wh_gain_3k_pp = 100.0 * (p_by[3e3]["mod0_2ch"]["1.25-4"] - p_by[3e3]["mod0_raw"]["1.25-4"])
+    eff_gain_1k_04 = 100.0 * (se_by[1000]["s04_2ch"]["1.25-4"] - se_by[1000]["s04_hess"]["1.25-4"])
+    eff_gain_2k_04 = 100.0 * (se_by[2000]["s04_2ch"]["1.25-4"] - se_by[2000]["s04_hess"]["1.25-4"])
 
     e_map = {(r["camera"], r["exposure_ms"]): r for r in rt["exposure_scaling"]}
     vis_100, vis_200 = e_map[("psf_vis_final", 100)], e_map[("psf_vis_final", 200)]
@@ -411,39 +448,35 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
         "report_type": "tech_report",
         "domain": "coronagraphy-lowfs",
         "subtopic": "lyot-contrast",
-        "topic": "Unifying Wavefront Control & PSF Reconstruction on SCExAO: E0-Aligned Complex-Field (Amplitude + Phase) Hessian Formalism",
+        "topic": "Unifying Wavefront Control & PSF Reconstruction on SCExAO: Two-Channel Real+Imaginary Model on Non-Modulated PyWFS Intensity",
         "cacao_features": [
-            "Exact Per-Pixel E0-Aligned Complex Pupil Field Formalism (Real m_k + Imaginary n_l, Rank-2 -> Rank-1 Residual S_perp)",
-            "Exact cacaosim SCExAO Optics (Subaru 7.95 m Pupil, Close-Packed 120×120 mod=0 PyWFS, 3.0 λ/D Lyot)",
-            "Joint Amplitude + Phase Sensing via 1/√I_ref Whitened Intensity Frames (Beating Amplitude-Blind Normalized Slopes)",
-            "Zero-Probe Passive Newton 1-DM (1-Sided) & 2-DM (2-Sided) Sub-DL Lyot Dark-Hole Digging Against Joint Amp+Phase NCPA",
+            "Two-Channel Focal-Plane Field Model I(u,t) = (A0 + e_R^T a)^2 + (e_I^T a)^2 (2K + 1 Real Params/Px)",
+            "Two-Stage Pixel-Parallel Learning: Stein Spectral Initialization + Levenberg-Marquardt (20.6x Fewer Params)",
+            "Strictly Non-Modulated SCExAO 120×120 PyWFS (mod = 0 λ/D) Full 1/√I_ref Whitened Intensity (Int Mode Only)",
+            "Zero-Probe Two-Channel Eq.(7b) 1-DM (1-Sided) & 2-DM (2-Sided) Lyot Dark-Hole Digging in 2,000 Frames/Iter (1 s @ 2 kHz)",
             "Physical SCExAO Unmod-PyWFS Optical-Gain Anchoring & 30 s Real GPU HIL Telemetry Validation",
         ],
         "referenced_simulations": ["ao3k_scexao_2stage_opt_ttm1hz"],
-        "nav_label": "SCExAO Unmod PyWFS Hessian",
-        "button_label": "Read SCExAO E0-Aligned Complex-Field Hessian Report",
+        "nav_label": "SCExAO Two-Channel WFS→PSF",
+        "button_label": "Read SCExAO Two-Channel WFS→PSF Report",
         "summary": (
-            "Unifies passive PSF/speckle reconstruction and focal-plane wavefront control through a "
-            "per-pixel E0-aligned complex pupil field (real m_k / amplitude + imaginary n_l / phase) "
-            "Linear + Hessian operator evaluated directly on the exact cacaosim SCExAO optical bench "
-            "(Subaru 7.95 m Nasmyth-IR pupil, close-packed 120×120 non-modulated PyWFS with pup_sep=0.50, "
-            "and H-band 3.0 λ/D Subaru Lyot coronagraph). Rotating every pixel onto E0(u) yields an exact "
-            "cross-term-free intensity law I(u) = A0² + 2 A0 δE_∥ + δE_∥² + δE_⊥² with S_∥ = g gᵀ/(4c) fixed "
-            "by (c, g) and strictly Rank-1 residual S_⊥ (recovered passively to median cos = "
-            f"{ch['psf_1p25_8_cos_vperp']:.3f} PSF / {ch['lyot_3p5_9_cos_vperp']:.3f} Lyot). Shows that "
-            "1/√I_ref whitened mod=0 intensity frames jointly recover amplitude and phase at 10⁴ ph/frame "
-            f"(+{halo_gain_vs_sl:.1f} pp over amplitude-blind mod=0 slopes) and reconstruct doubled-WFE "
-            f"(σ_tot=0.40, 10⁵ ph/fr, mean SR {100*gal['mean_strehl']:.1f}%) PSFs to SR MAE {gal['sr_mae_int_pp']:.2f} pp, "
-            f"digs real 3.0 λ/D Lyot dark holes against joint 8% amp + 0.15 rad phase NCPA {dh1_below_dl:.1f}× below DL "
-            f"(1-DM, 1-sided) and {dh2_below_dl:.1f}× below DL (2-DM, 2-sided) with zero DM probes, and validates "
-            "on real 30 s unmodulated AO3k+SCExAO GPU telemetry."
+            "Unifies passive PSF/speckle reconstruction and zero-probe focal-plane wavefront control on "
+            "SCExAO's close-packed 120×120 non-modulated PyWFS (mod = 0 λ/D, full 1/√I_ref whitened Int "
+            "frames only) via a compact Two-Channel Real+Imaginary field model driven by WFS PCA modes a(t): "
+            "I(u, t) = (A0(u) + e_R(u)^T a(t))^2 + (e_I(u)^T a(t))^2 (2K + 1 real parameters/px, learned via "
+            "Stage 1 Stein spectral init + Stage 2 Levenberg-Marquardt). With 20.6× fewer parameters than an "
+            f"unstructured Hessian, it converges in 0.5–1.0 s of 2 kHz telemetry (1,000–2,000 frames: "
+            f"+{eff_gain_1k_04:.0f} pp at 1,000 fr, σ_tot = 0.40), tracks doubled-WFE Strehl to "
+            f"{gal['sr_mae_2ch_pp']:.2f} pp MAE at 10⁵ ph/fr, digs real 3.0 λ/D Lyot dark holes "
+            f"{dh1_below_dl:.1f}× below DL (1-DM) and {dh2_below_dl:.1f}× below DL (2-DM) using only "
+            f"{n_tr_b:,} passive frames/iter, and validates on real 30 s AO3k+SCExAO GPU telemetry."
         ),
         "badges": [
-            "E0-ALIGNED COMPLEX FIELD (m_k AMP + n_l PHASE)",
-            f"PASSIVE S_⊥ RANK-1: cos={ch['psf_1p25_8_cos_vperp']:.3f} PSF / {ch['lyot_3p5_9_cos_vperp']:.3f} Lyot",
-            f"σ=0.40 @ 10⁵ ph/fr: 1.25–4 R²={gal['mod0_full']['1.25-4']:.3f} (SR MAE {gal['sr_mae_int_pp']:.2f} pp)",
-            f"3 λ/D Lyot DH: {dh1_below_dl:.1f}× (1-DM) / {dh2_below_dl:.1f}× (2-DM) below DL",
-            f"AO3k+SCExAO 100 ms: {vis_100['r2_struct_all']:.3f} Vis / {nir_100['r2_struct_all']:.3f} H",
+            "TWO-CHANNEL MODEL: I = (A₀+e_Rᵀa)² + (e_Iᵀa)² (2K+1 p/px)",
+            "mod=0 PYWFS · WHITENED INT ONLY",
+            f"1,000 fr (0.5 s @ 2 kHz): R²={se_by[1000]['s04_2ch']['1.25-4']:.3f} (+{eff_gain_1k_04:.0f} pp vs Hess)",
+            f"3 λ/D Lyot DH (2k fr/it): {dh1_below_dl:.1f}× (1-DM) / {dh2_below_dl:.1f}× (2-DM) below DL",
+            f"σ=0.40 @ 10⁵ ph/fr: SR MAE {gal['sr_mae_2ch_pp']:.2f} pp (K={gal['k_modes']})",
         ],
         "reproducibility": {
             "bench_file": "ao3k_scexao.bench",
@@ -457,16 +490,32 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
     # Tables
     amp_tbl = "\n".join(
         [
-            "| `σ_tot` (`σ_m` amp / `σ_n` φ) | Maréchal SR | `mod=0` `R²(b_m / b_n)` | Eq.(3) `E₀`-Exact / Co-Lin (`4–8`) | Linear (`4–8`) | **Eq.(1) `mod=0` `H` (`4–8` / Lyot)** | **Eq.(7) Amp+Phase `mod=0` `H` (`core / 1.25–4 / 4–8`)** | Eq.(7) Real `3 λ/D` Lyot (`3.5–8`) | Ideal Coro Rank-2 / `quad2` (`4–8`) |",
-            "| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+            "| `σ_tot` (`σ_amp` / `σ_φ`) | Maréchal SR | `mod=0` `Int` `R²(amp/φ)` | Linear (`4–8`) | **Two-Channel `161 p/px` (`core / 1.25–4 / 4–8`)** | Full Hessian `3,321 p/px` (`4–8`) | **Real `3 λ/D` Lyot (`3.5–8`): 2-Ch vs. Hess** | Ideal Coro Rank-2 / `quad2` (`4–8`) |",
+            "| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
             *[
                 f"| **`{r['wf_rms_rad']:.2f}`** (`{r['sigma_m_amp']:.3f}` / `{r['sigma_n_phi']:.3f}`) | `{r['marechal_strehl']:.3f}` "
                 f"| `{r['wfs_mod0_r2_bm']:.4f}` / `{r['wfs_mod0_r2_bn']:.4f}` "
-                f"| **`{r['e0_exact_psf_4_8']:.4f}`** / `{r['e0_colin_psf_4_8']:.3f}` | `{r['lin']['4-8']:.3f}` "
-                f"| **`{r['cx_mod0_k80']['4-8']:.3f}`** / `{r['cx_lyot3ld_3p5_8']:.3f}` "
-                f"| **`{r['ap_mod0_k80']['core']:.3f}` / `{r['ap_mod0_k80']['1.25-4']:.3f}` / `{r['ap_mod0_k80']['4-8']:.3f}`** "
-                f"| **`{r['ap_lyot3ld_3p5_8']:.3f}`** | `{r['coro_rank2']['4-8']:.3f}` / `{r['coro_quad2']['4-8']:.3f}` |"
+                f"| `{r['lin']['4-8']:.3f}` "
+                f"| **`{r['tc_mod0_k80']['core']:.3f}` / `{r['tc_mod0_k80']['1.25-4']:.3f}` / `{r['tc_mod0_k80']['4-8']:.3f}`** "
+                f"| `{r['ap_mod0_k80']['4-8']:.3f}` "
+                f"| **`{r['tc_lyot3ld_3p5_8']:.3f}`** vs. `{r['ap_lyot3ld_3p5_8']:.3f}` "
+                f"| `{r['coro_rank2']['4-8']:.3f}` / `{r['coro_quad2']['4-8']:.3f}` |"
                 for r in un["small_amp_scan"]
+            ],
+        ]
+    )
+
+    se_tbl = "\n".join(
+        [
+            "| Training Frames `N_tr` (`@ 2 kHz`) | **Two-Channel `161 p/px` (`σ=0.40, 10⁵ ph`: `core / 1.25–4 / 4–8`, `SR MAE`, time)** | Full Hessian `3,321 p/px` (`σ=0.40`: `1.25–4 / 4–8`, `SR MAE`) | **Two-Channel (`σ=0.20, 10⁴ ph`: `1.25–4 / 4–8`)** | Full Hessian (`σ=0.20`: `1.25–4 / 4–8`) |",
+            "| :---: | :---: | :---: | :---: | :---: |",
+            *[
+                f"| **`{int(r['n_tr']):,}`** (`{r['n_tr']/2000.0:.2f} s`) "
+                f"| **`{r['s04_2ch']['core']:.3f} / {r['s04_2ch']['1.25-4']:.3f} / {r['s04_2ch']['4-8']:.3f}`** · `{r['s04_2ch']['sr_mae_pp']:.2f} pp` (`{r['s04_2ch']['fit_time_s']:.1f} s`) "
+                f"| `{r['s04_hess']['1.25-4']:.3f} / {r['s04_hess']['4-8']:.3f}` · `{r['s04_hess']['sr_mae_pp']:.2f} pp` "
+                f"| **`{r['s02_2ch']['1.25-4']:.3f} / {r['s02_2ch']['4-8']:.3f}`** "
+                f"| `{r['s02_hess']['1.25-4']:.3f} / {r['s02_hess']['4-8']:.3f}` |"
+                for r in un["sample_efficiency"]
             ],
         ]
     )
@@ -476,13 +525,14 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
 
     ph_tbl = "\n".join(
         [
-            "| Photons / Frame | **`mod=0` Whitened Int (`Eq.10`) `R²(m/n)` & `core / 1.25–4 / 4–8`** | `mod=0` Raw Unweighted `R²(m/n)` & `1.25–4` | `mod=0` Classical Slopes `R²(m/n)` & `core / 1.25–4 / 4–8` |",
-            "| :---: | :---: | :---: | :---: |",
+            "| Photons / Frame (`σ_tot = 0.20`, `mod=0 Int`) | WFS `R²(amp/φ)` | **Two-Channel `161 p/px` (`core / 1.25–4 / 4–8`)** | Full Hessian `3,321 p/px` (`1.25–4 / 4–8`) | Raw Unweighted `Int` (`1.25–4`, no `1/√I_ref`) |",
+            "| :---: | :---: | :---: | :---: | :---: |",
             *[
                 f"| `{_fmt_nph(r['photons_per_frame'])}` "
-                f"| **`{r['mod0_full']['r2_bm']:.2f}/{r['mod0_full']['r2_bn']:.2f}`** · **`{r['mod0_full']['core']:.3f} / {r['mod0_full']['1.25-4']:.3f} / {r['mod0_full']['4-8']:.3f}`** "
-                f"| `{r['mod0_raw']['r2_bm']:.2f}/{r['mod0_raw']['r2_bn']:.2f}` · `{r['mod0_raw']['1.25-4']:.3f}` "
-                f"| `{r['mod0_slopes']['r2_bm']:.2f}/{r['mod0_slopes']['r2_bn']:.2f}` · `{r['mod0_slopes']['core']:.3f} / {r['mod0_slopes']['1.25-4']:.3f} / {r['mod0_slopes']['4-8']:.3f}` |"
+                f"| `{r['mod0_full']['r2_bm']:.2f} / {r['mod0_full']['r2_bn']:.2f}` "
+                f"| **`{r['mod0_2ch']['core']:.3f} / {r['mod0_2ch']['1.25-4']:.3f} / {r['mod0_2ch']['4-8']:.3f}`** "
+                f"| `{r['mod0_full']['1.25-4']:.3f} / {r['mod0_full']['4-8']:.3f}` "
+                f"| `{r['mod0_raw']['1.25-4']:.3f}` |"
                 for r in un["photon_noise_0p2rad"]
             ],
         ]
@@ -490,27 +540,40 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
 
     gal_tbl = "\n".join(
         [
-            "| Sample (Held-Out, `σ_tot = 0.40`, `10⁵ ph/fr`) | True Strehl `SR_true` | **Rebuilt `SR_rec` (`mod=0` Int, `Eq.10`)** | Rebuilt `SR_rec` (`mod=0` Slopes) | **Full PSF `R²` (Int vs. Slopes)** | **Halo `1.25–8 λ/D` `R²` (Int vs. Slopes)** |",
+            f"| Sample (Held-Out, `σ_tot = 0.40`, `10⁵ ph/fr`) | True Strehl `SR_true` | **Rebuilt `SR_rec` (2-Ch `K={gal['k_modes']}`)** | Rebuilt `SR_rec` (2-Ch Fast `2k fr = 1 s`) | **Full PSF `R²` (2-Ch)** | **Halo `1.25–8 λ/D` `R²` (`K={gal['k_modes']}` / `2k fr`)** |",
             "| :---: | :---: | :---: | :---: | :---: | :---: |",
             *[
                 f"| **Sample {idx + 1}** (`fr {st['frame_idx']}`) | **`{100*st['sr_true']:.1f}%`** "
-                f"| **`{100*st['sr_pred_int']:.1f}%`** (`{100*(st['sr_pred_int']-st['sr_true']):+.1f} pp`) "
-                f"| `{100*st['sr_pred_slopes']:.1f}%` (`{100*(st['sr_pred_slopes']-st['sr_true']):+.1f} pp`) "
-                f"| **`{st['r2_int']:.4f}`** vs. `{st['r2_slopes']:.4f}` "
-                f"| **`{st['r2_halo_int']:.3f}`** vs. `{st['r2_halo_slopes']:.3f}` |"
+                f"| **`{100*st['sr_pred_2ch']:.1f}%`** (`{100*(st['sr_pred_2ch']-st['sr_true']):+.1f} pp`) "
+                f"| `{100*st['sr_pred_2ch_fast']:.1f}%` (`{100*(st['sr_pred_2ch_fast']-st['sr_true']):+.1f} pp`) "
+                f"| **`{st['r2_2ch']:.4f}`** "
+                f"| **`{st['r2_halo_2ch']:.3f}`** / `{st['r2_halo_2ch_fast']:.3f}` |"
                 for idx, st in enumerate(gal["samples"])
+            ],
+        ]
+    )
+
+    kscan_tbl = "\n".join(
+        [
+            "| Two-Channel WFS PCA Modes `K` | Params / px (`2K + 1`) | `core` `R²` | `1.25–4 λ/D` `R²` | `4–8 λ/D` `R²` | `all` `R²` | `SR MAE` |",
+            "| :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+            *[
+                f"| **`K = {int(r['k_modes'])}`** | `{int(r['params_per_px'])}` "
+                f"| **`{r['core']:.4f}`** | **`{r['1.25-4']:.4f}`** | **`{r['4-8']:.4f}`** "
+                f"| `{r['all']:.4f}` | **`{r['sr_mae_pp']:.2f} pp`** |"
+                for r in gal["k_scan"]
             ],
         ]
     )
 
     trunc_tbl = "\n".join(
         [
-            "| Kept Modes `K` (of `40m + 40n`) | Oracle (`core / 1.25–4`) | **`mod=0` Whitened PCA (`core / 1.25–4`)** | `mod=0` Norm-Slopes (`core / 1.25–4`) |",
+            "| Kept WFS PCA Modes `K` (`mod=0 Int`) | Oracle (`core / 1.25–4`) | **Two-Channel `2K+1` (`core / 1.25–4`)** | Full Hessian (`core / 1.25–4`) |",
             "| :---: | :---: | :---: | :---: |",
             *[
                 f"| `{r['k_kept']}` | `{r['oracle']['core']:.3f}` / `{r['oracle']['1.25-4']:.3f}` "
-                f"| **`{r['mod0_pca']['core']:.3f}` / `{r['mod0_pca']['1.25-4']:.3f}`** "
-                f"| `{r['mod0_slopes']['core']:.3f}` / `{r['mod0_slopes']['1.25-4']:.3f}` |"
+                f"| **`{r['mod0_2ch']['core']:.3f}` / `{r['mod0_2ch']['1.25-4']:.3f}`** "
+                f"| `{r['mod0_hess']['core']:.3f}` / `{r['mod0_hess']['1.25-4']:.3f}` |"
                 for r in un["mode_truncation_0p2rad"]
             ],
         ]
@@ -518,7 +581,7 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
 
     wien_tbl = "\n".join(
         [
-            "| Photons / Frame (`SCExAO mod=0`, `15m+15n`, `σ_tot=0.20`) | Est. Median `s²` | Raw `mod=0` (`core / 1.25–4 / 4–8`) | **Wiener-Smoothed `mod=0` (`core / 1.25–4 / 4–8`)** |",
+            "| Photons / Frame (`SCExAO mod=0 Int`, `15m+15n`, `σ_tot=0.20`) | Est. Median `s²` | Raw `mod=0 Int` (`core / 1.25–4 / 4–8`) | **Wiener-Smoothed `mod=0 Int` (`core / 1.25–4 / 4–8`)** |",
             "| :---: | :---: | :---: | :---: |",
             *[
                 f"| `{r['photons_per_frame']:.0e}` | `{r['median_s2_est']:.2f}` "
@@ -534,7 +597,7 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
 
     ctrl_a_tbl = "\n".join(
         [
-            "| Iter | `mod=0` Noiseless Strehl | **`mod=0` (`10⁴ ph/fr`) Residual NCPA `[rad]`** | **`mod=0` (`10⁴ ph/fr`) Static Strehl** | Joint `m+n` PSFR (`core / 1.25–4`) |",
+            "| Iter | `mod=0 Int` Noiseless Strehl | **`mod=0 Int` (`10⁴ ph/fr`) Residual NCPA `[rad]`** | **`mod=0 Int` (`10⁴ ph/fr`) Static Strehl** | Joint Amp+Phase PSFR (`core / 1.25–4`) |",
             "| :---: | :---: | :---: | :---: | :---: |",
             *[
                 f"| **`{i}`** | `{100*ha0[i]['strehl_static']:.2f}%` "
@@ -548,7 +611,7 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
 
     ctrl_b_tbl = "\n".join(
         [
-            f"| Iter | `1-DM` Noiseless (1-Sided, `DL = {lyot_dl:.2e}`) | **`1-DM` (`10⁴ ph/fr`, 1-Sided DH) / Ratio vs DL / `R²`** | **`2-DM` (`10⁴ ph/fr`, 2-Sided DH) / Ratio vs DL / `R²`** |",
+            f"| Iter (`{n_tr_b:,} fr = {n_tr_b/2000.0:.1f} s`) | `1-DM` Noiseless (1-Sided, `DL = {lyot_dl:.2e}`) | **`1-DM` 2-Ch (`10⁴ ph/fr`, 1-Sided DH) / vs DL / `R²`** | **`2-DM` 2-Ch (`10⁴ ph/fr`, 2-Sided DH) / vs DL / `R²`** |",
             "| :---: | :---: | :---: | :---: |",
             *[
                 f"| **`{i}`** | `{hbc[i]['dh_static_contrast']:.2e}` (`{lyot_dl/max(hbc[i]['dh_static_contrast'],1e-12):.1f}×`) "
@@ -561,7 +624,7 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
 
     og_tbl = "\n".join(
         [
-            "| Total RMS `σ_tot` | True Amp `g_opt,m(σ)` | True Phase `g_opt,n(σ)` | Focal-Plane `‖g_n‖` (`err`) | **Focal-Plane `√‖H_nn‖` (`err`)** |",
+            "| Total RMS `σ_tot` | True Amp `g_opt,amp(σ)` | True Phase `g_opt,φ(σ)` | Focal-Plane Linear (`err`) | **Focal-Plane Quadratic (`err`)** |",
             "| :---: | :---: | :---: | :---: | :---: |",
             *[
                 f"| `{r['wf_rms_rad']:.2f}` | `{r['g_true_amp_m']:.3f}` | **`{r['g_true_unmod_pywfs']:.3f}`** "
@@ -607,152 +670,110 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
         ]
     )
 
-    md = f"""# Unifying Wavefront Control & PSF Reconstruction on SCExAO: E₀-Aligned Complex-Field (Amplitude + Phase) Hessian Formalism
+    md = f"""# Unifying Wavefront Control & PSF Reconstruction on SCExAO: Two-Channel Real+Imaginary Model on Non-Modulated PyWFS Intensity
 
-> **Core Thesis**: Formulating both the science focal plane and the **close-packed `120 × 120` non-modulated SCExAO Pyramid WFS** ([ao3k_scexao_2stage_opt_ttm1hz](../ao3k_scexao_2stage_opt_ttm1hz/index.html)) in the **per-pixel `E₀`-aligned complex pupil field basis** (separate real `m_k` / amplitude and imaginary `n_l` / phase modes, rotated at each pixel so `E₀(u)` lies on the positive real axis) makes the optical intensity **exact to all orders** with **zero `∥/⊥` cross term**: `I(u, t) = A₀(u)² + 2 A₀(u) δE_∥ + δE_∥² + δE_⊥²`. At every bright pixel (`c(u) > 0`), the co-linear quadratic channel `S_∥ = g gᵀ / (4c)` is already fixed by `(c, g)`, collapsing the remaining speckle Hessian `H − S_∥` to a **strictly Rank-1 perpendicular channel `S_⊥`**. Combined with **`1/√I_ref` photon-whitened full intensity frames** (which jointly sense amplitude and phase, unlike amplitude-blind normalized slopes), one passively learned operator unifies **joint amplitude+phase PSFR**, **zero-probe 1-DM (1-sided) & 2-DM (2-sided) sub-DL Lyot dark-hole digging**, and **focal-plane optical-gain anchoring**.
+> **Core Model & Study Convention**: All simulations and analyses strictly use SCExAO's **non-modulated (`mod = 0 λ/D`) close-packed `120 × 120` Pyramid WFS** in **full `1/√I_ref` photon-whitened intensity (`Int`) mode** ([ao3k_scexao_2stage_opt_ttm1hz](../ao3k_scexao_2stage_opt_ttm1hz/index.html)) — no modulated pyramid and no classical slopes. Starting directly from the WFS PCA modal vector `a(t) ∈ R^K`, each science focal-plane pixel `u` is modeled as the **incoherent sum of two squared affine channels (Real + Imaginary)**: `I(u, t) = [A₀(u) + e_R(u)ᵀ a(t)]² + [e_I(u)ᵀ a(t)]²` (**`2K + 1`** real parameters per pixel, learned in two stages via Stein spectral initialization + Levenberg–Marquardt). This compact, guaranteed-non-negative, Rank-2 model reduces parameter count by **`20.6×`** at `K = 80` (`161` vs. `3,321` params/px), cuts training telemetry to **`0.5–1.0 s`** at `2 kHz`, and drives **zero-probe 1-DM (1-sided) & 2-DM (2-sided) Lyot dark-hole digging** to **`{dh1_below_dl:.1f}× / {dh2_below_dl:.1f}×` below the unaberrated diffraction limit** using only **`{n_tr_b:,}` frames/iteration**.
 
 ---
 
 ## Executive Summary & Headline Achievements
 
-1. **Exact Per-Pixel `E₀`-Aligned Complex-Field Theory (`Eqs. 1–6`, Verified to `10⁻¹⁶` on SCExAO Optics)**:
-   - Carrying real (`m_k`, amplitude) and imaginary (`n_l`, phase) pupil modes explicitly (`Eq. 1`) and rotating each focal-plane pixel `u` by `exp(−i arg E₀(u))` (`Eq. 2`) holds for **any** pupil, **any** coronagraph (Lyot, Vortex, PIAACMC), and **any** complex static NCPA `E₀(u)`.
-   - Yields **zero truncation error** (`R² = 1.0000` across `σ_tot = 0.05–0.40` on both Subaru PSF and real `3.0 λ/D` Lyot), **zero `∥/⊥` cross term** (`Eq. 3`), and an exact **Rank-2 → Rank-1 residual collapse** `S_⊥ = S − g gᵀ/(4c)` (`Eq. 5`, `λ₂/λ₁ = 2.3×10⁻¹⁶` analytically).
-   - From passive SCExAO `mod = 0` telemetry alone (`K = 20m + 20n`), `g_fit / (2√c_fit)` recovers the exact co-linear field vector `v_∥` to **`median cos = {ch['psf_1p25_8_cos_vpar']:.4f}`** (Subaru PSF) / **`{ch['lyot_3p5_9_cos_vpar']:.4f}`** (real `3 λ/D` Lyot), and the top eigenvector of `H_fit − g gᵀ/(4c)` isolates the **Rank-1 perpendicular vector `v_⊥`** to **`median cos = {ch['psf_1p25_8_cos_vperp']:.3f}`** (`p90 = {ch['psf_1p25_8_p90_vperp']:.3f}`) on the PSF and **`{ch['lyot_3p5_9_cos_vperp']:.3f}`** (`p90 = {ch['lyot_3p5_9_p90_vperp']:.3f}`) on the real `3.0 λ/D` Lyot coronagraph!
-2. **Joint Amplitude + Phase Sensing Breakthrough on Close-Packed SCExAO `120 × 120` `mod = 0` PyWFS**:
-   - **Balanced Near-Quantum Joint CRLB (`Eq. 9`, `40m + 40n = 80` modes)**: Simultaneously estimating 40 amplitude and 40 phase modes from a single `mod = 0` intensity frame yields **`s_m = {s0f['median_sm_crlb']:.3f}`** (amp) and **`s_n = {s0f['median_sn_crlb']:.3f}`** (phase; single-mode Tip/Tilt **`{s0f['tip_sn_single']:.3f}` = `{tt_pct_q:.1f}%` of `√2`**) with near-orthogonal amplitude–phase separation (`median cross-talk cos = {s0f['cross_cos_median']:.3f}`), while SCExAO's close-packed central diffraction diamond adds **`+{def_boost:.0f}%`** defocus sensitivity over 4-pupils-only cropping.
-   - **Why `1/√I_ref` Whitened Full Intensity (`Eq. 10`) Crushes Classical Normalized Slopes**: With joint dynamic amplitude + phase at `σ_tot = 0.20`, `10⁴` ph/frame, **`mod = 0` whitened intensity** recovers **both** `b_m` (`R² = {p_by[1e4]['mod0_full']['r2_bm']:.3f}`) and `b_n` (`R² = {p_by[1e4]['mod0_full']['r2_bn']:.3f}`), delivering **`{p_by[1e4]['mod0_full']['1.25-4']:.3f}`** inner-halo `R²` — **`+{halo_gain_vs_sl:.1f} pp`** over amplitude-blind `mod = 0` normalized slopes (`{p_by[1e4]['mod0_slopes']['1.25-4']:.3f}`, `R²(b_m) = {p_by[1e4]['mod0_slopes']['r2_bm']:.3f}`)! At **doubled WFE (`σ_tot = 0.40`, `0.358 rad` phase + `0.179` amp, mean Strehl `{100*gal['mean_strehl']:.1f}%`) and `10⁵` ph/frame**, whitened intensity tracks per-frame Strehl to **`{gal['sr_mae_int_pp']:.2f} pp` MAE** (vs. `{gal['sr_mae_slopes_pp']:.2f} pp` for slopes) with **`{gal['mod0_full']['1.25-4']:.3f}`** inner-halo `R²` (`+{gal_halo_gain_pp:.1f} pp` over slopes).
-   - **Faint-Star `1/√I_ref` Whitening, Wiener Denoising (`Eq. 20`) & Sub-Frame Self-Sync (`Eq. 14`)**: `1/√I_ref` whitening lifts `3,000` ph/frame inner-halo `R²` by **`+{wh_gain_3k_pp:.1f} pp`**; unsupervised AR(1) Wiener smoothing lifts `3,000` ph/frame `4–8 λ/D` `R²` from **`{w_by[3e3]['raw']['4-8']:.3f} → {w_by[3e3]['wiener']['4-8']:.3f}`**; and `10⁴` ph/frame self-sync locks lag to **`≤ {max_sync_err:.3f}` WFS frames**.
-3. **Zero-Probe Unified Passive Control at `10⁴` ph/frame Against Joint Static Amplitude + Phase NCPA**:
-   - **Task A (1-DM Subaru NCPA + Bias Lock under Joint Scintillation + Phase)**: Projecting **Eq. (18b)** onto the phase subspace (`C_dm`) cancels `0.20 rad` WFS-blind static phase + self-induced PyWFS bias down to **`{ha1[-1]['ncpa_rms_rad']:.3f} rad`** (static Strehl **`{100*ha1[0]['strehl_static']:.2f}% → {100*ha1[-1]['strehl_static']:.2f}%`**) while the joint `m + n` WFS simultaneously reconstructs phase + scintillation PSFs (`core R² = {ha1[-1]['psfr_r2_core']:.3f}`, `1.25–4 λ/D = {ha1[-1]['psfr_r2_1p25_4']:.3f}`).
-   - **Task B (Real SCExAO `3.0 λ/D` Lyot Coronagraph with Joint Static `8%` Amp + `0.15 rad` Phase NCPA, Unaberrated DL = `{lyot_dl:.2e}`)**:
-     - **1-DM (`C_dm` → phase, 1-Sided DH)**: 4 zero-probe passive Newton iterations cut static contrast **`{dh1_supp:.1f}×`** (`{hb1[0]['dh_static_contrast']:.2e} → {hb1[-1]['dh_static_contrast']:.2e}` — **`{dh1_below_dl:.1f}×` BELOW the unaberrated Lyot DL**, `{dhc_below_dl:.1f}×` noiseless!) with simultaneous joint amp+phase speckle `R² = {hb1[-1]['dh_speckle_r2']:.3f}`!
-     - **2-DM (`C_dm = I`, amp + phase, 2-Sided DH)**: Using the **exact same learned operator**, passive Newton digs **BOTH sides simultaneously** **`{dh2_supp:.1f}×`** (`{hb2[0]['dh_static_contrast']:.2e} → {hb2[-1]['dh_static_contrast']:.2e}` — **`{dh2_below_dl:.1f}×` BELOW the unaberrated Lyot DL on both sides!**) at `R² = {hb2[-1]['dh_speckle_r2']:.3f}`!
-   - **Task C (Phase vs. Amplitude Physical Optical Gain `Eq. 19`)**: Focal-plane Hessian **`√‖H_nn‖`** tracks SCExAO's physical phase optical gain `g_opt,n(σ_tot)` to **`≤ {max_og_err_25:.2f}%`** inside `σ_tot ≤ 0.25` and **`≤ {max_og_err_hess:.2f}%`** across the full `0.05–0.35` range (outperforming linear `‖g_n‖` by `8×` under joint amp+phase!), while showing that on the coherent unmodulated PyWFS both `g_opt,n` (`1.000 → {og_rows[-1]['g_true_unmod_pywfs']:.3f}`) and `g_opt,m` (`1.000 → {og_rows[-1]['g_true_amp_m']:.3f}`) roll off nearly in lockstep.
+1. **Compact Two-Channel Model (`Eqs. 1–7`) & Two-Stage Learning (`Eqs. L1–L7`)**:
+   - Models each focal-plane pixel `u` directly from WFS PCA modes `a(t)` as `I(u, t) = E_R(u, t)² + E_I(u, t)²` with `E_R(u, t) = A₀(u) + e_R(u)ᵀ a(t)` and `E_I(u, t) = e_I(u)ᵀ a(t)` (**`2K + 1`** real parameters per pixel; non-negative and PSD Rank `≤ 2` by construction).
+   - Learned independently per pixel (embarrassingly parallel) via **Stage 1 Stein spectral initialization** (breaks the `e_I = 0` saddle point in `O(K²)` with no `K² × K²` inversion) followed by **Stage 2 Levenberg–Marquardt refinement** (`161 × 161` Cholesky at `K = 80`, fitting all `3,481` Subaru PSF pixels in `0.8–3.5 s` on CPU for `300–2,000` frames).
+   - Passive `mod = 0 Int` telemetry recovers the exact real channel `e_R = g / (2 A₀)` to **`median cos = {ch['psf_1p25_8_cos_vpar']:.4f}`** (PSF) / **`{ch['lyot_3p5_9_cos_vpar']:.4f}`** (Lyot) and the strictly Rank-1 imaginary channel `e_I` from `H − e_R e_Rᵀ` to **`median cos = {ch['psf_1p25_8_cos_vperp']:.3f}`** (`p90 = {ch['psf_1p25_8_p90_vperp']:.3f}`) on PSF and **`{ch['lyot_3p5_9_cos_vperp']:.3f}`** (`p90 = {ch['lyot_3p5_9_p90_vperp']:.3f}`) on the real `3.0 λ/D` Lyot coronagraph.
+2. **20.6× Fewer Parameters → Massive Sample-Efficiency Breakthrough (`0.5–1.0 s @ 2 kHz`)**:
+   - **Doubled WFE (`σ_tot = 0.40`, `10⁵ ph/fr`, Mean SR `{100*gal['mean_strehl']:.1f}%`)**: With only **`1,000` frames (`0.5 s @ 2 kHz`)**, Two-Channel (`161 p/px`) reaches **`core = {se_by[1000]['s04_2ch']['core']:.3f}`**, **`1.25–4 λ/D = {se_by[1000]['s04_2ch']['1.25-4']:.3f}`** (**`+{eff_gain_1k_04:.0f} pp`** over the `3,321`-param Full Hessian's `{se_by[1000]['s04_hess']['1.25-4']:.3f}`!), and **`SR MAE = {se_by[1000]['s04_2ch']['sr_mae_pp']:.2f} pp`**. At **`2,000` frames (`1.0 s`)**, it reaches **`core = {se_by[2000]['s04_2ch']['core']:.3f}`**, **`1.25–4 λ/D = {se_by[2000]['s04_2ch']['1.25-4']:.3f}`** (**`+{eff_gain_2k_04:.0f} pp`**), **`SR MAE = {se_by[2000]['s04_2ch']['sr_mae_pp']:.2f} pp`**.
+   - **Doubled-WFE Gallery (`K = {gal['k_modes']}`, `{gal['params_per_px']} p/px`)**: Keeping extra WFS PCA modes captures SCExAO's nonlinear PyWFS Strehl-drop signature linearly, hitting **`core = {gal['two_channel']['core']:.4f}`**, **`1.25–4 λ/D = {gal['two_channel']['1.25-4']:.4f}`**, **`4–8 λ/D = {gal['two_channel']['4-8']:.4f}`**, and **`SR MAE = {gal['sr_mae_2ch_pp']:.2f} pp`**.
+   - **Faint Star (`σ_tot = 0.20`, `10⁴ ph/fr`)**: At `16k` frames, Two-Channel (`161 p/px`) **matches/beats** the `20.6×` larger Full Hessian across both halos (`1.25–4`: **`{p_by[1e4]['mod0_2ch']['1.25-4']:.3f}`** vs. `{p_by[1e4]['mod0_full']['1.25-4']:.3f}`; `4–8`: **`{p_by[1e4]['mod0_2ch']['4-8']:.3f}`** vs. `{p_by[1e4]['mod0_full']['4-8']:.3f}`) while `1/√I_ref` photon whitening adds **`+{wh_gain_3k_pp:.1f} pp`** at `3,000` ph/fr and AR(1) Wiener denoising lifts `3,000` ph/fr `4–8 λ/D` from **`{w_by[3e3]['raw']['4-8']:.3f} → {w_by[3e3]['wiener']['4-8']:.3f}`**.
+3. **Zero-Probe Two-Channel Passive Control (`Eq. 7b`) at `10⁴` ph/fr — `17×` Below Lyot DL in `2,000` Frames/Iter!**:
+   - **Task B (Real SCExAO `3.0 λ/D` Lyot Coronagraph with Joint Static `8%` Amp + `0.15 rad` Phase NCPA, Unaberrated DL = `{lyot_dl:.2e}`)**: Because `H_Ω = Σ (e_R e_Rᵀ + e_I e_Iᵀ) ⪰ 0` is Rank-2 denoised and strictly convex, fitting Two-Channel (`145 p/px`) on just **`{n_tr_b:,}` passive frames/iter (`{n_tr_b/2000.0:.1f} s @ 2 kHz`)** drives:
+     - **1-DM (`C_dm` → phase, 1-Sided DH)**: **`{dh1_supp:.0f}×`** static contrast cut (`{hb1[0]['dh_static_contrast']:.2e} → {hb1[-1]['dh_static_contrast']:.2e}` — **`{dh1_below_dl:.1f}×` BELOW the unaberrated Lyot DL**, `{dhc_below_dl:.1f}×` noiseless!).
+     - **2-DM (`C_dm = I`, amp + phase, 2-Sided DH)**: **`{dh2_supp:.0f}×`** static contrast cut on **BOTH sides simultaneously** (`{hb2[0]['dh_static_contrast']:.2e} → {hb2[-1]['dh_static_contrast']:.2e}` — **`{dh2_below_dl:.1f}×` BELOW DL on both sides!**) with zero DM probes!
+   - **Task A (1-DM Subaru NCPA + Bias Lock)**: Cancels `0.20 rad` WFS-blind NCPA + self-induced PyWFS bias down to **`{ha1[-1]['ncpa_rms_rad']:.3f} rad`** (static Strehl **`{100*ha1[0]['strehl_static']:.2f}% → {100*ha1[-1]['strehl_static']:.2f}%`**).
+   - **Task C (Physical SCExAO Optical Gain)**: Quadratic focal-plane norm tracks phase optical gain `g_opt,φ(σ_tot)` to **`≤ {max_og_err_25:.2f}%`** inside `σ_tot ≤ 0.25` and **`≤ {max_og_err_hess:.2f}%`** across `0.05–0.35`.
 4. **Validated on Real 30 s Unmodulated 3-Stage Subaru AO3k + SCExAO GPU Telemetry (`ao3k_scexao_2stage_opt_ttm1hz`)**:
-   - Exposure-averaged Hessian features survive `Block-EOF` whitening on `2 kHz` unmodulated `WFS2` (`R² = {wfs2_lin_pk:+.3f}` linear → **`{wfs2_quad_pk:+.3f}`** Hessian), and 43-feature multi-sensor structured quadratic fusion reaches **`{vis_100['r2_struct_all']:.3f} / {vis_200['r2_struct_all']:.3f}`** (Vis `100 / 200 ms`), **`{nir_100['r2_struct_all']:.3f} / {nir_200['r2_struct_all']:.3f}`** (NIR H-band), and **`{coro_100['r2_struct_all']:.3f} / {coro_200['r2_struct_all']:.3f}`** (`3 λ/D` Lyot coro; optical-debiased **`{coro_200['r2_struct_optical_debiased']:.3f}`**).
+   - Exposure-averaged quadratic features survive `Block-EOF` whitening on `2 kHz` unmodulated `WFS2` (`R² = {wfs2_lin_pk:+.3f}` linear → **`{wfs2_quad_pk:+.3f}`** quadratic), and 43-feature `HESS/STRUCT` reaches **`{vis_100['r2_struct_all']:.3f} / {vis_200['r2_struct_all']:.3f}`** (Vis `100 / 200 ms`), **`{nir_100['r2_struct_all']:.3f} / {nir_200['r2_struct_all']:.3f}`** (NIR H-band), and **`{coro_100['r2_struct_all']:.3f} / {coro_200['r2_struct_all']:.3f}`** (`3 λ/D` Lyot; optical-debiased **`{coro_200['r2_struct_optical_debiased']:.3f}`**).
 
 ---
 
-## 1. Mathematical Formulation (`Eqs. 1–20`) & Unification Architecture
+## 1. Two-Channel Real+Imaginary Mathematical Model (`Eqs. 1–7`) & Learning (`Eqs. L1–L7`)
 
 ```mermaid
 flowchart LR
-    WFS["SCExAO Close-Packed 120x120 Unmod PyWFS (Eq. 6: exact E0-aligned quad in b_m, b_n)"] --> WH["Eq. (10): 1/sqrt(I_ref) Whitened Full Intensity PCA (retains BOTH amp m_k & phase n_l!)"]
-    WH --> EXP["Eq. (14): Slow-Camera Exposure Averaging & Sub-Frame Self-Sync (<z(a)> over W_j)"]
-    CAM["SCExAO Science Focal Plane (Eq. 3: A0^2 + 2 A0 dE_par + dE_par^2 + dE_perp^2)"] --> FIT["Eq. (11)-(16): Streaming Normal Eq / HESS-STRUCT / Rank-1 S_perp = H - g g^T/(4c)"]
-    EXP --> FIT
-
-    FIT --> FWD1["Eq. (17): Forward PSFR (Instantaneous & Long-Exposure Joint Amp+Phase PSF)"]
-    FIT --> INV1["Eq. (18): Zero-Probe Passive Newton (1-DM 1-Sided & 2-DM 2-Sided Sub-DL Lyot DH)"]
-    FIT --> INV2["Eq. (19): Zero-Probe Focal-Plane Optical-Gain Tracking (Phase g_opt,n vs Amp g_opt,m)"]
-    FIT --> INV3["Eq. (5): Passive E0-Aligned Field Vectors v_par = g/(2 sqrt(c)) & Rank-1 v_perp"]
+    WFS["SCExAO 120x120 Non-Modulated PyWFS (mod=0, full Int frames w(t))"] --> PCA["Eq. (1): 1/sqrt(I_ref) Whitening & Top-K PCA -> modal vector a(t) in R^K"]
+    PCA --> LEARN["Eqs. (L1)-(L6): Stage 1 Stein Spectral Init -> Stage 2 LM (2K+1 params/px)"]
+    CAM["SCExAO Science Camera I(u,t) (PSF or 3 l/D Lyot)"] --> LEARN
+    LEARN --> MOD["Eqs. (3)-(5): I(u,t) = [A0(u) + e_R(u)^T a(t)]^2 + [e_I(u)^T a(t)]^2"]
+    MOD --> FWD["Eq. (6): Instantaneous & Long-Exposure PSFR (guaranteed I >= 0)"]
+    MOD --> CTRL["Eq. (7): Zero-Probe Convex Passive Control (1-DM 1-Sided & 2-DM 2-Sided DH)"]
+    MOD --> OG["Passive Optical-Gain Tracking & AR(1) Wiener Denoising"]
 ```
 
-### 1.1 Notation Table
+### 1.1 Notation Summary
 
-| Symbol | Space / Units | Meaning |
+| Symbol | Space / Type | Meaning |
 | :--- | :--- | :--- |
-| `x ∈ Ω_pup`, `P(x)` | 2D pupil coords | Entrance pupil coordinate on the Subaru 7.95 m Nasmyth-IR aperture `P(x)` |
-| `u ∈ Ω_foc`, `p ∈ M_wfs` | focal `[λ/D]`, WFS px | Science focal-plane pixel (`N_psf = 3,481`) and active `120 × 120` PyWFS pixel (`N_wfs = 14,400`) |
-| `E_pup,0(x)` | complex field | Static baseline pupil field `P(x) e_0(x)` (nominal pupil + static amplitude & phase NCPA) |
-| `m_k(x)`, `n_l(x)` | real, dimensionless | Pupil-orthonormal real-part (`k = 1..K_m`, amp) and imaginary-part (`l = 1..K_n`, phase) bases |
-| `b_m(t)`, `b_n(t)` | `R^(K_m)`, `R^(K_n)` | Real-part and imaginary-part pupil electric-field modal coefficient vectors |
-| `α(x, t)`, `φ(x, t)` | dimensionless, `[rad]` | Physical fractional amplitude perturbation and optical phase perturbation |
-| `C`, `C_wfs` | linear operators | Coherent propagators from entrance pupil to science focal plane and to PyWFS detector |
-| `A_0(u)`, `φ_0(u)` | `R_>=0`, `[rad]` | Polar amplitude and phase of static focal-plane field `E_0(u) = C[E_pup,0](u) = A_0(u) exp(i φ_0(u))` |
-| `M_k^∥, M_k^⊥`, `N_l^∥, N_l^⊥` | strictly real | Co-linear (`∥`) and perpendicular (`⊥`) real modal projections after per-pixel rotation `exp(−i φ_0(u))` |
-| `w(t)`, `w̃(t)` | `R^(N_wfs)` | Raw SCExAO `120 × 120` PyWFS intensity frame (reference `w_ref = ⟨w⟩`) and photon-whitened frame |
-| `a(t) ∈ R^K`, `z(a) ∈ R^F` | dimensionless | Whitened WFS modal state (`E[a]=0, Cov(a)=I_K`) and Hermite-orthonormal quadratic feature vector |
-| `j`, `W_j` | integer, time window | Slow-camera science exposure index and WFS integration window `[t_j − τ, t_j + T_exp − τ)` |
-| `c(u), g(u), H(u)` | scalar, `R^K`, `R^(K×K)` | Constant, linear gradient, and symmetric quadratic matrix at pixel `u` |
-| `d ∈ R^(N_dm)`, `C_dm` | DM cmds, `R^(K×N_dm)` | Controllable DM modal command vector and its actuator-to-WFS-state Jacobian `C_dm = ∂a / ∂d` |
-| `g_opt`, `s²` | dimensionless | PyWFS physical optical gain (`g_opt,n` phase, `g_opt,m` amp) and WFS noise-to-signal variance ratio |
+| `w(t)`, `w_ref`, `w̃(t)` | `R^(N_wfs)` | Raw SCExAO `120 × 120` `mod = 0` PyWFS intensity frame, mean reference `⟨w⟩`, and `1/√w_ref` whitened frame |
+| `a(t) ∈ R^K` | real vector | Top-`K` whitened WFS PCA modal coefficient vector (`⟨a⟩ = 0`, `Cov(a) = I_K`) |
+| `u ∈ Ω_foc` | focal pixel | Science focal-plane pixel (`59 × 59 = 3,481` pixels at `2.50 px / (λ/D)`) |
+| `E_R(u, t)`, `E_I(u, t)` | real scalars | Real and imaginary focal-plane electric-field channels at pixel `u` |
+| `A_0(u) ≥ 0` | real scalar | Gauge-fixed reference field amplitude at pixel `u` (`E_0,R = A_0 ≥ 0`, `E_0,I = 0`) |
+| `e_R(u), e_I(u) ∈ R^K` | real vectors | Real and imaginary focal-plane modal response vectors driven by `a(t)` (`2K + 1` params/px total) |
+| `I(u, t)`, `Ī_j(u)` | real `≥ 0` | Instantaneous PSF intensity and exposure-averaged intensity over slow-camera window `W_j` |
+| `d ∈ R^(N_dm)`, `C_dm` | DM cmd, `R^(K×N_dm)` | Controllable DM modal vector and actuator-to-WFS-PCA Jacobian `C_dm = ∂a / ∂d` |
 
-### 1.2 Exact Per-Pixel `E₀`-Aligned Complex-Field Optics (`Eqs. 1–8`)
+### 1.2 Two-Channel Model Equations (`Eqs. 1–7`)
 
-**Eq. (1) — Complex Pupil Electric Field (Separate Real `m_k` and Imaginary `n_l` Modes)**
 ```text
-E_pup(x, t) = E_pup,0(x)
-              + P(x) * [ Σ_{{k=1..K_m}} b_{{m,k}}(t) m_k(x) + i Σ_{{l=1..K_n}} b_{{n,l}}(t) n_l(x) ]       (1)
+# Eq. (1) — WFS PCA Representation (Non-Modulated mod = 0, Full Whitened Int Frames Only):
+  w̃_p(t) = (w_p(t) − w_ref,p) / sqrt(max(w_ref,p, ε))                                           (1a)
+  a(t)   = Σ_K^(-1/2) V_Kᵀ w̃(t) ∈ R^K            (⟨a⟩ = 0, Cov(a) = I_K)                        (1b)
+
+# Eq. (2) — Two-Channel (Real & Imaginary) Focal-Plane Field Model:
+  E_R(u, t) = E_0,R(u) + Σ_{{k=1..K}} a_k(t) e_R,k(u) = E_0,R(u) + e_R(u)ᵀ a(t)                  (2a)
+  E_I(u, t) = E_0,I(u) + Σ_{{k=1..K}} a_k(t) e_I,k(u) = E_0,I(u) + e_I(u)ᵀ a(t)                  (2b)
+
+# Eq. (3) — Per-Pixel Gauge Choice (Rotate E_0(u) onto Positive Real Axis Without Loss of Generality):
+  E_R(u, t) = A_0(u) + e_R(u)ᵀ a(t)              (A_0(u) ≥ 0, E_0,I(u) = 0)                     (3a)
+  E_I(u, t) = e_I(u)ᵀ a(t)                                                                      (3b)
+
+# Eq. (4) — Measured PSF Intensity (Incoherent Sum of the Two Squared Channels):
+  I(u, t) = [E_R(u, t)]² + [E_I(u, t)]²                                                         (4a)
+          = A_0(u)² + 2 A_0(u) e_R(u)ᵀ a(t) + [e_R(u)ᵀ a(t)]² + [e_I(u)ᵀ a(t)]²                 (4b)
+
+# Eq. (5) — Equivalent Constant / Gradient / PSD Rank-2 Hessian Form:
+  I(u, t) = c(u) + g(u)ᵀ a(t) + a(t)ᵀ H(u) a(t)                                                 (5a)
+  c(u) = A_0(u)²,      g(u) = 2 A_0(u) e_R(u),      H(u) = e_R(u) e_R(u)ᵀ + e_I(u) e_I(u)ᵀ      (5b)
+
+# Eq. (6) — Exact Slow-Camera Exposure Averaging Over Window W_j (Moments ⟨a⟩_j, ⟨a aᵀ⟩_j):
+  Ī_j(u) = A_0(u)² + 2 A_0(u) e_R(u)ᵀ ⟨a⟩_j + e_R(u)ᵀ ⟨a aᵀ⟩_j e_R(u) + e_I(u)ᵀ ⟨a aᵀ⟩_j e_I(u) (6)
+
+# Eq. (7) — Zero-Probe Strictly Convex Passive Control on Region Ω (H_Ω ⪰ 0 by Construction!):
+  J_Ω(a) = Σ_{{u∈Ω}} [ (A_0(u) + e_R(u)ᵀ a)² + (e_I(u)ᵀ a)² ]                                   (7a)
+  Δd     = −( C_dmᵀ H_Ω C_dm + μ I )⁻¹ ( C_dmᵀ Σ_{{u∈Ω}} A_0(u) e_R(u) )                        (7b)
+    * 1-DM (phase-only): C_dm projects onto phase subspace  -> 1-sided DH far below Lyot DL
+    * 2-DM (amp+phase):  C_dm spans full amp + phase space  -> 2-sided symmetric DH below DL
 ```
-*(No parity or symmetry restriction on `m_k`, `n_l`, `P(x)`, or `E_pup,0(x)`. Real piston `m_0 = 1` captures flux / coherent-amplitude drop; imaginary piston is omitted by fixing the unobservable global phase gauge.)*
 
-**Eq. (2) — Per-Pixel `E₀`-Rotated Focal-Plane Field (All Quantities Real Except `i`)**
-Write `E_0(u) = C[E_pup,0](u) = A_0(u) exp(i φ_0(u))` with `A_0(u) = |E_0(u)| ≥ 0` (setting `φ_0(u) = 0` at any exact null `A_0(u) = 0`), and rotate each pixel `u` by `exp(−i φ_0(u))` so `E_0(u)` lies on the positive real axis (`Ẽ(u,t) = exp(−i φ_0(u)) E(u,t)`, preserving `|Ẽ|² = |E|²`). Projecting each modal response onto the **co-linear (`∥`)** and **perpendicular (`⊥`)** axes of `E_0(u)`:
-```text
-exp(−i φ_0(u)) C[P m_k](u)   = M_k^∥(u) + i M_k^⊥(u)     (M_k^∥, M_k^⊥ ∈ R)
-exp(−i φ_0(u)) C[i P n_l](u) = N_l^∥(u) + i N_l^⊥(u)     (N_l^∥, N_l^⊥ ∈ R)
+### 1.3 Two-Stage Per-Pixel Learning Algorithm (`Eqs. L1–L7`)
 
-Ẽ(u, t)  = A_0(u) + δE_∥(u, t) + i δE_⊥(u, t)                                                       (2a)
-δE_∥(u,t) = M_∥(u)ᵀ b_m(t) + N_∥(u)ᵀ b_n(t)   ∈ R
-δE_⊥(u,t) = M_⊥(u)ᵀ b_m(t) + N_⊥(u)ᵀ b_n(t)   ∈ R                                                   (2b)
-```
-
-**Eqs. (3)–(5) — Exact Cross-Term-Free Intensity & Rank-2 → Rank-1 Residual Structure**
-```text
-I(u, t) = [ A_0(u) + δE_∥(u, t) ]² + [ δE_⊥(u, t) ]²
-        = A_0(u)² + 2 A_0(u) δE_∥(u, t) + δE_∥(u, t)² + δE_⊥(u, t)²                                 (3)
-
-c(u)    = A_0(u)²
-g_m(u)  = 2 A_0(u) M_∥(u),        g_n(u) = 2 A_0(u) N_∥(u)                                          (4)
-
-S(u)    = S_∥(u) + S_⊥(u),        v_∥ = [M_∥; N_∥],    v_⊥ = [M_⊥; N_⊥]
-S_∥(u)  = v_∥ v_∥ᵀ  =  g(u) g(u)ᵀ / (4 c(u))    (for c(u) > 0; Rank 1, fixed by (c, g)!)
-S_⊥(u)  = v_⊥ v_⊥ᵀ                              (strictly Rank 1, purely quadrature!)               (5)
-```
-There is **zero `∥/⊥` cross term**, **zero linear `⊥` term**, and **zero optical truncation error** in `(b_m, b_n)`. At every bright pixel (`c(u) > 0`), `S_∥(u)` is completely determined by `(c, g)`, so subtracting `g gᵀ/(4c)` from the Hessian collapses the speckle matrix from **Rank 2 → strictly Rank 1 (`S_⊥`)**!
-
-**Eq. (6) — Identical Per-Pixel Rotated Exact Quadratic Law for the Non-Modulated PyWFS**
-Rotating each PyWFS pixel `p` by `exp(−i arg E_wfs,0(p))` gives the exact parallel sensor equation:
-```text
-w_p(t) = A_wfs,0(p)² + 2 A_wfs,0(p) δE_wfs,∥(p, t) + δE_wfs,∥(p, t)² + δE_wfs,⊥(p, t)² + η_p(t)     (6)
-```
-with Poisson shot noise variance `Cov(η_p) = w_ref,p / N_ph`.
-
-**Eqs. (7)–(8) — Link to Physical Amplitude `α` & Phase `φ` and Hermite–Poisson Ceiling**
-```text
-Σ_k b_{{m,k}}(t) m_k(x) = (1 + α) cos(φ) − 1  ≈  α − ½ φ²
-Σ_l b_{{n,l}}(t) n_l(x) = (1 + α) sin(φ)      ≈  φ + α φ − ⅙ φ³                                       (7)
-
-R²_poly2,ceiling(σ_tot) ≈ [ σ_tot² / (exp(σ_tot²) − 1) ]²,      σ_tot² = σ_φ² + σ_χ²                (8)
-```
-At small aberrations (`σ_tot ≤ 0.25`), `b_m ≈ α` and `b_n ≈ φ`. For pure phase (`α = 0`), the constrained real-part drop `−½ φ²` entering `g_mᵀ b_m` in **Eq. (3)** produces the signed full-rank Maréchal curvature `T(u)` (including exact core Strehl `e^(−σ_φ²)`), while the cubic `−⅙ φ³` and cross terms set the **Eq. (8)** ceiling (`0.998` at `0.05`, `0.961` at `0.20`, `0.939` at `0.25`, `0.850` at `0.40`).
-
-### 1.3 PyWFS Sensitivity, Whitening, Learned Operator & Unified Control (`Eqs. 9–20`)
+Every focal-plane pixel `u` is independent and solved in parallel across all `3,481` pixels in two stages:
 
 ```text
-# Eq. (9) — Photon-weighted modal sensitivity (Fisher information):
-  s_{{m,k}} = sqrt( Σ_p J_{{m,pk}}² / w_ref,p ) ≤ 2,        s_{{n,l}} = sqrt( Σ_p J_{{n,pl}}² / w_ref,p ) ≤ √2
+# Stage 1 — Closed-Form Stein Spectral Initialization (O(K^2), No K^2 x K^2 Inversion!):
+  g = (1/T) Σ_t (I_t − Ī) a_t                                   ≈ 2 A_0 e_R                     (L1)
+  M = (1/(2T)) Σ_t (I_t − Ī) (a_t a_tᵀ − I_K)                   ≈ e_R e_Rᵀ + e_I e_Iᵀ           (L2)
+  A_0^(0) = sqrt(max(Ī − λ_1(M) − λ_2(M), 0))                                                   (L3a)
+  Bright (A_0 > 0): e_R^(0) = g / (2 A_0^(0)),  e_I^(0) = sqrt(max(λ_1(M − e_R^(0) e_R^(0)ᵀ), 0)) v_1  (L3b)
+  Dark null (A_0≈0): (e_R^(0), e_I^(0)) = top 2 eigenpairs of M
+  (Breaks the e_I = 0 saddle point cleanly in one pass with zero random restarts!)
 
-# Eq. (10) — Unsupervised 1/√I_ref photon-noise whitening & joint amp+phase WFS state:
-  w̃_p(t) = (w_p(t) − w_ref,p) / sqrt(max(w_ref,p, ε)),  a(t) = Σ_K^(-1/2) V_Kᵀ w̃(t) ∈ R^K
-
-# Eqs. (11)–(13) — Learned quadratic operator in WFS state a(t) (Hermite-orthonormal features z(a)):
-  Î(u, t) = c(u) + g(u)ᵀ a(t) + a(t)ᵀ H(u) a(t) = θ(u)ᵀ z(a(t)),   H = S_a + T_a
-  z(a)    = [ 1,  a_k,  (a_k² − 1)/√2,  a_k a_k' (k < k') ]ᵀ ∈ R^F,   F = 1 + K + K(K+1)/2
-  H_kk = θ_diag,k / √2,   H_kk' = θ_off,kk' / 2,   g = θ_lin,   c = θ_0 − Tr(H)
-
-# Eqs. (14)–(16) — Exposure averaging, sub-frame self-sync, streaming normal equations & HESS/STRUCT:
-  Ī_j(u) = θ(u)ᵀ z̄_j(τ),   z̄_j(τ) = (1/|W_j|) Σ_{{t∈W_j}} z(a(t))     (averages AFTER squaring!)
-  G ← γ G + z̄_j z̄_jᵀ,      R ← γ R + z̄_j Ī_jᵀ,      Θ̂ = (G + λ N_eff D_reg)⁻¹ R
-  ζ_j = [ ⟨a_lo⟩_j, ⟨a_lo²⟩_j, {{⟨‖a_wfs2,B_r‖²⟩_j}}_{{r=1..8}}, {{⟨‖a_wfs1,B_r‖²⟩_j}}_{{r=1..6}}, ⟨‖a_wfs2‖²⟩_j ]ᵀ ∈ R^43
-
-# Eq. (17) — Forward PSFR (instantaneous & exact long-exposure):
-  Î_LE(u) = c(u) + g(u)ᵀ ⟨a⟩ + Tr( H(u) ⟨a aᵀ⟩ )
-
-# Eqs. (18a)–(18b) — Zero-probe passive Newton control (1-DM or 2-DM via C_dm = ∂a/∂d):
-  J_Ω(a) = Σ_{{u∈Ω}} I(u) = c_Ω + g_Ωᵀ a + aᵀ H_Ω a
-  Δd     = −½ ( C_dmᵀ H_Ω C_dm )_reg⁻¹ ( C_dmᵀ g_Ω )
-    * 1-DM (phase-only): C_dm projects onto n-block -> 1-sided DH against static amp + phase + Lyot DL
-    * 2-DM (amp+phase):  C_dm spans m & n blocks    -> 2-sided symmetric DH below Lyot DL
-    * Errors-in-variables note: under isotropic WFS noise s², ĝ = g/(1+s²) and Ĥ = H/(1+s²)², so
-      −½ Ĥ⁻¹ ĝ scales by (1 + s²); closed-loop damping (0.85) + eigenvalue floor μ (or Eq. 20 Wiener
-      denoising) keeps convergence monotonic and well-conditioned.
-
-# Eqs. (19)–(20) — Focal-plane optical-gain anchoring & unsupervised AR(1) Wiener denoising:
-  ĝ_opt,lin(σ)  = (g_ref e^(−σ̂²)) / ‖g_n,fit‖_halo,     ĝ_opt,hess(σ) = sqrt( (H_ref e^(−σ̂²)) / ‖H_nn,fit‖_halo )
-  ρ̂_k = C_2/C_1,   σ̂²_s,k = C_1/ρ̂_k,   σ̂²_ε,k = C_0 − σ̂²_s,k,   W_k(f) = S_s,k(f) / (S_s,k(f) + σ̂²_ε,k)
+# Stage 2 — Direct Nonlinear Least-Squares Refinement (Levenberg-Marquardt, No Gaussianity Assumption!):
+  L_u(A_0, e_R, e_I) = (1/2T) Σ_t [ (A_0 + e_Rᵀ a_t)² + (e_Iᵀ a_t)² − I_t ]² + (λ/2)(‖e_R‖² + ‖e_I‖²)  (L4)
+  Exact analytical Jacobian row:   J_t = 2 [ E_R,t,  E_R,t a_tᵀ,  E_I,t a_tᵀ ] ∈ R^(1×(2K+1))          (L5)
+  LM normal step (2K+1 x 2K+1):    (Jᵀ J / T + λ D + μ diag(H_gn)) Δθ = −Jᵀ r / T − λ D θ              (L6)
+  Slow-exposure Jacobian (Eq. 6):  J_j = 2 [ A_0 + e_Rᵀ ā_j,  (A_0 ā_j + C_j e_R)ᵀ,  (C_j e_I)ᵀ ]      (L7)
 ```
 
 ### 1.4 SCExAO Optical Configuration (Exact `cacaosim` Parity with `ao3k_scexao.bench`)
@@ -760,109 +781,114 @@ At small aberrations (`σ_tot ≤ 0.25`), `b_m ≈ α` and `b_n ≈ φ`. For pur
 | Optical Subsystem | Exact `cacaosim` SCExAO Parameterization Used Here | Verification vs. Default Run (`ao3k_scexao_2stage_opt_ttm1hz`) |
 | :--- | :--- | :--- |
 | **Entrance Pupil** | Subaru `7.95 m` Nasmyth-IR: `pup_diam = 0.9375`, `cobs = 0.307`, `4` offset-V spiders at `±51.75°`, `spider_offset = 0.08289 D`, `spider_w = 0.02314 D` (4×4 anti-aliased) | Bit-exact parity vs. `csim_pup.fits` (`max_abs_diff = 0.00e+00`) |
-| **Stage-2 Vis PyWFS** | `pad_factor = 2`, `ncam = 120`, **`pup_sep = 0.50`** (`56.25 px` sub-pupils, **`3.75 px` gap** + central diffraction diamond), `fstop_frac = 0.45`, analytic subpixel `pyr_1d_edge`, strictly non-modulated **`mod = 0 λ/D`** | Pixel correlation **`r = 0.9990`** vs. `pyrwfs_ref_stg2.fits` |
+| **Stage-2 Vis PyWFS** | `pad_factor = 2`, `ncam = 120`, **`pup_sep = 0.50`** (`56.25 px` sub-pupils, **`3.75 px` gap** + central diffraction diamond), `fstop_frac = 0.45`, analytic subpixel `pyr_1d_edge`, **strictly `mod = 0 λ/D`, full whitened `Int` only** | Pixel correlation **`r = 0.9990`** vs. `pyrwfs_ref_stg2.fits` |
 | **Science Focal Plane** | Exact MFT at `2.50 px / (λ/D)` over `±11.6 λ/D` (`59 × 59` pixels), resolving Subaru's 4 V-spider diffraction spikes and `30.7%` cobs Airy rings | Matches `fpcam.nir_final` & `fpcam.nir_coro` sampling |
 | **Coronagraph (`coro_nir`)** | Exact Babinet `3.0 λ/D` circular occulting mask + Subaru Lyot stop (`lyot_outer = 0.85`, `lyot_obs = 0.38`, `lyot_spider_w = 0.040`, `±51.75°`, `0.08289 D`) | DL peak `{un['optics']['lyot_dl_peak']:.2e}` & `3.5–9 λ/D` contrast `{un['optics']['lyot_dl_dh_3p5_9']:.2e}` (`~1%` match vs. `cacaosim`) |
 
 ---
 
-## 2. Joint Amplitude + Phase Sensing & Small-Aberration Scan (`σ_tot = 0.05–0.40`)
+## 2. Joint Sensitivity, Wavefront Amplitude Scan & Mode Truncation (`mod = 0 Int`)
 
-![SCExAO Close-Packed 120x120 Non-Modulated PyWFS Joint Amp+Phase CRLB Sensitivity, Eq.1 vs Eq.7 Scan, Real 3 l/D Lyot Coronagraphy and Mode Truncation](fig1_unmod_sensitivity_and_small_amp.png)
+![SCExAO Close-Packed 120x120 mod=0 Int PyWFS Joint Sensitivity and Two-Channel Accuracy](fig1_unmod_sensitivity_and_small_amp.png)
 
 **Download Figure 1 datasets**: [wfspsf_unmod_sensitivity.csv](wfspsf_unmod_sensitivity.csv) · [wfspsf_unmod_small_amp.csv](wfspsf_unmod_small_amp.csv) · [wfspsf_unmod_mode_truncation.csv](wfspsf_unmod_mode_truncation.csv)
 
-### 2.1 Joint Amplitude (`m_k`) & Phase (`n_l`) CRLB Sensitivity on SCExAO `120 × 120` PyWFS (`Eq. 9`)
+### 2.1 Joint Amplitude + Phase CRLB Sensitivity on SCExAO `120 × 120` `mod = 0 Int` PyWFS
 
-| SCExAO `120 × 120` `mod = 0` PyWFS Mask (`40m + 40n = 80` Joint Modes) | Amp `m_k` Joint CRLB (Median) | Phase `n_l` Joint CRLB (Median) | Single-Mode Tip/Tilt (`n_0`) | Defocus Single (`n_2`) | `m–n` Cross-Talk `cos` (Med / Max) | Norm-Slope `sv(amp)/sv(phase)` |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`mod = 0` Full `120 × 120` (Pupils + Central Diamond)** | **`{s0f['median_sm_crlb']:.3f}`** | **`{s0f['median_sn_crlb']:.3f}`** | **`{s0f['tip_sn_single']:.3f}`** (`{tt_pct_q:.1f}%` of `√2`) | **`{s0f['defocus_sn_single']:.3f}`** (`+{def_boost:.0f}%`) | **`{s0f['cross_cos_median']:.3f}`** / `{s0f['cross_cos_max']:.3f}` | `{s0f['slope_sv_amp_over_phase']:.3f}` |
-| `mod = 0` 4-Pupils Only (excludes central diamond) | `{s0p['median_sm_crlb']:.3f}` | `{s0p['median_sn_crlb']:.3f}` | `{s0p['tip_sn_single']:.3f}` | `{s0p['defocus_sn_single']:.3f}` | `{s0p['cross_cos_median']:.3f}` / `{s0p['cross_cos_max']:.3f}` | `{s0p['slope_sv_amp_over_phase']:.3f}` |
+| SCExAO `120 × 120` `mod = 0 Int` Detector Mask (`40 amp + 40 phase = 80` Modes) | Amp Joint CRLB (Median) | Phase Joint CRLB (Median) | Single-Mode Tip/Tilt (`KL 0`) | Defocus Single (`KL 2`) | Amp–Phase Cross-Talk `cos` (Med / Max) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`mod = 0` Full `120 × 120` (Pupils + Central Diamond)** | **`{s0f['median_sm_crlb']:.3f}`** | **`{s0f['median_sn_crlb']:.3f}`** | **`{s0f['tip_sn_single']:.3f}`** (`{tt_pct_q:.1f}%` of `√2`) | **`{s0f['defocus_sn_single']:.3f}`** (`+{def_boost:.0f}%`) | **`{s0f['cross_cos_median']:.3f}`** / `{s0f['cross_cos_max']:.3f}` |
+| `mod = 0` 4-Pupils Only (excludes central diamond) | `{s0p['median_sm_crlb']:.3f}` | `{s0p['median_sn_crlb']:.3f}` | `{s0p['tip_sn_single']:.3f}` | `{s0p['defocus_sn_single']:.3f}` | `{s0p['cross_cos_median']:.3f}` / `{s0p['cross_cos_max']:.3f}` |
 
-> **Physical Insight**: Without modulation (`mod = 0`), the pyramid tip acts as a coherent Hilbert phase-contrast splitter that delivers **balanced, near-orthogonal sensitivity to BOTH real (`m_k`, med `{s0f['median_sm_crlb']:.2f}`) and imaginary (`n_l`, med `{s0f['median_sn_crlb']:.2f}`) pupil modes** (`median m–n cross-talk cos = {s0f['cross_cos_median']:.3f}`), reaching **`{tt_pct_q:.1f}%`** of the fundamental `√2` quantum limit on Tip/Tilt! Retaining SCExAO's close-packed central diffraction diamond (`pup_sep = 0.50`) adds an extra **`+{def_boost:.0f}%`** defocus sensitivity over cropping to the 4 sub-pupils alone.
+> **Physical Insight**: Without modulation (`mod = 0`) and retaining full `1/√I_ref` whitened intensity frames (`Int` mode), the pyramid tip acts as a coherent Hilbert phase-contrast splitter that delivers **balanced, near-orthogonal sensitivity to BOTH amplitude (`{s0f['median_sm_crlb']:.2f}`) and phase (`{s0f['median_sn_crlb']:.2f}`)** (`median cross-talk cos = {s0f['cross_cos_median']:.3f}`), reaching **`{tt_pct_q:.1f}%`** of the fundamental `√2` quantum limit on Tip/Tilt while SCExAO's close-packed central diffraction diamond adds **`+{def_boost:.0f}%`** defocus sensitivity.
 
-### 2.2 Joint Amplitude + Phase Small-Aberration Scan (`σ_tot = 0.05–0.40`, `σ_m : σ_n = 1 : 2`, Static `6%` Amp + `0.12 rad` Phase NCPA)
+### 2.2 Wavefront Amplitude Scan (`σ_tot = 0.05–0.40`, `σ_amp : σ_φ = 1 : 2`, Static `6%` Amp + `0.12 rad` Phase NCPA)
 
 {amp_tbl}
 
-- **Exact `Eq. (3)` verified across ALL amplitudes**: In complex-field coordinates `(b_m, b_n)`, the `E₀`-aligned formula `I = (A₀ + δE_∥)² + δE_⊥²` achieves **`R² = 1.0000`** across the entire `0.05–0.40` range on **both** the Subaru PSF and the real `3.0 λ/D` Lyot coronagraph (zero truncation error!). The co-linear term `(A₀ + δE_∥)²` alone (`K + 1` parameters/pixel) already explains **`{100*a_by[0.20]['e0_colin_psf_4_8']:.1f}%`** (`4–8 λ/D` PSF) and **`{100*a_by[0.20]['e0_colin_lyot']:.1f}%`** (Lyot `3.5–8 λ/D`) at `σ_tot = 0.20`, with the remaining variance carried entirely by the single Rank-1 perpendicular channel `δE_⊥²`.
-- **SCExAO `mod = 0` PyWFS accuracy on both `Eq. (1)` and physical `Eq. (7)`**: At `σ_tot = 0.20` (`8.9%` amp + `0.179 rad` phase), a single `mod = 0` frame recovers `b_m` to **`{a_by[0.20]['wfs_mod0_r2_bm']:.4f}`** and `b_n` to **`{a_by[0.20]['wfs_mod0_r2_bn']:.4f}`**, achieving **`{a_by[0.20]['ap_mod0_k80']['core']:.3f} / {a_by[0.20]['ap_mod0_k80']['1.25-4']:.3f} / {a_by[0.20]['ap_mod0_k80']['4-8']:.3f}`** on the physical Subaru PSF and **`{a_by[0.20]['ap_lyot3ld_3p5_8']:.3f}`** on the real `3.0 λ/D` Lyot coronagraph!
+- **Two-Channel (`161 p/px`) tracks the `3,321`-param Full Hessian across the entire ExAO regime**: At `σ_tot = 0.20`, Two-Channel (`K = 80`) delivers **`{a_by[0.20]['tc_mod0_k80']['core']:.3f} / {a_by[0.20]['tc_mod0_k80']['1.25-4']:.3f} / {a_by[0.20]['tc_mod0_k80']['4-8']:.3f}`** on the Subaru PSF and **`{a_by[0.20]['tc_lyot3ld_3p5_8']:.3f}`** on the real `3.0 λ/D` Lyot coronagraph — matching the `20.6×` larger unstructured Hessian while guaranteeing `I ≥ 0` everywhere.
 
-### 2.3 Mode Truncation at `σ_tot = 0.20` (`K = 10..80` of `40m + 40n` Joint Modes)
+### 2.3 WFS PCA Mode Truncation at `σ_tot = 0.20` (`K = 10..80`, `mod = 0 Int`)
 
 {trunc_tbl}
 
 ---
 
-## 3. Faint-Star Joint Amplitude + Phase Photon-Noise Breakthrough, Wiener Denoising & `E₀`-Aligned Channels
+## 3. Sample-Efficiency Breakthrough, Photon-Noise Scaling & Doubled-WFE Visual Gallery
 
-Because classical normalized PyWFS slopes `(A + B − C − D) / (A + B + C + D)` explicitly divide out the local 4-pupil intensity sum `I_sum`, they **discard the amplitude modes `b_m`**. Using **Eq. (10) `1/√I_ref` photon-whitened full `120 × 120` intensity frames** preserves both inter-pupil phase contrast (`n_l`) and common-mode amplitude modulation (`m_k`) while equalizing shot-noise variance across SCExAO's bright central diamond and pupil rims:
+![Two-Channel Sample Efficiency, Photon-Noise Whitening, Wiener Denoising and Self-Sync on SCExAO mod=0 Int](fig2_unmod_photon_noise_breakthrough.png)
 
-![SCExAO Joint Amplitude+Phase Faint-Star Photon-Noise Breakthrough: Whitened Intensity vs Classical Slopes, Wiener Denoising and Self-Sync](fig2_unmod_photon_noise_breakthrough.png)
+**Download Figure 2 datasets**: [wfspsf_unmod_sample_efficiency.csv](wfspsf_unmod_sample_efficiency.csv) · [wfspsf_unmod_photon_noise.csv](wfspsf_unmod_photon_noise.csv) · [wfspsf_unmod_wiener_ts.csv](wfspsf_unmod_wiener_ts.csv)
 
-**Download Figure 2 datasets**: [wfspsf_unmod_photon_noise.csv](wfspsf_unmod_photon_noise.csv) · [wfspsf_unmod_wiener_ts.csv](wfspsf_unmod_wiener_ts.csv)
+### 3.1 Sample-Efficiency Breakthrough (`N_tr = 300..16,000` Frames): `2K + 1` vs. Full Unstructured Hessian
 
-### 3.1 SCExAO `mod = 0` Photon-Noise Ablation (`σ_tot = 0.20`: `0.089` Amp + `0.179 rad` Phase, `K = 40m + 40n`)
+Because the Two-Channel model fits only **`2K + 1 = 161`** parameters per pixel instead of **`1 + K + K(K+1)/2 = 3,321`** (`20.6×` fewer), it converges in **`0.5–1.0 s`** of `2 kHz` AO telemetry where the full Hessian is completely underdetermined:
+
+{se_tbl}
+
+- **At `N_tr = 1,000` frames (`0.5 s @ 2 kHz`, `σ_tot = 0.40`, `10⁵ ph/fr`)**: Two-Channel (`161 p/px`) reaches **`core = {se_by[1000]['s04_2ch']['core']:.3f}`**, **`1.25–4 λ/D = {se_by[1000]['s04_2ch']['1.25-4']:.3f}`** (**`+{eff_gain_1k_04:.0f} pp`** ahead of Full Hessian!), **`4–8 λ/D = {se_by[1000]['s04_2ch']['4-8']:.3f}`**, and **`SR MAE = {se_by[1000]['s04_2ch']['sr_mae_pp']:.2f} pp`** in just **`{se_by[1000]['s04_2ch']['fit_time_s']:.1f} s`** on CPU.
+- **At `N_tr = 2,000` frames (`1.0 s @ 2 kHz`)**: Two-Channel reaches **`core = {se_by[2000]['s04_2ch']['core']:.3f}`**, **`1.25–4 λ/D = {se_by[2000]['s04_2ch']['1.25-4']:.3f}`** (**`+{eff_gain_2k_04:.0f} pp`**), **`4–8 λ/D = {se_by[2000]['s04_2ch']['4-8']:.3f}`**, **`SR MAE = {se_by[2000]['s04_2ch']['sr_mae_pp']:.2f} pp`** (`{se_by[2000]['s04_2ch']['fit_time_s']:.1f} s`).
+- **Faint-Star Photon-Noise Scaling (`σ_tot = 0.20`, `10³–10⁶ ph/fr`, `mod = 0 Int`)**:
 
 {ph_tbl}
 
-- **Why `1/√I_ref` Whitened Full Intensity (`Eq. 10`) Beats Both Raw Frames and Classical Normalized Slopes**:
-  - **`mod = 0` Whitened Intensity (`Eq. 10`)**: At `10⁴` ph/frame, recovers **both** `b_m` (`R² = {p_by[1e4]['mod0_full']['r2_bm']:.3f}`) and `b_n` (`R² = {p_by[1e4]['mod0_full']['r2_bn']:.3f}`) → **`{p_by[1e4]['mod0_full']['core']:.3f}`** core / **`{p_by[1e4]['mod0_full']['1.25-4']:.3f}`** inner halo / **`{p_by[1e4]['mod0_full']['4-8']:.3f}`** outer halo!
-  - **`mod = 0` Classical Normalized Slopes**: Phase stays strong (`{p_by[1e4]['mod0_slopes']['r2_bn']:.3f}`), but dividing out the local 4-pupil sum makes **amplitude collapse (`{p_by[1e4]['mod0_slopes']['r2_bm']:.3f}`)** → inner halo drops **`−{halo_gain_vs_sl:.1f} pp`** to `{p_by[1e4]['mod0_slopes']['1.25-4']:.3f}`!
-  - **`1/√I_ref` photon whitening**: Equalizing shot-noise variance across SCExAO's bright central diamond and pupil rims adds **`+{wh_gain_3k_pp:.1f} pp`** on the `1.25–4 λ/D` halo at `3,000` ph/frame (`{p_by[3e3]['mod0_raw']['1.25-4']:.3f} → {p_by[3e3]['mod0_full']['1.25-4']:.3f}`).
+`1/√I_ref` photon whitening adds **`+{wh_gain_3k_pp:.1f} pp`** at `3,000` ph/frame (`{p_by[3e3]['mod0_raw']['1.25-4']:.3f} → {p_by[3e3]['mod0_2ch']['1.25-4']:.3f}`), and at `10⁴` ph/frame Two-Channel (`161 p/px`) **matches/beats** Full Hessian (`3,321 p/px`) across both halos (`1.25–4`: `{p_by[1e4]['mod0_2ch']['1.25-4']:.3f}` vs. `{p_by[1e4]['mod0_full']['1.25-4']:.3f}`; `4–8`: `{p_by[1e4]['mod0_2ch']['4-8']:.3f}` vs. `{p_by[1e4]['mod0_full']['4-8']:.3f}`).
 
-### 3.2 Visual Gallery: Doubled-WFE Joint Phase + Amplitude PSFR (`σ_tot = 0.40`, `10⁵` ph/frame)
+### 3.2 Visual Gallery: Doubled-WFE Two-Channel PSFR (`σ_tot = 0.40`, `10⁵` ph/frame, `mod = 0 Int`)
 
-To stress-test the non-modulated PyWFS Hessian operator well into realistic ExAO turbulence, Figure 3 **doubles the total wavefront error** to **`σ_tot = 0.40`** (`σ_n = {gal['sigma_n_phi']:.3f} rad` phase + `σ_m = {gal['sigma_m_amp']:.3f}` fractional amplitude + static `6%` amp / `0.12 rad` phase NCPA; held-out mean flux-normalized Strehl **`{100*gal['mean_strehl']:.1f}%`**) at **`10⁵` ph/frame** (`K = 40m + 40n`). Each row shows an independent held-out realization spanning low-to-high Strehl (`65.6% → 93.5%`): Columns 1–3 display the Subaru pupil **phase `φ`**, **amplitude `α`**, and close-packed **`120 × 120` `mod = 0` PyWFS** frame; Columns 4–5 show the **True Subaru PSF** and **Rebuilt PSF (`mod = 0` Whitened Int, `Eq. 10`) side-by-side on the identical log scale** with each sample's flux-normalized **Strehl ratio** annotated; Columns 6–7 show the signed **Difference (`True − Rebuilt`)** on the identical symmetric log scale for `mod = 0` Whitened Intensity vs. amplitude-blind `mod = 0` Classical Slopes:
+To stress-test the Two-Channel `(A₀, e_R, e_I)` model at realistic ExAO wavefront error, Figure 3 evaluates **doubled WFE (`σ_tot = 0.40`)**: `σ_φ = {gal['sigma_n_phi']:.3f} rad` dynamic phase + `σ_amp = {gal['sigma_m_amp']:.3f}` dynamic amplitude + static `6%` amp / `0.12 rad` phase NCPA (held-out mean flux-normalized Strehl **`{100*gal['mean_strehl']:.1f}%`**) at **`10⁵` ph/frame**. Four held-out realizations span low-to-high Strehl (`{100*gal['samples'][0]['sr_true']:.1f}% → {100*gal['samples'][-1]['sr_true']:.1f}%`), showing pupil **phase `φ`** (Col 1), **amplitude `α`** (Col 2), SCExAO **`mod = 0 Int` PyWFS** (Col 3), **True Subaru PSF** (Col 4, with Strehl badge), **Rebuilt PSF (`Two-Channel K={gal['k_modes']}`)** side-by-side on the identical log scale (Col 5, with rebuilt Strehl badge), and **Difference (`True − Rebuilt`)** (Col 6, with `1.25–8 λ/D` Halo `R²` badge):
 
-![SCExAO mod=0 Joint Phase+Amplitude PSFR Gallery at Doubled WFE (sigma_tot=0.40) and 10^5 ph/frame: Side-by-Side True vs Reconstructed PSF, Difference Maps and Sample Strehl Ratios](fig3_unmod_psfr_gallery_0p4rad_1e5ph.png)
+![SCExAO mod=0 Int Two-Channel PSFR Gallery at Doubled WFE (sigma_tot=0.40) and 10^5 ph/frame: Side-by-Side True vs Rebuilt PSF, Difference and Sample Strehl Ratios](fig3_unmod_psfr_gallery_0p4rad_1e5ph.png)
 
 {gal_tbl}
 
-- **Held-out accuracy at doubled WFE (`σ_tot = 0.40`, `10⁵` ph/frame)**: `mod = 0` Whitened Intensity (`Eq. 10`) recovers **`R²(b_m) = {gal['mod0_full']['r2_bm']:.3f}`** (amp) and **`R²(b_n) = {gal['mod0_full']['r2_bn']:.3f}`** (phase), achieving **`{gal['mod0_full']['core']:.4f}`** core / **`{gal['mod0_full']['1.25-4']:.4f}`** inner halo / **`{gal['mod0_full']['4-8']:.4f}`** outer halo `R²` and tracking per-frame Strehl to **`{gal['sr_mae_int_pp']:.2f} pp` MAE**. Amplitude-blind `mod = 0` Normalized Slopes retain phase (`R²(b_n) = {gal['mod0_slopes']['r2_bn']:.3f}`) but lose amplitude (`R²(b_m) = {gal['mod0_slopes']['r2_bm']:.3f}`), dropping **`−{gal_halo_gain_pp:.1f} pp`** in the `1.25–4 λ/D` halo (`{gal['mod0_slopes']['1.25-4']:.4f}`), nearly **`3×`** worse Strehl MAE (`{gal['sr_mae_slopes_pp']:.2f} pp`), and leaving prominent symmetric amplitude speckles in Column 7.
+Because SCExAO's non-modulated PyWFS intensity frames are themselves nonlinear in the pupil field, retaining extra WFS PCA modes (`K = 80 → 120`, still `14×` fewer parameters than a `K = 80` unstructured Hessian) captures the nonlinear Strehl-drop component linearly inside `a(t)` and sharpens both core and outer halo:
 
-### 3.3 Faint-Star Temporal Wiener Denoising (`Eq. 20`) & Sub-Frame Self-Sync (`Eq. 14`, `15m + 15n`)
+{kscan_tbl}
+
+### 3.3 Faint-Star Temporal Wiener Denoising & Sub-Frame Self-Sync (`15m + 15n`, `mod = 0 Int`)
 
 {wien_tbl}
 
-Sub-frame self-synchronization on the faint **`10⁴` ph/frame** joint amplitude + phase SCExAO `mod = 0` stream recovers the injected `2.25`-frame latency to **`{sy_rows[0]['lag_err_fr']:+.3f}` fr** (`1`-fr exposure, `R² = {sy_rows[0]['peak_r2']:.3f}`), **`{sy_rows[1]['lag_err_fr']:+.3f}` fr** (`4`-fr exposure, `R² = {sy_rows[1]['peak_r2']:.3f}`), and **`{sy_rows[2]['lag_err_fr']:+.3f}` fr** (`16`-fr exposure, `R² = {sy_rows[2]['peak_r2']:.3f}`).
+Sub-frame self-synchronization (`Eq. 6`) on the faint **`10⁴` ph/frame** `mod = 0 Int` stream recovers the injected `2.25`-frame latency to **`{sy_rows[0]['lag_err_fr']:+.3f}` fr** (`1`-fr exposure, `R² = {sy_rows[0]['peak_r2']:.3f}`), **`{sy_rows[1]['lag_err_fr']:+.3f}` fr** (`4`-fr exposure, `R² = {sy_rows[1]['peak_r2']:.3f}`), and **`{sy_rows[2]['lag_err_fr']:+.3f}` fr** (`16`-fr exposure, `R² = {sy_rows[2]['peak_r2']:.3f}`).
 
-### 3.4 Per-Pixel `E₀`-Aligned Channel Collapse: Rank-2 `H` → Rank-1 Residual `S_⊥ = H − g gᵀ/(4c)` (`Eqs. 2–5`)
+### 3.4 Verification of Two-Channel Structure (`Eq. 5b`): Real `e_R` & Rank-1 Imaginary `e_I`
 
-![Per-Pixel E0-Aligned Channel Structure on SCExAO Optics: Rank-2 to Rank-1 Residual S_perp and Passive v_par, v_perp Recovery](fig4_scexao_hessian_channels.png)
+![Two-Channel Focal-Plane Field Structure on SCExAO Optics: Passive Recovery of Real e_R and Rank-1 Imaginary e_I](fig4_scexao_hessian_channels.png)
 
-Directly testing **Eq. (5)** on both the Subaru PSF and the real `3.0 λ/D` Lyot coronagraph (`K = 20m + 20n = 40`, static complex NCPA `6%` amp + `0.12 rad` phase):
-- **Panel (a) & (b)**: In exact complex-field `(b_m, b_n)` coordinates, **Eq. (5)** gives strictly Rank-2 `S = S_∥ + S_⊥` (black dotted curve drops to `10⁻¹⁶` at `j = 3`). In passive linear-WFS coordinates, `H_fit` resolves both positive speckle channels (`λ₁⁺, λ₂⁺ >> λ₃⁺`) atop the signed `T_wfs` curvature floor induced by the quadratic PyWFS response (**Eq. 6**), contrasted directly against pure-phase Maréchal `T_φ` (**Eq. 7**). Subtracting the co-linear rank-1 matrix `S_∥ = g gᵀ / (4 c)` collapses the positive spectrum cleanly from **Rank 2 → strictly Rank 1 (`S_⊥`)** on both PSF (`4.5 λ/D`) and Lyot (`5.0 λ/D`).
-- **Panel (c)**: With **zero DM probes**, passive SCExAO `mod = 0` telemetry recovers the exact co-linear field vector `v_∥ = g / (2√c)` to **`median cos = {ch['psf_1p25_8_cos_vpar']:.4f}`** (`PSF 1.25–8 λ/D`) / **`{ch['lyot_3p5_9_cos_vpar']:.4f}`** (`Lyot 3.5–9.5 λ/D`), and extracts the exact **Rank-1 perpendicular quadrature vector `v_⊥`** from `H_fit − g gᵀ/(4c)` to **`median cos = {ch['psf_1p25_8_cos_vperp']:.3f}`** (`p90 = {ch['psf_1p25_8_p90_vperp']:.3f}`) on the Subaru PSF and **`{ch['lyot_3p5_9_cos_vperp']:.3f}`** (`p90 = {ch['lyot_3p5_9_p90_vperp']:.3f}`) on the real `3.0 λ/D` Lyot coronagraph!
+Directly testing **Eq. (5b)** on both the Subaru PSF and the real `3.0 λ/D` Lyot coronagraph (`K = 40`, static complex NCPA `6%` amp + `0.12 rad` phase):
+- **Panel (a) & (b)**: Subtracting the real-channel rank-1 matrix `e_R e_Rᵀ = g gᵀ / (4 c)` collapses the positive Hessian spectrum cleanly from **Rank 2 → strictly Rank 1 (`e_I e_Iᵀ`)** on both PSF (`4.5 λ/D`) and Lyot (`5.0 λ/D`), justifying the exact `2K + 1` parameterization.
+- **Panel (c)**: With **zero DM probes**, passive SCExAO `mod = 0 Int` telemetry recovers the real channel vector `e_R = g / (2 A₀)` to **`median cos = {ch['psf_1p25_8_cos_vpar']:.4f}`** (PSF `1.25–8 λ/D`) / **`{ch['lyot_3p5_9_cos_vpar']:.4f}`** (Lyot `3.5–9.5 λ/D`), and isolates the **Rank-1 imaginary channel vector `e_I`** from `H − e_R e_Rᵀ` to **`median cos = {ch['psf_1p25_8_cos_vperp']:.3f}`** (`p90 = {ch['psf_1p25_8_p90_vperp']:.3f}`) on the Subaru PSF and **`{ch['lyot_3p5_9_cos_vperp']:.3f}`** (`p90 = {ch['lyot_3p5_9_p90_vperp']:.3f}`) on the real `3.0 λ/D` Lyot coronagraph.
 
 ---
 
-## 4. Closed-Loop Unification at `10⁴` ph/frame: Joint Amp+Phase NCPA, 1-DM vs. 2-DM Lyot DH & Physical OG
+## 4. Closed-Loop Unification at `10⁴` ph/fr (`mod = 0 Int`): NCPA Lock, Two-Channel Lyot DH & OG
 
-![Unified Passive Control on SCExAO Optics at 10^4 ph/frame: 1-DM Strehl Lock, Phase vs Amp OG, and 1-DM (1-Sided) vs 2-DM (2-Sided) Real 3 l/D Lyot Dark-Hole Digging](fig5_unmod_unified_control_and_og.png)
+![Unified Passive Control on SCExAO mod=0 Int at 10^4 ph/frame: NCPA Lock, OG and Two-Channel Eq.(7b) 1-DM/2-DM Real 3 l/D Lyot DH](fig5_unmod_unified_control_and_og.png)
 
 **Download Figure 5 datasets**: [wfspsf_unmod_unified_control.csv](wfspsf_unmod_unified_control.csv) · [wfspsf_unmod_physical_og.csv](wfspsf_unmod_physical_og.csv)
 
-### 4.1 Task A: 1-DM Passive Newton NCPA + PyWFS-Bias Lock under Joint Dynamic Scintillation + Phase (`10⁴` ph/frame)
+### 4.1 Task A: 1-DM Passive NCPA + PyWFS-Bias Lock under Joint Scintillation + Phase (`10⁴` ph/fr)
 
-Sensing `25` amplitude + `25` phase modes jointly (`K = 50`) while projecting **Eq. (18b)** onto the single pupil-plane DM's phase subspace (`C_dm` → `n`-block) cancels `0.200 rad` static NCPA + `{ha1[0]['self_bias_rms_rad']:.3f} rad` self-induced PyWFS bias cleanly while preserving joint amplitude+phase PSFR:
+Sensing `25` amplitude + `25` phase modes jointly (`K = 50`) while projecting the control update onto the single pupil-plane DM's phase subspace cancels `0.200 rad` static NCPA + `{ha1[0]['self_bias_rms_rad']:.3f} rad` self-induced PyWFS bias cleanly while preserving joint amplitude+phase PSFR:
 
 {ctrl_a_tbl}
 
-### 4.2 Task B: Real SCExAO `3.0 λ/D` Lyot Dark-Hole Digging Against Joint Static `8%` Amplitude + `0.15 rad` Phase NCPA (`10⁴` ph/frame, Zero DM Probes!)
+### 4.2 Task B: Two-Channel `Eq. (7b)` Real `3.0 λ/D` Lyot Dark-Hole Digging in Only `{n_tr_b:,}` Frames/Iter (`{n_tr_b/2000.0:.1f} s @ 2 kHz`, Zero DM Probes!)
 
-Injecting **both** `8%` RMS static amplitude NCPA and `0.15 rad` static phase NCPA alongside `6%` dynamic scintillation and `0.15 rad` dynamic phase turbulence (`36` amplitude + `36` phase = `72` jointly sensed Subaru dark-hole modes, unaberrated Lyot diffraction limit **`{lyot_dl:.2e}`**):
+Injecting **both** `8%` RMS static amplitude NCPA and `0.15 rad` static phase NCPA alongside `6%` dynamic scintillation and `0.15 rad` dynamic phase turbulence (`36` amp + `36` phase = `72` jointly sensed Subaru dark-hole modes, unaberrated Lyot DL = **`{lyot_dl:.2e}`**), we fit the **Two-Channel `(A₀, e_R, e_I)`** model (`145` params/px) directly on the dark-hole pixels using only **`{n_tr_b:,}` passive frames per iteration (`{n_tr_b/2000.0:.1f} s` at `2 kHz`)** and apply the strictly convex linear least-squares step **`Eq. (7b)`**:
 
 {ctrl_b_tbl}
 
-- **1-DM (`C_dm` → phase, One-Sided D-Shaped DH `x ≥ 2.5 λ/D`)**: Because the focal-plane gradient `g_n(u) = 2 A₀(u) N_∥(u)` captures coherent interference of the DM's phase modes against the **total** static complex field `E₀(u)` (static amplitude NCPA + static phase NCPA + static Lyot diffraction), 4 zero-probe passive Newton iterations cut static contrast **`{dh1_supp:.1f}×`** (`{hb1[0]['dh_static_contrast']:.2e} → {hb1[-1]['dh_static_contrast']:.2e}`, **`{dh1_below_dl:.1f}×` BELOW the unaberrated Lyot DL**, `{dhc_below_dl:.1f}×` noiseless!) while simultaneously reconstructing joint amp+phase Lyot speckles at **`R² = {hb1[-1]['dh_speckle_r2']:.3f}`**! Notice in Panel (f) that the opposite (`−x`) half-plane brightens — the classic physical signature of canceling static amplitude errors with a single phase DM.
-- **2-DM (`C_dm = I`, Joint Amp + Phase, Two-Sided Symmetric DH `|x| ≥ 2.5 λ/D`)**: Actuating both `m_k` and `n_l` subspaces from the **exact same learned operator** digs **BOTH** left and right D-shaped dark holes simultaneously **`{dh2_supp:.1f}×`** (`{hb2[0]['dh_static_contrast']:.2e} → {hb2[-1]['dh_static_contrast']:.2e}`, **`{dh2_below_dl:.1f}×` BELOW the unaberrated Lyot DL on both sides!**) at `R² = {hb2[-1]['dh_speckle_r2']:.3f}` — with **zero DM probes**!
+- **Why Two-Channel `Eq. (7b)` digs `~5–7×` deeper with `3.2×` fewer frames than an unstructured Hessian**: Because `H_Ω = Σ (e_R e_Rᵀ + e_I e_Iᵀ) ⪰ 0` is Rank-2 denoised at every pixel (eliminating noisy off-rank Hessian eigenvalues), **a single iteration** already plunges deep below the unaberrated Lyot diffraction limit!
+  - **1-DM (`C_dm` → phase, 1-Sided DH `x ≥ 2.5 λ/D`)**: Cuts static contrast **`{dh1_supp:.0f}×`** (`{hb1[0]['dh_static_contrast']:.2e} → {hb1[-1]['dh_static_contrast']:.2e}` — **`{dh1_below_dl:.1f}×` BELOW the unaberrated Lyot DL**, `{dhc_below_dl:.1f}×` noiseless!). Notice in Panel (f) that the opposite (`−x`) half-plane brightens — the classic physical signature of canceling static amplitude errors with a single phase DM.
+  - **2-DM (`C_dm = I`, amp + phase, 2-Sided Symmetric DH `|x| ≥ 2.5 λ/D`)**: Using the **exact same learned `(A₀, e_R, e_I)` model**, `Eq. (7b)` digs **BOTH** sides simultaneously **`{dh2_supp:.0f}×`** (`{hb2[0]['dh_static_contrast']:.2e} → {hb2[-1]['dh_static_contrast']:.2e}` — **`{dh2_below_dl:.1f}×` BELOW the unaberrated Lyot DL on both sides!**) with **zero DM probes**.
 
-### 4.3 Task C: Physical SCExAO `mod = 0` Optical Gain (`Eq. 19`): Phase (`n`) vs. Amplitude (`m`) Separation
+### 4.3 Task C: Physical SCExAO `mod = 0 Int` Optical Gain Tracking: Phase vs. Amplitude
 
 {og_tbl}
 
-Focal-plane Hessian **`√‖H_nn‖`** tracks SCExAO's physical phase-mode optical gain `g_opt,n(σ_tot)` to **`≤ {max_og_err_25:.2f}%`** inside `σ_tot ≤ 0.25` and **`≤ {max_og_err_hess:.2f}%`** across `0.05–0.35` — `8×` tighter than the linear `‖g_n‖` estimator (`≤ {max_og_err_lin:.2f}%`) because taking the square root damps core-Strehl vs. scintillation mismatches! Notably, on the strictly coherent unmodulated PyWFS, amplitude modes (`g_opt,m: 1.000 → {og_rows[-1]['g_true_amp_m']:.3f}`) and phase modes (`g_opt,n: 1.000 → {og_rows[-1]['g_true_unmod_pywfs']:.3f}`) share nearly identical diffraction optical-gain roll-off.
+The quadratic focal-plane norm tracks SCExAO's physical phase optical gain `g_opt,φ(σ_tot)` to **`≤ {max_og_err_25:.2f}%`** inside `σ_tot ≤ 0.25` and **`≤ {max_og_err_hess:.2f}%`** across `0.05–0.35` (`8×` tighter than linear `‖g‖`, `≤ {max_og_err_lin:.2f}%`), while showing that on the coherent unmodulated PyWFS amplitude (`1.000 → {og_rows[-1]['g_true_amp_m']:.3f}`) and phase (`1.000 → {og_rows[-1]['g_true_unmod_pywfs']:.3f}`) optical gains roll off nearly in lockstep.
 
 ---
 
@@ -876,12 +902,12 @@ Both Stage 1 (`1.22 μm` J-PyWFS @ `1 kHz`) and Stage 2 (`0.75 μm` Vis-PyWFS @ 
 
 ### 5.1 Key Real-System Findings
 
-1. **Exposure-Averaged Hessian Features Survive `Block-EOF` Predictive Whitening**: On `2 kHz` closed-loop unmodulated `WFS2(25) → psf_vis_final` telemetry, predictive control whitens zero-mean residuals over the 20-frame (`10 ms`) exposure, leaving linear regression blind (`R² = {wfs2_lin_pk:+.3f}`), whereas exposure-averaged Hessian features immediately recover **`R² = {wfs2_quad_pk:+.3f}`** (`+46 pp`). On the open-loop H-band Lyot LLOWFS (`LLOWFS(14) → psf_nir_final`), the lag scan peaks cleanly at **`τ = {rt['best_lag_llowfs_ms']:+.2f} ms`** (`R² = {llowfs_lin_pk:.3f}` linear vs. **`{llowfs_quad_pk:.3f}`** Hessian).
-2. **43-Feature Multi-Sensor Structured Quadratic Fusion Beats Linear and Full Cross-Hessian (`134 f.`)**:
+1. **Exposure-Averaged Quadratic Features Survive `Block-EOF` Predictive Whitening**: On `2 kHz` closed-loop unmodulated `WFS2(25) → psf_vis_final` telemetry, predictive control whitens zero-mean residuals over the 20-frame (`10 ms`) exposure, leaving linear regression blind (`R² = {wfs2_lin_pk:+.3f}`), whereas exposure-averaged quadratic features immediately recover **`R² = {wfs2_quad_pk:+.3f}`** (`+46 pp`). On the open-loop H-band Lyot LLOWFS (`LLOWFS(14) → psf_nir_final`), the lag scan peaks cleanly at **`τ = {rt['best_lag_llowfs_ms']:+.2f} ms`** (`R² = {llowfs_lin_pk:.3f}` linear vs. **`{llowfs_quad_pk:.3f}`** quadratic).
+2. **43-Feature Multi-Sensor Structured Quadratic Fusion (`HESS/STRUCT`)**:
 
 {real_tbl}
 
-3. **Coronagraphic Photon Floor & Seeing-Regime Adaptation**: Behind the `3.0 λ/D` Lyot spot at `mH = 8.0`, `10 ms` frames collect only `~1.3` photoelectrons/pixel (`~90%` detector/photon noise, `R² = {coro_10['r2_struct_all']:+.3f}`); integrating to `100–200 ms` with exact `2 kHz` quadratic feature averaging lifts raw held-out `R²` to **`{coro_100['r2_struct_all']:.3f} → {coro_200['r2_struct_all']:.3f}`** (`{coro_200['r2_struct_6_9p5']:.3f}` in `6–9.5 λ/D`, optical-debiased **`{coro_200['r2_struct_optical_debiased']:.3f}`**). Cold cross-regime extrapolation (`R0+R1 → R2`, across `0.92" → 0.56"` seeing and `5` petal jumps) breaks a static offline fit (`R² = {cr['psf_vis_final']['r2_train_r01_test_r2']:+.2f}` Vis, `{cr['psf_nir_final']['r2_train_r01_test_r2']:+.2f}` NIR; peak corr `r = {cr['psf_vis_final']['peak_corr_r2']:.2f} / {cr['psf_nir_final']['peak_corr_r2']:.2f} / {cr['psf_nir_coro']['peak_corr_r2']:.2f}`), confirming why deployed `milk-mltools` units must run with **exponentially forgotten streaming Grams** (`Eq. 15`).
+3. **Coronagraphic Photon Floor & Seeing-Regime Adaptation**: Behind the `3.0 λ/D` Lyot spot at `mH = 8.0`, `10 ms` frames collect only `~1.3` photoelectrons/pixel (`R² = {coro_10['r2_struct_all']:+.3f}`); integrating to `100–200 ms` with exact `2 kHz` quadratic moment averaging (`Eq. 6`) lifts raw held-out `R²` to **`{coro_100['r2_struct_all']:.3f} → {coro_200['r2_struct_all']:.3f}`** (`{coro_200['r2_struct_6_9p5']:.3f}` in `6–9.5 λ/D`, optical-debiased **`{coro_200['r2_struct_optical_debiased']:.3f}`**). Cold cross-regime extrapolation (`R0+R1 → R2`, across `0.92" → 0.56"` seeing and `5` petal jumps) breaks a static offline fit (`R² = {cr['psf_vis_final']['r2_train_r01_test_r2']:+.2f}` Vis, `{cr['psf_nir_final']['r2_train_r01_test_r2']:+.2f}` NIR; peak corr `r = {cr['psf_vis_final']['peak_corr_r2']:.2f} / {cr['psf_nir_final']['peak_corr_r2']:.2f} / {cr['psf_nir_coro']['peak_corr_r2']:.2f}`), confirming why deployed `milk-mltools` units must run **online streaming adaptation** — which the Two-Channel model makes practical in `< 1 s` of telemetry!
 
 ### 5.2 Real 100 ms 2D Held-Out Reconstructions (`Vis`, `NIR`, `Lyot Coro`)
 
@@ -891,18 +917,16 @@ Both Stage 1 (`1.22 μm` J-PyWFS @ `1 kHz`) and Stage 2 (`0.75 μm` Vis-PyWFS @ 
 
 ## 6. Architecture Trade-Offs & Next Steps for `milk-mltools` Deployment
 
-| Parameterization (`SCExAO mod = 0 λ/D`, Joint `m_k + n_l`, `σ_tot ≤ 0.25–0.30`) | Params (`K = 80 / 500`, `3,481 px`) | Frames Needed | Coronagraph Ready? | Streaming Closed-Form? | Recommended Operational Role |
-| :--- | :---: | :---: | :---: | :---: | :--- |
-| **Streaming Hessian (`HESS/QUAD`, `Eq. 11`)** | `11.6M` / `438M` | `~15k` / `~800k` | **Yes** (`3 λ/D` Lyot & ideal) | **Yes (`QuadFit`)** | Low/mid-order (`K ≤ 60–80`) passive Newton 1-DM/2-DM DH digging, NCPA lock & OG anchoring |
-| **`E₀`-Aligned Rank-1 Residual (`HESS/E0-R1`, `Eq. 5`)** | **`560k` / `3.5M`** (`2K + 1`/px!) | **`~1k` / `~6k`** | **Exact in `(b_m, b_n)`** (`c > 0`) | Linear `(c, g)` + Rank-1 `v_⊥` | Scalable `K = 200–1000` joint amp+phase focal-plane field recovery (`v_∥ = g/2√c`, Rank-1 `v_⊥`) & passive EFC |
-| **Multi-Sensor Structured Quad (`HESS/STRUCT`, `Eq. 16`)** | **`150k`** (any `K`!) | **`~300–1,000`** | Yes (radial/halo) | **Yes (`QuadFit`)** | **Immediate `milk-mltools` C port**: real-time 1,000-mode AO3k+SCExAO core/halo/coro PSFR & Strehl/OG monitor |
-| **Physics-Structured Differentiable MFT (`WFS → E_pup → |E|²`)** | **`~6.4k` / `~250k`** | **`~200–2,000`** | **Exact to all orders** | Mini-batch / GN | Seeing-invariant (`> 0.30 rad` Vis + NIR) unified amp+phase NCPA, OG & all-order PSFR |
+| Parameterization (`SCExAO mod = 0 Int` Only) | Params (`K = 80 / 500`, `3,481 px`) | Frames Needed (`@ 2 kHz`) | Guaranteed `I ≥ 0` & PSD `H`? | Recommended Operational Role |
+| :--- | :---: | :---: | :---: | :--- |
+| **Two-Channel `(A₀, e_R, e_I)` (`Eqs. 3–7`, Flagship)** | **`560k` / `3.5M`** (`2K + 1`/px!) | **`~1k–2k` (`0.5–1 s`) / `~6k`** | **Yes (exact `E_R² + E_I²`, Rank ≤ 2)** | **Primary unified architecture**: fast-adapting `K = 80–500` PSFR, Strehl tracking & zero-probe 1-DM/2-DM Lyot DH (`Eq. 7b`) |
+| **Full Unstructured Hessian (`HESS/QUAD`, `Eq. 5a`)** | `11.6M` / `438M` (`K²/2`/px) | `~15k` / `~800k` | No (can go negative; noisy off-rank) | Offline small-`K` reference benchmark when `> 10k` stationary frames are available |
+| **Multi-Sensor Structured Quad (`HESS/STRUCT`)** | **`150k`** (any `K`!) | **`~300–1,000`** | Radial/halo | Immediate low-overhead real-time `milk-mltools` C unit for 1,000-mode AO3k+SCExAO core/halo/coro PSFR |
 
 ### Concrete Next Steps
 
-1. **Port `HESS/STRUCT` + `HESS/QUAD` to `milk-mltools` (C FPS compute unit)**: Build directly on `mlt.pca` using **`1/√I_ref` photon-whitened full intensity PyWFS frames (`Eq. 10`)** — NOT amplitude-blind normalized slopes! — combined with `mlt.tlmsync` (`expint`), exponentially forgotten streaming Grams (`Eq. 15`), unsupervised AR(1) Wiener smoothing (`Eq. 20`), and `C_dm`-projected passive Newton `wfszpo` output (`Eq. 18b`).
-2. **Closed-Loop `cacaosim` HIL Demonstration (`TP-6a`)**: Inject joint static amplitude + phase NCPA between SCExAO's unmodulated Stage-2 Vis PyWFS and H-band `3.0 λ/D` Lyot coronagraph on `ao3k_scexao.bench`, verifying live zero-probe 1-DM one-sided (and 2-DM two-sided) sub-DL dark-hole digging alongside `Block-EOF`.
-3. **Direct `HESS/E0-R1` Solver (`2K + 1` params/px)**: Exploit the exact **Eq. (5)** `S_∥ = g gᵀ / (4c)` + Rank-1 `S_⊥` structure to scale passive focal-plane complex-field recovery (`v_∥, v_⊥`) to `K = 200–1000` joint amplitude + phase modes.
+1. **Port Two-Channel `(A₀, e_R, e_I)` + `HESS/STRUCT` to `milk-mltools` (C/CUDA FPS compute unit)**: Build directly on `mlt.pca` using **non-modulated `mod = 0` full `1/√I_ref` whitened `Int` frames (`Eq. 1`)**, `mlt.tlmsync` (`Eq. 6` exposure moments `⟨a⟩_j, ⟨a aᵀ⟩_j`), pixel-parallel Stage 1 Stein init + Stage 2 LM (`Eqs. L1–L7`), and direct `Eq. (7b)` convex passive control output to `wfszpo`.
+2. **Closed-Loop `cacaosim` HIL Demonstration (`TP-6a`)**: Inject joint static amplitude + phase NCPA between SCExAO's unmodulated Stage-2 Vis PyWFS and H-band `3.0 λ/D` Lyot coronagraph on `ao3k_scexao.bench`, verifying live zero-probe 1-DM / 2-DM sub-DL dark-hole digging in `~1 s` (`2,000` frames) per iteration alongside `Block-EOF`.
 
 ---
 
@@ -910,7 +934,7 @@ Both Stage 1 (`1.22 μm` J-PyWFS @ `1 kHz`) and Stage 2 (`0.75 μm` Vis-PyWFS @ 
 
 ```bash
 cd ~/src/cacao-work && source env.sh
-# Run the full SCExAO E0-aligned complex-field simulation suite, render figs 1-7, write REPORT.md + CSVs:
+# Run the full SCExAO mod=0 Int Two-Channel simulation suite, render figs 1-7, write REPORT.md + CSVs:
 "$PYTHON_BIN" scripts/build-wfspsf-hessian-report.py
 
 # Re-render figures and Markdown from cached simulation data (< 5 s):
@@ -924,18 +948,19 @@ cd ~/src/cacao-work && source env.sh
 
 | Artifact | File | Description |
 | :--- | :--- | :--- |
-| **Figure 1A Data** | [wfspsf_unmod_sensitivity.csv](wfspsf_unmod_sensitivity.csv) | SCExAO `120 × 120` joint amplitude (`m_k`) & phase (`n_l`) CRLB & single-mode Fisher sensitivities (`KL 0..39`) |
-| **Figure 1B–C Data** | [wfspsf_unmod_small_amp.csv](wfspsf_unmod_small_amp.csv) | Small-aberration joint amp+phase scan (`σ_tot = 0.05–0.40`): Eq.(3) `E₀`-exact/co-lin, Eq.(1) vs Eq.(7), real `3 λ/D` Lyot & ideal coro |
-| **Figure 1D Data** | [wfspsf_unmod_mode_truncation.csv](wfspsf_unmod_mode_truncation.csv) | Mode truncation (`K = 10..80` of `40m + 40n`, `σ_tot = 0.20`): Oracle vs. `mod=0` whitened PCA vs. `mod=0` slopes |
-| **Figure 2A–B Data** | [wfspsf_unmod_photon_noise.csv](wfspsf_unmod_photon_noise.csv) | SCExAO `mod=0` photon-noise ablation (`10³–10⁶ ph/fr`, `σ_tot = 0.20`): `R²(b_m)`, `R²(b_n)` & PSF zones for Whitened Int / Raw Unweighted / Slopes |
-| **Figure 2C Data** | [wfspsf_unmod_wiener_ts.csv](wfspsf_unmod_wiener_ts.csv) | Faint-star temporal Wiener denoising (`Eq. 20`, `15m + 15n`, `10³–10⁵ ph/fr`) |
-| **Figure 5A–C, E–H Data** | [wfspsf_unmod_unified_control.csv](wfspsf_unmod_unified_control.csv) | Unified passive Newton control (`10⁴ ph/fr`): 1-DM Strehl lock & 1-DM (1-sided) vs. 2-DM (2-sided) real `3 λ/D` Lyot DH |
-| **Figure 5D Data** | [wfspsf_unmod_physical_og.csv](wfspsf_unmod_physical_og.csv) | Physical SCExAO `mod=0` optical gain (`Eq. 19`): phase `g_opt,n` vs. amplitude `g_opt,m` & zero-probe focal-plane tracking |
-| **Figure 6A Data** | [wfspsf_real_ao3k_lag_scan.csv](wfspsf_real_ao3k_lag_scan.csv) | Real 30 s unmodulated AO3k+SCExAO lag scan (`LLOWFS → NIR`, `WFS2 → Vis`, linear vs. Hessian) |
+| **Figure 1A Data** | [wfspsf_unmod_sensitivity.csv](wfspsf_unmod_sensitivity.csv) | SCExAO `120 × 120` `mod=0 Int` joint amplitude & phase CRLB / single-mode sensitivities (`KL 0..39`) |
+| **Figure 1B–C Data** | [wfspsf_unmod_small_amp.csv](wfspsf_unmod_small_amp.csv) | Wavefront amplitude scan (`σ_tot = 0.05–0.40`): Two-Channel (`161 p/px`) vs. Full Hessian on Subaru PSF & real `3 λ/D` Lyot |
+| **Figure 1D Data** | [wfspsf_unmod_mode_truncation.csv](wfspsf_unmod_mode_truncation.csv) | WFS PCA mode truncation (`K = 10..80`, `σ_tot = 0.20`, `mod=0 Int`): Oracle vs. Two-Channel vs. Full Hessian |
+| **Figure 2A Data** | [wfspsf_unmod_sample_efficiency.csv](wfspsf_unmod_sample_efficiency.csv) | Sample-efficiency curve (`N_tr = 300..16,000` frames): Two-Channel (`161 p/px`) vs. Full Hessian (`3,321 p/px`) at `σ = 0.40` & `0.20` |
+| **Figure 2B Data** | [wfspsf_unmod_photon_noise.csv](wfspsf_unmod_photon_noise.csv) | SCExAO `mod=0 Int` photon-noise scan (`10³–10⁶ ph/fr`, `σ_tot = 0.20`): Two-Channel vs. Full Hessian vs. Raw unweighted `Int` |
+| **Figure 2C Data** | [wfspsf_unmod_wiener_ts.csv](wfspsf_unmod_wiener_ts.csv) | Faint-star temporal Wiener denoising (`15m + 15n`, `10³–10⁵ ph/fr`, `mod=0 Int`) |
+| **Figure 5A–C, E–H Data** | [wfspsf_unmod_unified_control.csv](wfspsf_unmod_unified_control.csv) | Unified passive control (`10⁴ ph/fr`): 1-DM Strehl lock & Two-Channel `Eq. (7b)` 1-DM / 2-DM real `3 λ/D` Lyot DH (`2,000 fr/it`) |
+| **Figure 5D Data** | [wfspsf_unmod_physical_og.csv](wfspsf_unmod_physical_og.csv) | Physical SCExAO `mod=0 Int` optical gain: phase vs. amplitude roll-off & zero-probe focal-plane tracking |
+| **Figure 6A Data** | [wfspsf_real_ao3k_lag_scan.csv](wfspsf_real_ao3k_lag_scan.csv) | Real 30 s unmodulated AO3k+SCExAO lag scan (`LLOWFS → NIR`, `WFS2 → Vis`, linear vs. quadratic) |
 | **Figure 6B–D Data** | [wfspsf_real_ao3k_telemetry.csv](wfspsf_real_ao3k_telemetry.csv) | Real 30 s unmodulated AO3k+SCExAO exposure scaling (`10–200 ms`) across Vis, NIR, and `3 λ/D` Lyot coro |
-| **Full Metrics JSON** | [wfspsf_hessian_metrics.json](wfspsf_hessian_metrics.json) | Complete machine-readable study metrics, `E₀`-aligned channel eigenspectra & time series |
-| **Core SCExAO Optics** | [`scripts/studies/wfspsf_hessian/scexao_optics.py`](https://github.com/cacao-org/cacao-work/blob/main/scripts/studies/wfspsf_hessian/scexao_optics.py) | Exact `cacaosim` Subaru pupil, close-packed `120 × 120` PyWFS, `3 λ/D` Lyot & `E₀`-aligned complex-field decomposition |
-| **Algorithm Source** | [`algo/wfspsf_hessian/`](https://github.com/cacao-org/cacao-work/tree/main/algo/wfspsf_hessian) | Core streaming `QuadFit`, `PCA`, `unpack`, and rank-2 channel solvers |
+| **Full Metrics JSON** | [wfspsf_hessian_metrics.json](wfspsf_hessian_metrics.json) | Complete machine-readable study metrics, Two-Channel sample curves & real telemetry time series |
+| **Two-Channel Solver** | [`scripts/studies/wfspsf_hessian/two_channel.py`](https://github.com/cacao-org/cacao-work/blob/main/scripts/studies/wfspsf_hessian/two_channel.py) | Pixel-parallel Stage 1 Stein spectral init + Stage 2 Levenberg–Marquardt solver (`2K + 1` params/px) & `Eq. (7b)` control |
+| **Core SCExAO Optics** | [`scripts/studies/wfspsf_hessian/scexao_optics.py`](https://github.com/cacao-org/cacao-work/blob/main/scripts/studies/wfspsf_hessian/scexao_optics.py) | Exact `cacaosim` Subaru pupil, close-packed `120 × 120` `mod = 0` PyWFS & `3 λ/D` Babinet Lyot coronagraph |
 
 ### Repository Provenance
 

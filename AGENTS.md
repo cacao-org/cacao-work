@@ -29,6 +29,18 @@ projects into one shared install prefix (`$MILK_INSTALL_ROOT`, auto-detected by 
    `cacaosim-bench deploy/teardown`, `cacaoloop-*.milk` (`milk-script`), `milk-fps-*`, and
    `milk-stream-wait` with direct background execution.
 
+## WFS-to-PSF Study Conventions (`scripts/studies/wfspsf_hessian`)
+
+- **WFS Mode**: Always use the **non-modulated Pyramid WFS (`mod = 0 λ/D`)** only — do **not**
+  include modulated pyramid (`mod = 3`) baselines in future simulations or reports.
+- **Signal Mode**: Always use **full whitened intensity (`Int`) frames** only
+  (`(w - w_ref) / sqrt(max(w_ref, eps))` across the full `120 × 120` SCExAO detector) — do
+  **not** include classical 4-quadrant normalized slopes.
+- **Core PSF Model**: Model each focal-plane pixel as the incoherent sum of two real-valued
+  field channels driven by the WFS PCA modal vector `a(t) ∈ R^K`:
+  `I(u, t) = (A_0(u) + e_R(u)^T a(t))^2 + (e_I(u)^T a(t))^2` (`2K + 1` real parameters per
+  pixel), learned via Stage 1 Stein spectral initialization + Stage 2 Levenberg-Marquardt.
+
 ## Common Commands
 
 ```bash
