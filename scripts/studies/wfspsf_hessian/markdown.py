@@ -68,8 +68,6 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
                 "mod0_sm_single",
                 "mod0_sn_single",
                 "mod0_4pup_sn_single",
-                "mod3_sm_crlb",
-                "mod3_sn_crlb",
             ]
         )
         for i in range(len(s["kl_index"])):
@@ -81,8 +79,6 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
                     f"{s['mod0_full']['sm_single'][i]:.5f}",
                     f"{s['mod0_full']['sn_single'][i]:.5f}",
                     f"{s['mod0_4pup']['sn_single'][i]:.5f}",
-                    f"{s['mod3_full']['sm_crlb'][i]:.5f}",
-                    f"{s['mod3_full']['sn_crlb'][i]:.5f}",
                 ]
             )
 
@@ -143,7 +139,7 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
                 ]
             )
 
-    # 3. Photon-noise breakthrough at sigma_tot = 0.20 (5-way SCExAO comparison: Int vs Raw vs Slopes x mod=0/3)
+    # 3. Photon-noise ablation at sigma_tot = 0.20 (SCExAO mod=0: Whitened Int vs Raw Unweighted vs Slopes)
     with (out_dir / "wfspsf_unmod_photon_noise.csv").open("w", newline="", encoding="utf-8") as fp:
         w = csv.writer(fp)
         w.writerow(
@@ -154,17 +150,14 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
                 "mod0_full_core",
                 "mod0_full_1p25_4",
                 "mod0_full_4_8",
+                "mod0_raw_r2_bm",
+                "mod0_raw_r2_bn",
                 "mod0_raw_1p25_4",
                 "mod0_slopes_r2_bm",
                 "mod0_slopes_r2_bn",
                 "mod0_slopes_core",
                 "mod0_slopes_1p25_4",
-                "mod3_full_r2_bm",
-                "mod3_full_r2_bn",
-                "mod3_full_core",
-                "mod3_full_1p25_4",
-                "mod3_slopes_r2_bm",
-                "mod3_slopes_1p25_4",
+                "mod0_slopes_4_8",
             ]
         )
         for r in un["photon_noise_0p2rad"]:
@@ -178,46 +171,41 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
                     f"{r['mod0_full']['core']:.4f}",
                     f"{r['mod0_full']['1.25-4']:.4f}",
                     f"{r['mod0_full']['4-8']:.4f}",
+                    f"{r['mod0_raw']['r2_bm']:.4f}",
+                    f"{r['mod0_raw']['r2_bn']:.4f}",
                     f"{r['mod0_raw']['1.25-4']:.4f}",
                     f"{r['mod0_slopes']['r2_bm']:.4f}",
                     f"{r['mod0_slopes']['r2_bn']:.4f}",
                     f"{r['mod0_slopes']['core']:.4f}",
                     f"{r['mod0_slopes']['1.25-4']:.4f}",
-                    f"{r['mod3_full']['r2_bm']:.4f}",
-                    f"{r['mod3_full']['r2_bn']:.4f}",
-                    f"{r['mod3_full']['core']:.4f}",
-                    f"{r['mod3_full']['1.25-4']:.4f}",
-                    f"{r['mod3_slopes']['r2_bm']:.4f}",
-                    f"{r['mod3_slopes']['1.25-4']:.4f}",
+                    f"{r['mod0_slopes']['4-8']:.4f}",
                 ]
             )
 
-    # 4. Mode truncation at sigma_tot = 0.20 (40m + 40n)
+    # 4. Mode truncation at sigma_tot = 0.20 (40m + 40n, SCExAO mod=0)
     with (out_dir / "wfspsf_unmod_mode_truncation.csv").open("w", newline="", encoding="utf-8") as fp:
         w = csv.writer(fp)
         w.writerow(
             [
                 "k_kept",
+                "oracle_core",
                 "oracle_1p25_4",
                 "mod0_pca_core",
                 "mod0_pca_1p25_4",
+                "mod0_slopes_core",
                 "mod0_slopes_1p25_4",
-                "mod3_pca_core",
-                "mod3_pca_1p25_4",
-                "mod3_pls_core",
             ]
         )
         for r in un["mode_truncation_0p2rad"]:
             w.writerow(
                 [
                     r["k_kept"],
+                    f"{r['oracle']['core']:.4f}",
                     f"{r['oracle']['1.25-4']:.4f}",
                     f"{r['mod0_pca']['core']:.4f}",
                     f"{r['mod0_pca']['1.25-4']:.4f}",
+                    f"{r['mod0_slopes']['core']:.4f}",
                     f"{r['mod0_slopes']['1.25-4']:.4f}",
-                    f"{r['mod3_pca']['core']:.4f}",
-                    f"{r['mod3_pca']['1.25-4']:.4f}",
-                    f"{r['mod3_pls']['core']:.4f}",
                 ]
             )
 
@@ -250,7 +238,7 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
                 ]
             )
 
-    # 6. Unified control (Task A 1-DM Strehl Lock + Task B 1-DM 1-Sided vs 2-DM 2-Sided Real Lyot DH)
+    # 6. Unified control (Task A 1-DM Strehl Lock + Task B 1-DM 1-Sided vs 2-DM 2-Sided Real Lyot DH, mod=0)
     n_it_max = max(len(ctrl["task_a_mod0_1e4"]), len(ctrl["task_b_1dm_1e4"]))
     with (out_dir / "wfspsf_unmod_unified_control.csv").open("w", newline="", encoding="utf-8") as fp:
         w = csv.writer(fp)
@@ -259,13 +247,11 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
                 "iter",
                 "mod0_clean_strehl",
                 "mod0_1e4_strehl",
-                "mod3_1e4_strehl",
                 "mod0_1e4_ncpa_rad",
                 "lyot_dl_dh_contrast",
                 "dm1_clean_dh_contrast",
                 "dm1_1e4_dh_contrast",
                 "dm2_1e4_dh_contrast",
-                "mod3_1e4_dh_contrast",
                 "dm1_1e4_dh_r2",
                 "dm2_1e4_dh_r2",
             ]
@@ -275,23 +261,19 @@ def _write_csv_tables(out_dir: Path, meta: dict[str, Any]) -> None:
             has_b = i < len(ctrl["task_b_1dm_1e4"])
             a0 = ctrl["task_a_mod0_clean"][i] if has_a else None
             a1 = ctrl["task_a_mod0_1e4"][i] if has_a else None
-            a3 = ctrl["task_a_mod3_1e4"][i] if has_a else None
             bc = ctrl["task_b_1dm_clean"][i] if has_b else None
             b1 = ctrl["task_b_1dm_1e4"][i] if has_b else None
             b2 = ctrl["task_b_2dm_1e4"][i] if has_b else None
-            b3 = ctrl["task_b_mod3_1e4"][i] if has_b else None
             w.writerow(
                 [
                     i,
                     f"{a0['strehl_static']:.5f}" if a0 else "",
                     f"{a1['strehl_static']:.5f}" if a1 else "",
-                    f"{a3['strehl_static']:.5f}" if a3 else "",
                     f"{a1['ncpa_rms_rad']:.5f}" if a1 else "",
                     f"{ctrl['lyot_dl_dh_contrast']:.6e}",
                     f"{bc['dh_static_contrast']:.6e}" if bc else "",
                     f"{b1['dh_static_contrast']:.6e}" if b1 else "",
                     f"{b2['dh_static_contrast']:.6e}" if b2 else "",
-                    f"{b3['dh_static_contrast']:.6e}" if b3 else "",
                     f"{b1['dh_speckle_r2']:.5f}" if b1 else "",
                     f"{b2['dh_speckle_r2']:.5f}" if b2 else "",
                 ]
@@ -379,22 +361,23 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
     rt = meta["real_telemetry"]
 
     s = un["sensitivity"]
-    s0f, s0p, s3f = s["mod0_full"], s["mod0_4pup"], s["mod3_full"]
-    tt_crlb_ratio = s0f["tip_sn_crlb"] / max(s3f["tip_sn_crlb"], 1e-9)
+    s0f, s0p = s["mod0_full"], s["mod0_4pup"]
+    q_ph = float(s["quantum_limit_phase_sqrt2"])
+    tt_pct_q = 100.0 * s0f["tip_sn_single"] / max(q_ph, 1e-9)
     def_boost = 100.0 * (s0f["defocus_sn_single"] / max(s0p["defocus_sn_single"], 1e-9) - 1.0)
     a_by = {r["wf_rms_rad"]: r for r in un["small_amp_scan"]}
     p_by = {r["photons_per_frame"]: r for r in un["photon_noise_0p2rad"]}
     w_by = {r["photons_per_frame"]: r for r in un["wiener_ts_0p2rad"]}
+    gal = un["gallery_0p4rad_1e5ph"]
+    gal_halo_gain_pp = 100.0 * (gal["mod0_full"]["1.25-4"] - gal["mod0_slopes"]["1.25-4"])
     sy_rows = un["sync_faint_mod0"]["summary"]
     ch = un["channels"]
 
     ha0 = ctrl["task_a_mod0_clean"]
     ha1 = ctrl["task_a_mod0_1e4"]
-    ha3 = ctrl["task_a_mod3_1e4"]
     hbc = ctrl["task_b_1dm_clean"]
     hb1 = ctrl["task_b_1dm_1e4"]
     hb2 = ctrl["task_b_2dm_1e4"]
-    hb3 = ctrl["task_b_mod3_1e4"]
     og_rows = ctrl["task_c_physical_og"]
     lyot_dl = float(ctrl["lyot_dl_dh_contrast"])
     dh1_supp = hb1[0]["dh_static_contrast"] / max(hb1[-1]["dh_static_contrast"], 1e-12)
@@ -407,8 +390,6 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
     max_og_err_25 = max(abs(r["err_pct_hessian"]) for r in og_rows if r["wf_rms_rad"] <= 0.25)
     max_sync_err = max(abs(r["lag_err_fr"]) for r in sy_rows)
     halo_gain_vs_sl = 100.0 * (p_by[1e4]["mod0_full"]["1.25-4"] - p_by[1e4]["mod0_slopes"]["1.25-4"])
-    halo_gain_vs_m3 = 100.0 * (p_by[1e4]["mod0_full"]["1.25-4"] - p_by[1e4]["mod3_full"]["1.25-4"])
-    halo_gain_vs_m3sl = 100.0 * (p_by[1e4]["mod0_full"]["1.25-4"] - p_by[1e4]["mod3_slopes"]["1.25-4"])
     wh_gain_3k_pp = 100.0 * (p_by[3e3]["mod0_full"]["1.25-4"] - p_by[3e3]["mod0_raw"]["1.25-4"])
 
     e_map = {(r["camera"], r["exposure_ms"]): r for r in rt["exposure_scaling"]}
@@ -451,7 +432,8 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
             "by (c, g) and strictly Rank-1 residual S_⊥ (recovered passively to median cos = "
             f"{ch['psf_1p25_8_cos_vperp']:.3f} PSF / {ch['lyot_3p5_9_cos_vperp']:.3f} Lyot). Shows that "
             "1/√I_ref whitened mod=0 intensity frames jointly recover amplitude and phase at 10⁴ ph/frame "
-            f"(+{halo_gain_vs_sl:.1f} pp over amplitude-blind mod=0 slopes, +{halo_gain_vs_m3:.1f} pp over mod=3), "
+            f"(+{halo_gain_vs_sl:.1f} pp over amplitude-blind mod=0 slopes) and reconstruct doubled-WFE "
+            f"(σ_tot=0.40, 10⁵ ph/fr, mean SR {100*gal['mean_strehl']:.1f}%) PSFs to SR MAE {gal['sr_mae_int_pp']:.2f} pp, "
             f"digs real 3.0 λ/D Lyot dark holes against joint 8% amp + 0.15 rad phase NCPA {dh1_below_dl:.1f}× below DL "
             f"(1-DM, 1-sided) and {dh2_below_dl:.1f}× below DL (2-DM, 2-sided) with zero DM probes, and validates "
             "on real 30 s unmodulated AO3k+SCExAO GPU telemetry."
@@ -459,7 +441,7 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
         "badges": [
             "E0-ALIGNED COMPLEX FIELD (m_k AMP + n_l PHASE)",
             f"PASSIVE S_⊥ RANK-1: cos={ch['psf_1p25_8_cos_vperp']:.3f} PSF / {ch['lyot_3p5_9_cos_vperp']:.3f} Lyot",
-            f"10⁴ ph/fr (1.25–4 λ/D): {p_by[1e4]['mod0_full']['1.25-4']:.3f} (+{halo_gain_vs_sl:.0f} pp vs slopes)",
+            f"σ=0.40 @ 10⁵ ph/fr: 1.25–4 R²={gal['mod0_full']['1.25-4']:.3f} (SR MAE {gal['sr_mae_int_pp']:.2f} pp)",
             f"3 λ/D Lyot DH: {dh1_below_dl:.1f}× (1-DM) / {dh2_below_dl:.1f}× (2-DM) below DL",
             f"AO3k+SCExAO 100 ms: {vis_100['r2_struct_all']:.3f} Vis / {nir_100['r2_struct_all']:.3f} H",
         ],
@@ -494,30 +476,41 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
 
     ph_tbl = "\n".join(
         [
-            "| Photons / Frame | **`mod=0` Whitened Int (`Eq.10`) `R²(m/n)` & `core / 1.25–4 / 4–8`** | `mod=0` Raw Unweighted (`1.25–4`) | `mod=0` Classical Slopes `R²(m/n)` & `1.25–4` | `mod=3` Whitened Int `R²(m/n)` & `1.25–4` | `mod=3` Slopes (`1.25–4`) |",
-            "| :---: | :---: | :---: | :---: | :---: | :---: |",
+            "| Photons / Frame | **`mod=0` Whitened Int (`Eq.10`) `R²(m/n)` & `core / 1.25–4 / 4–8`** | `mod=0` Raw Unweighted `R²(m/n)` & `1.25–4` | `mod=0` Classical Slopes `R²(m/n)` & `core / 1.25–4 / 4–8` |",
+            "| :---: | :---: | :---: | :---: |",
             *[
                 f"| `{_fmt_nph(r['photons_per_frame'])}` "
                 f"| **`{r['mod0_full']['r2_bm']:.2f}/{r['mod0_full']['r2_bn']:.2f}`** · **`{r['mod0_full']['core']:.3f} / {r['mod0_full']['1.25-4']:.3f} / {r['mod0_full']['4-8']:.3f}`** "
-                f"| `{r['mod0_raw']['1.25-4']:.3f}` "
-                f"| `{r['mod0_slopes']['r2_bm']:.2f}/{r['mod0_slopes']['r2_bn']:.2f}` · `{r['mod0_slopes']['1.25-4']:.3f}` "
-                f"| `{r['mod3_full']['r2_bm']:.2f}/{r['mod3_full']['r2_bn']:.2f}` · `{r['mod3_full']['1.25-4']:.3f}` "
-                f"| `{r['mod3_slopes']['1.25-4']:.3f}` |"
+                f"| `{r['mod0_raw']['r2_bm']:.2f}/{r['mod0_raw']['r2_bn']:.2f}` · `{r['mod0_raw']['1.25-4']:.3f}` "
+                f"| `{r['mod0_slopes']['r2_bm']:.2f}/{r['mod0_slopes']['r2_bn']:.2f}` · `{r['mod0_slopes']['core']:.3f} / {r['mod0_slopes']['1.25-4']:.3f} / {r['mod0_slopes']['4-8']:.3f}` |"
                 for r in un["photon_noise_0p2rad"]
+            ],
+        ]
+    )
+
+    gal_tbl = "\n".join(
+        [
+            "| Sample (Held-Out, `σ_tot = 0.40`, `10⁵ ph/fr`) | True Strehl `SR_true` | **Rebuilt `SR_rec` (`mod=0` Int, `Eq.10`)** | Rebuilt `SR_rec` (`mod=0` Slopes) | **Full PSF `R²` (Int vs. Slopes)** | **Halo `1.25–8 λ/D` `R²` (Int vs. Slopes)** |",
+            "| :---: | :---: | :---: | :---: | :---: | :---: |",
+            *[
+                f"| **Sample {idx + 1}** (`fr {st['frame_idx']}`) | **`{100*st['sr_true']:.1f}%`** "
+                f"| **`{100*st['sr_pred_int']:.1f}%`** (`{100*(st['sr_pred_int']-st['sr_true']):+.1f} pp`) "
+                f"| `{100*st['sr_pred_slopes']:.1f}%` (`{100*(st['sr_pred_slopes']-st['sr_true']):+.1f} pp`) "
+                f"| **`{st['r2_int']:.4f}`** vs. `{st['r2_slopes']:.4f}` "
+                f"| **`{st['r2_halo_int']:.3f}`** vs. `{st['r2_halo_slopes']:.3f}` |"
+                for idx, st in enumerate(gal["samples"])
             ],
         ]
     )
 
     trunc_tbl = "\n".join(
         [
-            "| Kept Modes `K` (of `40m + 40n`) | Oracle (`1.25–4`) | **`mod=0` Whitened PCA (`core / 1.25–4`)** | `mod=0` Norm-Slopes (`1.25–4`) | `mod=3` Whitened PCA (`core / 1.25–4`) | `mod=3` + PLS (`core`) |",
-            "| :---: | :---: | :---: | :---: | :---: | :---: |",
+            "| Kept Modes `K` (of `40m + 40n`) | Oracle (`core / 1.25–4`) | **`mod=0` Whitened PCA (`core / 1.25–4`)** | `mod=0` Norm-Slopes (`core / 1.25–4`) |",
+            "| :---: | :---: | :---: | :---: |",
             *[
-                f"| `{r['k_kept']}` | `{r['oracle']['1.25-4']:.3f}` "
+                f"| `{r['k_kept']}` | `{r['oracle']['core']:.3f}` / `{r['oracle']['1.25-4']:.3f}` "
                 f"| **`{r['mod0_pca']['core']:.3f}` / `{r['mod0_pca']['1.25-4']:.3f}`** "
-                f"| `{r['mod0_slopes']['1.25-4']:.3f}` "
-                f"| `{r['mod3_pca']['core']:.3f}` / `{r['mod3_pca']['1.25-4']:.3f}` "
-                f"| `{r['mod3_pls']['core']:.3f}` |"
+                f"| `{r['mod0_slopes']['core']:.3f}` / `{r['mod0_slopes']['1.25-4']:.3f}` |"
                 for r in un["mode_truncation_0p2rad"]
             ],
         ]
@@ -541,12 +534,13 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
 
     ctrl_a_tbl = "\n".join(
         [
-            "| Iter | `mod=0` Noiseless Strehl | **`mod=0` (`10⁴ ph/fr`) NCPA `[rad]` / Static Strehl / Joint `m+n` PSFR (`core / 1.25–4`)** | `mod=3` (`10⁴ ph/fr`) NCPA `[rad]` / Static Strehl |",
-            "| :---: | :---: | :---: | :---: |",
+            "| Iter | `mod=0` Noiseless Strehl | **`mod=0` (`10⁴ ph/fr`) Residual NCPA `[rad]`** | **`mod=0` (`10⁴ ph/fr`) Static Strehl** | Joint `m+n` PSFR (`core / 1.25–4`) |",
+            "| :---: | :---: | :---: | :---: | :---: |",
             *[
                 f"| **`{i}`** | `{100*ha0[i]['strehl_static']:.2f}%` "
-                f"| **`{ha1[i]['ncpa_rms_rad']:.3f}`** / **`{100*ha1[i]['strehl_static']:.2f}%`** / `{_fmt_r2_opt(ha1[i]['psfr_r2_core'])}` / `{_fmt_r2_opt(ha1[i]['psfr_r2_1p25_4'])}` "
-                f"| `{ha3[i]['ncpa_rms_rad']:.3f}` / `{100*ha3[i]['strehl_static']:.2f}%` |"
+                f"| **`{ha1[i]['ncpa_rms_rad']:.3f}`** "
+                f"| **`{100*ha1[i]['strehl_static']:.2f}%`** "
+                f"| `{_fmt_r2_opt(ha1[i]['psfr_r2_core'])}` / `{_fmt_r2_opt(ha1[i]['psfr_r2_1p25_4'])}` |"
                 for i in range(len(ha1))
             ],
         ]
@@ -554,13 +548,12 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
 
     ctrl_b_tbl = "\n".join(
         [
-            f"| Iter | `1-DM` Noiseless (1-Sided, `DL = {lyot_dl:.2e}`) | **`1-DM` (`10⁴ ph/fr`, 1-Sided DH) / Ratio vs DL / `R²`** | **`2-DM` (`10⁴ ph/fr`, 2-Sided DH) / Ratio vs DL / `R²`** | `1-DM` `mod=3` (`10⁴ ph/fr`) |",
-            "| :---: | :---: | :---: | :---: | :---: |",
+            f"| Iter | `1-DM` Noiseless (1-Sided, `DL = {lyot_dl:.2e}`) | **`1-DM` (`10⁴ ph/fr`, 1-Sided DH) / Ratio vs DL / `R²`** | **`2-DM` (`10⁴ ph/fr`, 2-Sided DH) / Ratio vs DL / `R²`** |",
+            "| :---: | :---: | :---: | :---: |",
             *[
                 f"| **`{i}`** | `{hbc[i]['dh_static_contrast']:.2e}` (`{lyot_dl/max(hbc[i]['dh_static_contrast'],1e-12):.1f}×`) "
                 f"| **`{hb1[i]['dh_static_contrast']:.2e}`** (**`{lyot_dl/max(hb1[i]['dh_static_contrast'],1e-12):.1f}×`**) / `{hb1[i]['dh_speckle_r2']:.3f}` "
-                f"| **`{hb2[i]['dh_static_contrast']:.2e}`** (**`{lyot_dl/max(hb2[i]['dh_static_contrast'],1e-12):.1f}×`**) / `{hb2[i]['dh_speckle_r2']:.3f}` "
-                f"| `{hb3[i]['dh_static_contrast']:.2e}` (`{hb3[i]['dh_speckle_r2']:.3f}`) |"
+                f"| **`{hb2[i]['dh_static_contrast']:.2e}`** (**`{lyot_dl/max(hb2[i]['dh_static_contrast'],1e-12):.1f}×`**) / `{hb2[i]['dh_speckle_r2']:.3f}` |"
                 for i in range(len(hb1))
             ],
         ]
@@ -627,8 +620,8 @@ def write_report_outputs(*, out_dir: Path, src_root: Path, meta: dict[str, Any])
    - Yields **zero truncation error** (`R² = 1.0000` across `σ_tot = 0.05–0.40` on both Subaru PSF and real `3.0 λ/D` Lyot), **zero `∥/⊥` cross term** (`Eq. 3`), and an exact **Rank-2 → Rank-1 residual collapse** `S_⊥ = S − g gᵀ/(4c)` (`Eq. 5`, `λ₂/λ₁ = 2.3×10⁻¹⁶` analytically).
    - From passive SCExAO `mod = 0` telemetry alone (`K = 20m + 20n`), `g_fit / (2√c_fit)` recovers the exact co-linear field vector `v_∥` to **`median cos = {ch['psf_1p25_8_cos_vpar']:.4f}`** (Subaru PSF) / **`{ch['lyot_3p5_9_cos_vpar']:.4f}`** (real `3 λ/D` Lyot), and the top eigenvector of `H_fit − g gᵀ/(4c)` isolates the **Rank-1 perpendicular vector `v_⊥`** to **`median cos = {ch['psf_1p25_8_cos_vperp']:.3f}`** (`p90 = {ch['psf_1p25_8_p90_vperp']:.3f}`) on the PSF and **`{ch['lyot_3p5_9_cos_vperp']:.3f}`** (`p90 = {ch['lyot_3p5_9_p90_vperp']:.3f}`) on the real `3.0 λ/D` Lyot coronagraph!
 2. **Joint Amplitude + Phase Sensing Breakthrough on Close-Packed SCExAO `120 × 120` `mod = 0` PyWFS**:
-   - **Balanced Near-Quantum Joint CRLB (`Eq. 9`, `40m + 40n = 80` modes)**: Simultaneously estimating 40 amplitude and 40 phase modes from a single `mod = 0` intensity frame yields **`s_m = {s0f['median_sm_crlb']:.3f}`** (amp) and **`s_n = {s0f['median_sn_crlb']:.3f}`** (phase; Tip/Tilt **`{s0f['tip_sn_crlb']:.3f}`**, **`{tt_crlb_ratio:.1f}×`** higher than `mod = 3`'s `{s3f['tip_sn_crlb']:.3f}` → **`{tt_crlb_ratio**2:.0f}×` photon-variance gain!**) with near-orthogonal amplitude–phase separation (`median cross-talk cos = {s0f['cross_cos_median']:.3f}` vs. `{s3f['cross_cos_median']:.3f}` for `mod = 3`), while SCExAO's close-packed central diamond adds **`+{def_boost:.0f}%`** defocus sensitivity.
-   - **Why `1/√I_ref` Whitened Full Intensity (`Eq. 10`) Crushes Classical Normalized Slopes & Modulation at `10⁴` ph/frame**: With joint dynamic amplitude (`0.089` RMS) + phase (`0.179 rad` RMS, `σ_tot = 0.20`), **`mod = 0` whitened intensity** is the *only* sensor mode that recovers **both** `b_m` (`R² = {p_by[1e4]['mod0_full']['r2_bm']:.3f}`) and `b_n` (`R² = {p_by[1e4]['mod0_full']['r2_bn']:.3f}`), delivering **`{p_by[1e4]['mod0_full']['1.25-4']:.3f}`** inner-halo `R²` — **`+{halo_gain_vs_sl:.1f} pp`** over amplitude-blind `mod = 0` normalized slopes (`{p_by[1e4]['mod0_slopes']['1.25-4']:.3f}`, `R²(b_m) = {p_by[1e4]['mod0_slopes']['r2_bm']:.3f}`), **`+{halo_gain_vs_m3:.1f} pp`** over phase-starved `mod = 3` intensity (`{p_by[1e4]['mod3_full']['1.25-4']:.3f}`), and **`+{halo_gain_vs_m3sl:.1f} pp`** over `mod = 3` slopes (`{p_by[1e4]['mod3_slopes']['1.25-4']:.3f}`)!
+   - **Balanced Near-Quantum Joint CRLB (`Eq. 9`, `40m + 40n = 80` modes)**: Simultaneously estimating 40 amplitude and 40 phase modes from a single `mod = 0` intensity frame yields **`s_m = {s0f['median_sm_crlb']:.3f}`** (amp) and **`s_n = {s0f['median_sn_crlb']:.3f}`** (phase; single-mode Tip/Tilt **`{s0f['tip_sn_single']:.3f}` = `{tt_pct_q:.1f}%` of `√2`**) with near-orthogonal amplitude–phase separation (`median cross-talk cos = {s0f['cross_cos_median']:.3f}`), while SCExAO's close-packed central diffraction diamond adds **`+{def_boost:.0f}%`** defocus sensitivity over 4-pupils-only cropping.
+   - **Why `1/√I_ref` Whitened Full Intensity (`Eq. 10`) Crushes Classical Normalized Slopes**: With joint dynamic amplitude + phase at `σ_tot = 0.20`, `10⁴` ph/frame, **`mod = 0` whitened intensity** recovers **both** `b_m` (`R² = {p_by[1e4]['mod0_full']['r2_bm']:.3f}`) and `b_n` (`R² = {p_by[1e4]['mod0_full']['r2_bn']:.3f}`), delivering **`{p_by[1e4]['mod0_full']['1.25-4']:.3f}`** inner-halo `R²` — **`+{halo_gain_vs_sl:.1f} pp`** over amplitude-blind `mod = 0` normalized slopes (`{p_by[1e4]['mod0_slopes']['1.25-4']:.3f}`, `R²(b_m) = {p_by[1e4]['mod0_slopes']['r2_bm']:.3f}`)! At **doubled WFE (`σ_tot = 0.40`, `0.358 rad` phase + `0.179` amp, mean Strehl `{100*gal['mean_strehl']:.1f}%`) and `10⁵` ph/frame**, whitened intensity tracks per-frame Strehl to **`{gal['sr_mae_int_pp']:.2f} pp` MAE** (vs. `{gal['sr_mae_slopes_pp']:.2f} pp` for slopes) with **`{gal['mod0_full']['1.25-4']:.3f}`** inner-halo `R²` (`+{gal_halo_gain_pp:.1f} pp` over slopes).
    - **Faint-Star `1/√I_ref` Whitening, Wiener Denoising (`Eq. 20`) & Sub-Frame Self-Sync (`Eq. 14`)**: `1/√I_ref` whitening lifts `3,000` ph/frame inner-halo `R²` by **`+{wh_gain_3k_pp:.1f} pp`**; unsupervised AR(1) Wiener smoothing lifts `3,000` ph/frame `4–8 λ/D` `R²` from **`{w_by[3e3]['raw']['4-8']:.3f} → {w_by[3e3]['wiener']['4-8']:.3f}`**; and `10⁴` ph/frame self-sync locks lag to **`≤ {max_sync_err:.3f}` WFS frames**.
 3. **Zero-Probe Unified Passive Control at `10⁴` ph/frame Against Joint Static Amplitude + Phase NCPA**:
    - **Task A (1-DM Subaru NCPA + Bias Lock under Joint Scintillation + Phase)**: Projecting **Eq. (18b)** onto the phase subspace (`C_dm`) cancels `0.20 rad` WFS-blind static phase + self-induced PyWFS bias down to **`{ha1[-1]['ncpa_rms_rad']:.3f} rad`** (static Strehl **`{100*ha1[0]['strehl_static']:.2f}% → {100*ha1[-1]['strehl_static']:.2f}%`**) while the joint `m + n` WFS simultaneously reconstructs phase + scintillation PSFs (`core R² = {ha1[-1]['psfr_r2_core']:.3f}`, `1.25–4 λ/D = {ha1[-1]['psfr_r2_1p25_4']:.3f}`).
@@ -767,7 +760,7 @@ At small aberrations (`σ_tot ≤ 0.25`), `b_m ≈ α` and `b_n ≈ φ`. For pur
 | Optical Subsystem | Exact `cacaosim` SCExAO Parameterization Used Here | Verification vs. Default Run (`ao3k_scexao_2stage_opt_ttm1hz`) |
 | :--- | :--- | :--- |
 | **Entrance Pupil** | Subaru `7.95 m` Nasmyth-IR: `pup_diam = 0.9375`, `cobs = 0.307`, `4` offset-V spiders at `±51.75°`, `spider_offset = 0.08289 D`, `spider_w = 0.02314 D` (4×4 anti-aliased) | Bit-exact parity vs. `csim_pup.fits` (`max_abs_diff = 0.00e+00`) |
-| **Stage-2 Vis PyWFS** | `pad_factor = 2`, `ncam = 120`, **`pup_sep = 0.50`** (`56.25 px` sub-pupils, **`3.75 px` gap** + central diffraction diamond), `fstop_frac = 0.45`, analytic subpixel `pyr_1d_edge`, `mod = 0 λ/D` vs. `mod = 3 λ/D` | Pixel correlation **`r = 0.9990`** vs. `pyrwfs_ref_stg2.fits` |
+| **Stage-2 Vis PyWFS** | `pad_factor = 2`, `ncam = 120`, **`pup_sep = 0.50`** (`56.25 px` sub-pupils, **`3.75 px` gap** + central diffraction diamond), `fstop_frac = 0.45`, analytic subpixel `pyr_1d_edge`, strictly non-modulated **`mod = 0 λ/D`** | Pixel correlation **`r = 0.9990`** vs. `pyrwfs_ref_stg2.fits` |
 | **Science Focal Plane** | Exact MFT at `2.50 px / (λ/D)` over `±11.6 λ/D` (`59 × 59` pixels), resolving Subaru's 4 V-spider diffraction spikes and `30.7%` cobs Airy rings | Matches `fpcam.nir_final` & `fpcam.nir_coro` sampling |
 | **Coronagraph (`coro_nir`)** | Exact Babinet `3.0 λ/D` circular occulting mask + Subaru Lyot stop (`lyot_outer = 0.85`, `lyot_obs = 0.38`, `lyot_spider_w = 0.040`, `±51.75°`, `0.08289 D`) | DL peak `{un['optics']['lyot_dl_peak']:.2e}` & `3.5–9 λ/D` contrast `{un['optics']['lyot_dl_dh_3p5_9']:.2e}` (`~1%` match vs. `cacaosim`) |
 
@@ -781,13 +774,12 @@ At small aberrations (`σ_tot ≤ 0.25`), `b_m ≈ α` and `b_n ≈ φ`. For pur
 
 ### 2.1 Joint Amplitude (`m_k`) & Phase (`n_l`) CRLB Sensitivity on SCExAO `120 × 120` PyWFS (`Eq. 9`)
 
-| SCExAO `120 × 120` PyWFS Mode (`40m + 40n = 80` Joint Modes) | Amp `m_k` Joint CRLB (Median) | Phase `n_l` Joint CRLB (Median) | Phase Tip/Tilt CRLB (`KL 0`) | Defocus Single (`n_2`) | `m–n` Cross-Talk `cos` (Med / Max) | Norm-Slope `sv(amp)/sv(phase)` |
+| SCExAO `120 × 120` `mod = 0` PyWFS Mask (`40m + 40n = 80` Joint Modes) | Amp `m_k` Joint CRLB (Median) | Phase `n_l` Joint CRLB (Median) | Single-Mode Tip/Tilt (`n_0`) | Defocus Single (`n_2`) | `m–n` Cross-Talk `cos` (Med / Max) | Norm-Slope `sv(amp)/sv(phase)` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`mod = 0` Full `120 × 120` (Pupils + Central Diamond)** | **`{s0f['median_sm_crlb']:.3f}`** | **`{s0f['median_sn_crlb']:.3f}`** | **`{s0f['tip_sn_crlb']:.3f}`** (**`{tt_crlb_ratio:.1f}×`**) | **`{s0f['defocus_sn_single']:.3f}`** (`+{def_boost:.0f}%`) | **`{s0f['cross_cos_median']:.3f}`** / `{s0f['cross_cos_max']:.3f}` | `{s0f['slope_sv_amp_over_phase']:.3f}` |
-| `mod = 0` 4-Pupils Only (excludes central diamond) | `{s0p['median_sm_crlb']:.3f}` | `{s0p['median_sn_crlb']:.3f}` | `{s0p['tip_sn_crlb']:.3f}` | `{s0p['defocus_sn_single']:.3f}` | `{s0p['cross_cos_median']:.3f}` / `{s0p['cross_cos_max']:.3f}` | `{s0p['slope_sv_amp_over_phase']:.3f}` |
-| `mod = 3 λ/D` Full `120 × 120` (Modulated Baseline) | `{s3f['median_sm_crlb']:.3f}` | `{s3f['median_sn_crlb']:.3f}` | `{s3f['tip_sn_crlb']:.3f}` (`1.0×`) | `{s3f['defocus_sn_single']:.3f}` | `{s3f['cross_cos_median']:.3f}` / `{s3f['cross_cos_max']:.3f}` | **`{s3f['slope_sv_amp_over_phase']:.3f}`** (amp blind!) |
+| **`mod = 0` Full `120 × 120` (Pupils + Central Diamond)** | **`{s0f['median_sm_crlb']:.3f}`** | **`{s0f['median_sn_crlb']:.3f}`** | **`{s0f['tip_sn_single']:.3f}`** (`{tt_pct_q:.1f}%` of `√2`) | **`{s0f['defocus_sn_single']:.3f}`** (`+{def_boost:.0f}%`) | **`{s0f['cross_cos_median']:.3f}`** / `{s0f['cross_cos_max']:.3f}` | `{s0f['slope_sv_amp_over_phase']:.3f}` |
+| `mod = 0` 4-Pupils Only (excludes central diamond) | `{s0p['median_sm_crlb']:.3f}` | `{s0p['median_sn_crlb']:.3f}` | `{s0p['tip_sn_single']:.3f}` | `{s0p['defocus_sn_single']:.3f}` | `{s0p['cross_cos_median']:.3f}` / `{s0p['cross_cos_max']:.3f}` | `{s0p['slope_sv_amp_over_phase']:.3f}` |
 
-> **Physical Insight**: Without modulation (`mod = 0`), the pyramid tip acts as a coherent Hilbert phase-contrast splitter that delivers **balanced, near-orthogonal sensitivity to BOTH real (`m_k`, med `{s0f['median_sm_crlb']:.2f}`) and imaginary (`n_l`, med `{s0f['median_sn_crlb']:.2f}`) pupil modes** (`median m–n cross-talk cos = {s0f['cross_cos_median']:.3f}`). Modulation (`mod = 3 λ/D`) turns the 4 sub-pupils into direct incoherent images — keeping amplitude sensitivity (`{s3f['median_sm_crlb']:.2f}`) while collapsing low-order phase sensitivity **`{tt_crlb_ratio:.1f}×`** on Tip/Tilt (`{tt_crlb_ratio**2:.0f}×` variance penalty!) and doubling amplitude–phase cross-talk!
+> **Physical Insight**: Without modulation (`mod = 0`), the pyramid tip acts as a coherent Hilbert phase-contrast splitter that delivers **balanced, near-orthogonal sensitivity to BOTH real (`m_k`, med `{s0f['median_sm_crlb']:.2f}`) and imaginary (`n_l`, med `{s0f['median_sn_crlb']:.2f}`) pupil modes** (`median m–n cross-talk cos = {s0f['cross_cos_median']:.3f}`), reaching **`{tt_pct_q:.1f}%`** of the fundamental `√2` quantum limit on Tip/Tilt! Retaining SCExAO's close-packed central diffraction diamond (`pup_sep = 0.50`) adds an extra **`+{def_boost:.0f}%`** defocus sensitivity over cropping to the 4 sub-pupils alone.
 
 ### 2.2 Joint Amplitude + Phase Small-Aberration Scan (`σ_tot = 0.05–0.40`, `σ_m : σ_n = 1 : 2`, Static `6%` Amp + `0.12 rad` Phase NCPA)
 
@@ -810,22 +802,24 @@ Because classical normalized PyWFS slopes `(A + B − C − D) / (A + B + C + D)
 
 **Download Figure 2 datasets**: [wfspsf_unmod_photon_noise.csv](wfspsf_unmod_photon_noise.csv) · [wfspsf_unmod_wiener_ts.csv](wfspsf_unmod_wiener_ts.csv)
 
-### 3.1 Five-Way Photon-Noise Scan (`σ_tot = 0.20`: `0.089` Amp + `0.179 rad` Phase, `K = 40m + 40n`)
+### 3.1 SCExAO `mod = 0` Photon-Noise Ablation (`σ_tot = 0.20`: `0.089` Amp + `0.179 rad` Phase, `K = 40m + 40n`)
 
 {ph_tbl}
 
-- **Only `mod = 0` Whitened Intensity (`Eq. 10`) senses BOTH amplitude and phase at `10⁴` ph/frame**:
-  - **`mod = 0` Whitened Intensity**: `R²(b_m) = {p_by[1e4]['mod0_full']['r2_bm']:.3f}`, `R²(b_n) = {p_by[1e4]['mod0_full']['r2_bn']:.3f}` → **`{p_by[1e4]['mod0_full']['core']:.3f}`** core / **`{p_by[1e4]['mod0_full']['1.25-4']:.3f}`** inner halo!
-  - **`mod = 0` Classical Normalized Slopes**: phase stays strong (`{p_by[1e4]['mod0_slopes']['r2_bn']:.3f}`), but **amplitude collapses (`{p_by[1e4]['mod0_slopes']['r2_bm']:.3f}`)** → inner halo drops **`−{halo_gain_vs_sl:.1f} pp`** to `{p_by[1e4]['mod0_slopes']['1.25-4']:.3f}`!
-  - **`mod = 3` Whitened Intensity**: amplitude stays strong (`{p_by[1e4]['mod3_full']['r2_bm']:.3f}`), but **phase starves (`{p_by[1e4]['mod3_full']['r2_bn']:.3f}`)** → inner halo drops **`−{halo_gain_vs_m3:.1f} pp`** to `{p_by[1e4]['mod3_full']['1.25-4']:.3f}`!
-  - **`mod = 3` Classical Normalized Slopes**: collapses on **both** amplitude (`{p_by[1e4]['mod3_slopes']['r2_bm']:.3f}`) and phase → inner halo collapses **`−{halo_gain_vs_m3sl:.1f} pp`** to `{p_by[1e4]['mod3_slopes']['1.25-4']:.3f}`!
-  - **`1/√I_ref` photon whitening**: adds **`+{wh_gain_3k_pp:.1f} pp`** on the `1.25–4 λ/D` halo at `3,000` ph/frame (`{p_by[3e3]['mod0_raw']['1.25-4']:.3f} → {p_by[3e3]['mod0_full']['1.25-4']:.3f}`).
+- **Why `1/√I_ref` Whitened Full Intensity (`Eq. 10`) Beats Both Raw Frames and Classical Normalized Slopes**:
+  - **`mod = 0` Whitened Intensity (`Eq. 10`)**: At `10⁴` ph/frame, recovers **both** `b_m` (`R² = {p_by[1e4]['mod0_full']['r2_bm']:.3f}`) and `b_n` (`R² = {p_by[1e4]['mod0_full']['r2_bn']:.3f}`) → **`{p_by[1e4]['mod0_full']['core']:.3f}`** core / **`{p_by[1e4]['mod0_full']['1.25-4']:.3f}`** inner halo / **`{p_by[1e4]['mod0_full']['4-8']:.3f}`** outer halo!
+  - **`mod = 0` Classical Normalized Slopes**: Phase stays strong (`{p_by[1e4]['mod0_slopes']['r2_bn']:.3f}`), but dividing out the local 4-pupil sum makes **amplitude collapse (`{p_by[1e4]['mod0_slopes']['r2_bm']:.3f}`)** → inner halo drops **`−{halo_gain_vs_sl:.1f} pp`** to `{p_by[1e4]['mod0_slopes']['1.25-4']:.3f}`!
+  - **`1/√I_ref` photon whitening**: Equalizing shot-noise variance across SCExAO's bright central diamond and pupil rims adds **`+{wh_gain_3k_pp:.1f} pp`** on the `1.25–4 λ/D` halo at `3,000` ph/frame (`{p_by[3e3]['mod0_raw']['1.25-4']:.3f} → {p_by[3e3]['mod0_full']['1.25-4']:.3f}`).
 
-### 3.2 Visual Gallery: Joint Phase + Amplitude Faint-Star PSFR (`σ_tot = 0.20`, `10⁴` ph/frame)
+### 3.2 Visual Gallery: Doubled-WFE Joint Phase + Amplitude PSFR (`σ_tot = 0.40`, `10⁵` ph/frame)
 
-Columns 1–2 show the separate Subaru pupil **phase `φ`** and **amplitude `α`** perturbations alongside SCExAO's close-packed `120 × 120` `mod = 0` PyWFS frame (Col 3), the true Subaru PSF (Col 4), and three residuals on the **identical scale**: `mod = 0` whitened intensity (Col 5 — clean noise floor), `mod = 0` normalized slopes (Col 6 — symmetric amplitude speckles left behind!), and `mod = 3` whitened intensity (Col 7 — large phase residuals!):
+To stress-test the non-modulated PyWFS Hessian operator well into realistic ExAO turbulence, Figure 3 **doubles the total wavefront error** to **`σ_tot = 0.40`** (`σ_n = {gal['sigma_n_phi']:.3f} rad` phase + `σ_m = {gal['sigma_m_amp']:.3f}` fractional amplitude + static `6%` amp / `0.12 rad` phase NCPA; held-out mean flux-normalized Strehl **`{100*gal['mean_strehl']:.1f}%`**) at **`10⁵` ph/frame** (`K = 40m + 40n`). Each row shows an independent held-out realization spanning low-to-high Strehl (`65.6% → 93.5%`): Columns 1–3 display the Subaru pupil **phase `φ`**, **amplitude `α`**, and close-packed **`120 × 120` `mod = 0` PyWFS** frame; Columns 4–5 show the **True Subaru PSF** and **Rebuilt PSF (`mod = 0` Whitened Int, `Eq. 10`) side-by-side on the identical log scale** with each sample's flux-normalized **Strehl ratio** annotated; Columns 6–7 show the signed **Difference (`True − Rebuilt`)** on the identical symmetric log scale for `mod = 0` Whitened Intensity vs. amplitude-blind `mod = 0` Classical Slopes:
 
-![Head-to-Head Joint Phase+Amplitude SCExAO 10^4 ph/frame PSFR Gallery: mod=0 Whitened Intensity vs mod=0 Slopes vs mod=3](fig3_unmod_vs_mod_gallery_0p2rad.png)
+![SCExAO mod=0 Joint Phase+Amplitude PSFR Gallery at Doubled WFE (sigma_tot=0.40) and 10^5 ph/frame: Side-by-Side True vs Reconstructed PSF, Difference Maps and Sample Strehl Ratios](fig3_unmod_psfr_gallery_0p4rad_1e5ph.png)
+
+{gal_tbl}
+
+- **Held-out accuracy at doubled WFE (`σ_tot = 0.40`, `10⁵` ph/frame)**: `mod = 0` Whitened Intensity (`Eq. 10`) recovers **`R²(b_m) = {gal['mod0_full']['r2_bm']:.3f}`** (amp) and **`R²(b_n) = {gal['mod0_full']['r2_bn']:.3f}`** (phase), achieving **`{gal['mod0_full']['core']:.4f}`** core / **`{gal['mod0_full']['1.25-4']:.4f}`** inner halo / **`{gal['mod0_full']['4-8']:.4f}`** outer halo `R²` and tracking per-frame Strehl to **`{gal['sr_mae_int_pp']:.2f} pp` MAE**. Amplitude-blind `mod = 0` Normalized Slopes retain phase (`R²(b_n) = {gal['mod0_slopes']['r2_bn']:.3f}`) but lose amplitude (`R²(b_m) = {gal['mod0_slopes']['r2_bm']:.3f}`), dropping **`−{gal_halo_gain_pp:.1f} pp`** in the `1.25–4 λ/D` halo (`{gal['mod0_slopes']['1.25-4']:.4f}`), nearly **`3×`** worse Strehl MAE (`{gal['sr_mae_slopes_pp']:.2f} pp`), and leaving prominent symmetric amplitude speckles in Column 7.
 
 ### 3.3 Faint-Star Temporal Wiener Denoising (`Eq. 20`) & Sub-Frame Self-Sync (`Eq. 14`, `15m + 15n`)
 
@@ -932,8 +926,8 @@ cd ~/src/cacao-work && source env.sh
 | :--- | :--- | :--- |
 | **Figure 1A Data** | [wfspsf_unmod_sensitivity.csv](wfspsf_unmod_sensitivity.csv) | SCExAO `120 × 120` joint amplitude (`m_k`) & phase (`n_l`) CRLB & single-mode Fisher sensitivities (`KL 0..39`) |
 | **Figure 1B–C Data** | [wfspsf_unmod_small_amp.csv](wfspsf_unmod_small_amp.csv) | Small-aberration joint amp+phase scan (`σ_tot = 0.05–0.40`): Eq.(3) `E₀`-exact/co-lin, Eq.(1) vs Eq.(7), real `3 λ/D` Lyot & ideal coro |
-| **Figure 1D Data** | [wfspsf_unmod_mode_truncation.csv](wfspsf_unmod_mode_truncation.csv) | Mode truncation (`K = 10..80` of `40m + 40n`, `σ_tot = 0.20`): `mod=0` whitened PCA vs. `mod=0` slopes vs. `mod=3` |
-| **Figure 2A–B Data** | [wfspsf_unmod_photon_noise.csv](wfspsf_unmod_photon_noise.csv) | Five-way photon-noise scan (`10³–10⁶ ph/fr`, `σ_tot = 0.20`): `R²(b_m)`, `R²(b_n)` & PSF zones for `mod=0/3` × whitened Int/Raw/Slopes |
+| **Figure 1D Data** | [wfspsf_unmod_mode_truncation.csv](wfspsf_unmod_mode_truncation.csv) | Mode truncation (`K = 10..80` of `40m + 40n`, `σ_tot = 0.20`): Oracle vs. `mod=0` whitened PCA vs. `mod=0` slopes |
+| **Figure 2A–B Data** | [wfspsf_unmod_photon_noise.csv](wfspsf_unmod_photon_noise.csv) | SCExAO `mod=0` photon-noise ablation (`10³–10⁶ ph/fr`, `σ_tot = 0.20`): `R²(b_m)`, `R²(b_n)` & PSF zones for Whitened Int / Raw Unweighted / Slopes |
 | **Figure 2C Data** | [wfspsf_unmod_wiener_ts.csv](wfspsf_unmod_wiener_ts.csv) | Faint-star temporal Wiener denoising (`Eq. 20`, `15m + 15n`, `10³–10⁵ ph/fr`) |
 | **Figure 5A–C, E–H Data** | [wfspsf_unmod_unified_control.csv](wfspsf_unmod_unified_control.csv) | Unified passive Newton control (`10⁴ ph/fr`): 1-DM Strehl lock & 1-DM (1-sided) vs. 2-DM (2-sided) real `3 λ/D` Lyot DH |
 | **Figure 5D Data** | [wfspsf_unmod_physical_og.csv](wfspsf_unmod_physical_og.csv) | Physical SCExAO `mod=0` optical gain (`Eq. 19`): phase `g_opt,n` vs. amplitude `g_opt,m` & zero-probe focal-plane tracking |

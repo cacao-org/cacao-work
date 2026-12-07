@@ -1752,9 +1752,10 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
             "residual `S_perp = H - S_par` collapses to strictly Rank 1 (recovered passively to median "
             "`cos = 0.990` PSF / `0.995` Lyot, with `v_par` to `0.9997` / `0.9998`).",
             "On SCExAO's `120x120` `mod = 0` PyWFS, `1/sqrt(I_ref)` photon-whitened full intensity frames "
-            "jointly recover both amplitude (`s_m = 1.33`) and phase (`s_n = 1.28`, TT `10.0x` over `mod = 3`, "
-            "`m-n` cross-talk `cos = 0.045`), reaching `R^2 = 0.863` inner-halo at `10^4 ph/frame` (`+21.8 pp` "
-            "over amplitude-blind `mod = 0` normalized slopes, `+54.2 pp` over `mod = 3` intensity). One "
+            "jointly recover both amplitude (`s_m = 1.33`) and phase (`s_n = 1.28`, single-mode TT `98.8%` of `sqrt(2)`, "
+            "`m-n` cross-talk `cos = 0.045`, central diamond `+29%` defocus), reaching `R^2 = 0.863` inner-halo at "
+            "`10^4 ph/frame` (`+21.8 pp` over amplitude-blind `mod = 0` normalized slopes) and `R^2 = 0.979` inner-halo "
+            "with `0.49 pp` Strehl MAE at doubled WFE (`sigma_tot = 0.40`, `10^5 ph/frame`, mean SR `84.2%`). One "
             "passively learned operator drives zero-probe Newton control (`Delta d = -0.5 (C_dm^T H C_dm)^-1 "
             "C_dm^T g`) for 1-DM Strehl lock (`96.1% -> 99.93%`), real `3.0 l/D` Lyot DH digging against "
             "joint `8%` amp + `0.15 rad` phase NCPA (`2.5x` below DL 1-DM 1-sided; `3.2x` below DL 2-DM "
@@ -1794,7 +1795,7 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "tests": ["TP-6a (planned): live cacaosim SCExAO unmod-PyWFS joint amp+phase NCPA/Lyot DH passive Newton nulling & milk-mltools C unit"],
         "metrics": [
             "E0-aligned Eq.(3)-(5) on SCExAO (40m+40n): exact R^2=1.0000 across 0.05-0.40; passive v_par cos=0.9997/0.9998 & Rank-1 v_perp cos=0.990/0.995 (PSF/Lyot)",
-            "Joint amp+phase @ 10^4 ph/fr (1.25-4 l/D): mod=0 whitened Int R^2=0.863 (m/n=0.80/0.90) vs 0.645 mod=0 slopes (-21.8 pp), 0.321 mod=3 Int (-54.2 pp), 0.116 mod=3 slopes (-74.7 pp)",
+            "Joint amp+phase mod=0 PSFR: @ 10^4 ph/fr (sigma=0.20) 1.25-4 R^2=0.863 vs 0.645 slopes (+21.8 pp); @ 10^5 ph/fr (sigma=0.40, SR 84.2%) 1.25-4 R^2=0.979 & SR MAE 0.49 pp vs 1.33 pp slopes",
             "Passive unified control @ 10^4 ph/fr (static 8% amp + 0.15 rad phase NCPA): 1-DM Strehl 96.1%->99.93%, Lyot DH 2.5x below DL (1-DM 1-sided) & 3.2x below DL (2-DM 2-sided), OG err <= 0.49% (<=0.25)",
             "Real 30 s unmod AO3k+SCExAO (100-200 ms, 43-feat multi-sensor): R^2 = 0.97-0.98 Vis, 0.88-0.91 H-band, 0.30-0.43 Lyot Coro",
         ],

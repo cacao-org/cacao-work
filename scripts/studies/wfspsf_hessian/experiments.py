@@ -161,7 +161,7 @@ def _linear_state_r2(
 def _psf_guided_pls_basis(
     w_tr: np.ndarray, psf_tr: np.ndarray, k_out: int
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Passive PSF-guided PLS/CCA mode ranking (cures mod=3 tip/tilt truncation)."""
+    """Passive PSF-guided PLS/CCA mode ranking."""
     w_mean = w_tr.mean(0, dtype=np.float64)
     w_c = (w_tr - w_mean.astype(np.float32)[None, :]).astype(np.float32)
     pca_w = FastPCA().fit(w_c, k_max=k_out)
@@ -274,10 +274,15 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
     km, kn = 40, 40
     k_tot = km + kn  # 80 joint complex modes (40 real/amp m_k + 40 imag/phase n_l)
     opt0 = SCExAOOptics(mod_rad=0.0, kmodes=80, cache_dir=cache_dir, n_workers=n_workers)
-    opt3 = SCExAOOptics(mod_rad=3.0, mod_npts=16, kmodes=80, cache_dir=cache_dir, n_workers=n_workers)
     m_modes = opt0.modes[:km]
     n_modes = opt0.modes[:kn]
     r = opt0.psf_r
+    c_idx = int(np.argmin(r))
+    dl_flux = float(
+        opt0.forward_complex(
+            np.zeros((1, 1), dtype=np.float32), None, modes_m=m_modes[:1], want_psf=True, want_wfs=False
+        )["psf"][0].sum()
+    )
 
     # 1A. Joint Real (m_k, bound 2.0) + Imaginary (n_l, bound sqrt(2)) Fisher & CRLB Sensitivity (Eq. 9)
     eps = 1e-3
@@ -338,13 +343,11 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
 
     sens_mod0_full = _joint_sens_stats(opt0, opt0.mask_full_idx)
     sens_mod0_4pup = _joint_sens_stats(opt0, opt0.mask_4pup_idx)
-    sens_mod3_full = _joint_sens_stats(opt3, opt3.mask_full_idx)
     print(
         f"[scexao_e0] Joint CRLB (40m+40n): mod0_full s_m={sens_mod0_full['median_sm_crlb']:.3f} "
         f"s_n={sens_mod0_full['median_sn_crlb']:.3f} (TT={sens_mod0_full['tip_sn_crlb']:.3f}, "
         f"def_n={sens_mod0_full['defocus_sn_single']:.3f}, cross_cos={sens_mod0_full['cross_cos_median']:.3f}) | "
-        f"mod3_full s_m={sens_mod3_full['median_sm_crlb']:.3f} s_n={sens_mod3_full['median_sn_crlb']:.3f} "
-        f"(TT={sens_mod3_full['tip_sn_crlb']:.3f}, cross_cos={sens_mod3_full['cross_cos_median']:.3f})",
+        f"mod0_4pup def_n={sens_mod0_4pup['defocus_sn_single']:.3f}",
         flush=True,
     )
 
@@ -372,6 +375,7 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
 
     amp_rows: list[dict[str, Any]] = []
     cached_0p2: dict[str, np.ndarray] = {}
+    cached_0p4: dict[str, np.ndarray] = {}
 
     for sig_tot in (0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40):
         # sigma_m : sigma_n = 1 : 2  =>  sigma_m^2 + sigma_n^2 = sig_tot^2
@@ -509,41 +513,32 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
                 "lyot_ap": lyot_ap,
                 "w0_ap": w0_ap,
             }
+        if abs(sig_tot - 0.40) < 1e-6:
+            cached_0p4 = {
+                "bm": bm,
+                "bn": bn,
+                "b_all": b_all,
+                "psf_ap": psf_ap,
+                "w0_ap": w0_ap,
+            }
 
-    # 1C. Head-to-Head Photon-Noise Breakthrough at sigma_tot = 0.20 (0.089 amp + 0.179 phase)
-    # Compares 5 configurations: mod=0 Whitened (Eq.10), mod=0 Raw, mod=0 Classical Slopes,
-    # mod=3 Whitened (Eq.10), and mod=3 Classical Slopes!
+    # 1C. Photon-Noise Ablation at sigma_tot = 0.20 (SCExAO mod=0 ONLY: Whitened Int vs Raw vs Classical Slopes)
     bm02 = cached_0p2["bm"]
     bn02 = cached_0p2["bn"]
     b02_all = cached_0p2["b_all"]
     psf02 = cached_0p2["psf_ap"]
     lyot02 = cached_0p2["lyot_ap"]
     w0_02 = cached_0p2["w0_ap"]
-    w3_02 = opt3.forward_amp_phase(
-        bm02,
-        bn02,
-        modes_amp=m_modes,
-        modes_phi=n_modes,
-        alpha0=alpha0_pup,
-        phi0=phi0_pup,
-        want_psf=False,
-        want_wfs=True,
-    )["wfs"]
 
     ph_rows: list[dict[str, Any]] = []
-    gal_arrays: dict[str, np.ndarray] = {}
     for nph in (0.0, 1e6, 1e5, 3e4, 1e4, 3e3, 1e3):
         rng_p = np.random.default_rng(1000 + int(nph))
         ridge_p = 1e-5 if nph == 0.0 else (1e-4 if nph >= 1e5 else 5e-4)
         wn0 = _add_photon_noise(w0_02, nph, rng_p)
-        wn3 = _add_photon_noise(w3_02, nph, rng_p)
-
         wn0_wh = _whiten_poisson(wn0, wn0[:n_tr].mean(0))
-        wn3_wh = _whiten_poisson(wn3, wn3[:n_tr].mean(0))
         sl0 = opt0.wfs_normalized_slopes(wn0)
-        sl3 = opt3.wfs_normalized_slopes(wn3)
 
-        def _eval_cfg(feats: np.ndarray, want_pred: bool = False) -> tuple[dict[str, float], np.ndarray | None]:
+        def _eval_cfg(feats: np.ndarray) -> dict[str, float]:
             af = FastPCA().fit(feats[:n_tr], k_max=k_tot).transform(feats, k_tot)
             r2_m, r2_n, _ = _linear_state_r2(af[:n_tr], af[n_tr:], b02_all[:n_tr], b02_all[n_tr:], km, ridge=1e-4)
             ztr_f, zte_f = hm.quad_features(af[:n_tr]), hm.quad_features(af[n_tr:])
@@ -555,58 +550,101 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
             z_r2["lyot_3p5_8"] = float(1.0 - float(hm.sse(zte_f @ th_l, lyot02[n_tr:, dh_lyot_m]).sum()) / max(sst_l, 1e-30))
             z_r2["r2_bm"] = r2_m
             z_r2["r2_bn"] = r2_n
-            return z_r2, (pred if want_pred else None)
+            return z_r2
 
-        r2_m0_wh, pred0_wh = _eval_cfg(wn0_wh, want_pred=(nph == 1e4))
-        r2_m0_raw, _ = _eval_cfg(wn0)
-        r2_m0_sl, pred0_sl = _eval_cfg(sl0, want_pred=(nph == 1e4))
-        r2_m3_wh, pred3_wh = _eval_cfg(wn3_wh, want_pred=(nph == 1e4))
-        r2_m3_sl, _ = _eval_cfg(sl3)
-
+        r2_m0_wh = _eval_cfg(wn0_wh)
+        r2_m0_raw = _eval_cfg(wn0)
+        r2_m0_sl = _eval_cfg(sl0)
         ph_rows.append(
             {
                 "photons_per_frame": float(nph),
                 "mod0_full": r2_m0_wh,
                 "mod0_raw": r2_m0_raw,
                 "mod0_slopes": r2_m0_sl,
-                "mod3_full": r2_m3_wh,
-                "mod3_slopes": r2_m3_sl,
             }
         )
         print(
             f"[scexao_e0] nph={nph:7.0e} | mod0_wh m/n={r2_m0_wh['r2_bm']:.3f}/{r2_m0_wh['r2_bn']:.3f} "
             f"1.25-4={r2_m0_wh['1.25-4']:.3f} (raw={r2_m0_raw['1.25-4']:.3f}) | "
-            f"mod0_sl m/n={r2_m0_sl['r2_bm']:.3f}/{r2_m0_sl['r2_bn']:.3f} 1.25-4={r2_m0_sl['1.25-4']:.3f} | "
-            f"mod3_wh 1.25-4={r2_m3_wh['1.25-4']:.3f} | mod3_sl 1.25-4={r2_m3_sl['1.25-4']:.3f}",
+            f"mod0_sl m/n={r2_m0_sl['r2_bm']:.3f}/{r2_m0_sl['r2_bn']:.3f} 1.25-4={r2_m0_sl['1.25-4']:.3f}",
             flush=True,
         )
-        if nph == 1e4 and pred0_wh is not None and pred0_sl is not None and pred3_wh is not None:
-            idx_g = np.array([12, 47, 108, 219])
-            amp_g = bm02[n_tr + idx_g].astype(np.float64) @ m_modes
-            phi_g = bn02[n_tr + idx_g].astype(np.float64) @ n_modes
-            ns = opt0.nside
-            gal_arrays = {
-                "gal__alpha": amp_g.astype(np.float32),
-                "gal__phi": phi_g.astype(np.float32),
-                "gal__pidx": opt0.pidx.copy(),
-                "gal__psf_true": psf02[n_tr + idx_g].reshape(-1, ns, ns).astype(np.float32),
-                "gal__psf_mean": psf02[n_tr:].mean(0).reshape(ns, ns).astype(np.float32),
-                "gal__pred_mod0": pred0_wh[idx_g].reshape(-1, ns, ns).astype(np.float32),
-                "gal__pred_mod0_slopes": pred0_sl[idx_g].reshape(-1, ns, ns).astype(np.float32),
-                "gal__pred_mod3": pred3_wh[idx_g].reshape(-1, ns, ns).astype(np.float32),
-                "gal__wfs_mod0": wn0[n_tr + idx_g].reshape(-1, opt0.ncam, opt0.ncam).astype(np.float32),
-            }
 
-    # 1D. Mode truncation at sigma_tot = 0.20 (K = 10..80 of 40m + 40n): mod=0 whitened vs slopes vs mod=3
+    # 1C-bis. PSFR Visual Gallery at doubled WFE (sigma_tot = 0.40: 0.179 amp + 0.358 rad phase) & 1e5 ph/fr (mod=0 ONLY)
+    bm04, bn04, b04_all = cached_0p4["bm"], cached_0p4["bn"], cached_0p4["b_all"]
+    psf04, w0_04 = cached_0p4["psf_ap"], cached_0p4["w0_ap"]
+    nph_gal = 1e5
+    rng_gal = np.random.default_rng(1000 + int(nph_gal))
+    wn0_gal = _add_photon_noise(w0_04, nph_gal, rng_gal)
+    wn0_gal_wh = _whiten_poisson(wn0_gal, wn0_gal[:n_tr].mean(0))
+    sl0_gal = opt0.wfs_normalized_slopes(wn0_gal)
+    a_gal_wh = FastPCA().fit(wn0_gal_wh[:n_tr], k_max=k_tot).transform(wn0_gal_wh, k_tot)
+    a_gal_sl = FastPCA().fit(sl0_gal[:n_tr], k_max=k_tot).transform(sl0_gal, k_tot)
+    r2_gm_wh, r2_gn_wh, _ = _linear_state_r2(a_gal_wh[:n_tr], a_gal_wh[n_tr:], b04_all[:n_tr], b04_all[n_tr:], km, ridge=1e-4)
+    r2_gm_sl, r2_gn_sl, _ = _linear_state_r2(a_gal_sl[:n_tr], a_gal_sl[n_tr:], b04_all[:n_tr], b04_all[n_tr:], km, ridge=1e-4)
+    zgw_tr, zgw_te = hm.quad_features(a_gal_wh[:n_tr]), hm.quad_features(a_gal_wh[n_tr:])
+    th_gw, _ = _fast_quad_solve(zgw_tr, psf04[:n_tr], ridge=1e-4)
+    pred_gw = (zgw_te.astype(np.float32) @ th_gw.astype(np.float32)).astype(np.float64)
+    z_gw = _zone_r2(hm.sse(pred_gw, psf04[n_tr:]), hm.sse(psf04[n_tr:].mean(0)[None], psf04[n_tr:]), r)
+    zgs_tr, zgs_te = hm.quad_features(a_gal_sl[:n_tr]), hm.quad_features(a_gal_sl[n_tr:])
+    th_gs, _ = _fast_quad_solve(zgs_tr, psf04[:n_tr], ridge=1e-4)
+    pred_gs = (zgs_te.astype(np.float32) @ th_gs.astype(np.float32)).astype(np.float64)
+    z_gs = _zone_r2(hm.sse(pred_gs, psf04[n_tr:]), hm.sse(psf04[n_tr:].mean(0)[None], psf04[n_tr:]), r)
+
+    sr_te = psf04[n_tr:, c_idx] / (psf04[n_tr:].sum(axis=1) / dl_flux)
+    sr_pred_wh = pred_gw[:, c_idx] / (np.maximum(pred_gw.sum(axis=1), 1e-12) / dl_flux)
+    sr_pred_sl = pred_gs[:, c_idx] / (np.maximum(pred_gs.sum(axis=1), 1e-12) / dl_flux)
+    order_sr = np.argsort(sr_te)
+    idx_g = np.array([order_sr[int(q * (n_te - 1))] for q in (0.04, 0.28, 0.65, 0.94)])
+    ns = opt0.nside
+    psf_mean_04 = psf04[n_tr:].mean(0)
+    halo_m_gal = (r >= 1.25) & (r < 8.0)
+    gal_samples = []
+    for idx in idx_g:
+        dev = float(((psf04[n_tr + idx] - psf_mean_04) ** 2).sum())
+        dev_h = float(((psf04[n_tr + idx, halo_m_gal] - psf_mean_04[halo_m_gal]) ** 2).sum())
+        gal_samples.append(
+            {
+                "frame_idx": int(idx),
+                "sr_true": float(sr_te[idx]),
+                "sr_pred_int": float(sr_pred_wh[idx]),
+                "sr_pred_slopes": float(sr_pred_sl[idx]),
+                "r2_int": float(1.0 - float(((psf04[n_tr + idx] - pred_gw[idx]) ** 2).sum()) / max(dev, 1e-30)),
+                "r2_slopes": float(1.0 - float(((psf04[n_tr + idx] - pred_gs[idx]) ** 2).sum()) / max(dev, 1e-30)),
+                "r2_halo_int": float(1.0 - float(((psf04[n_tr + idx, halo_m_gal] - pred_gw[idx, halo_m_gal]) ** 2).sum()) / max(dev_h, 1e-30)),
+                "r2_halo_slopes": float(1.0 - float(((psf04[n_tr + idx, halo_m_gal] - pred_gs[idx, halo_m_gal]) ** 2).sum()) / max(dev_h, 1e-30)),
+            }
+        )
+    gallery_meta = {
+        "wf_rms_rad": 0.40,
+        "sigma_m_amp": float(0.40 / np.sqrt(5.0)),
+        "sigma_n_phi": float(0.80 / np.sqrt(5.0)),
+        "photons_per_frame": float(nph_gal),
+        "mean_strehl": float(sr_te.mean()),
+        "sr_mae_int_pp": float(100.0 * np.mean(np.abs(sr_te - sr_pred_wh))),
+        "sr_mae_slopes_pp": float(100.0 * np.mean(np.abs(sr_te - sr_pred_sl))),
+        "mod0_full": {**z_gw, "r2_bm": r2_gm_wh, "r2_bn": r2_gn_wh},
+        "mod0_slopes": {**z_gs, "r2_bm": r2_gm_sl, "r2_bn": r2_gn_sl},
+        "samples": gal_samples,
+    }
+    gal_arrays: dict[str, np.ndarray] = {
+        "gal__alpha": (bm04[n_tr + idx_g].astype(np.float64) @ m_modes).astype(np.float32),
+        "gal__phi": (bn04[n_tr + idx_g].astype(np.float64) @ n_modes).astype(np.float32),
+        "gal__pidx": opt0.pidx.copy(),
+        "gal__psf_true": psf04[n_tr + idx_g].reshape(-1, ns, ns).astype(np.float32),
+        "gal__psf_mean": psf_mean_04.reshape(ns, ns).astype(np.float32),
+        "gal__pred_mod0": pred_gw[idx_g].reshape(-1, ns, ns).astype(np.float32),
+        "gal__pred_mod0_slopes": pred_gs[idx_g].reshape(-1, ns, ns).astype(np.float32),
+        "gal__wfs_mod0": wn0_gal[n_tr + idx_g].reshape(-1, opt0.ncam, opt0.ncam).astype(np.float32),
+        "gal__sr_true": sr_te[idx_g].astype(np.float32),
+        "gal__sr_pred": sr_pred_wh[idx_g].astype(np.float32),
+    }
+
+    # 1D. Mode truncation at sigma_tot = 0.20 (K = 10..80 of 40m + 40n): mod=0 whitened PCA vs slopes
     w0_wh_c = _whiten_poisson(w0_02, w0_02[:n_tr].mean(0))
-    w3_wh_c = _whiten_poisson(w3_02, w3_02[:n_tr].mean(0))
     sl0_c = opt0.wfs_normalized_slopes(w0_02)
     a0_c = FastPCA().fit(w0_wh_c[:n_tr], k_max=k_tot).transform(w0_wh_c, k_tot)
     a0_sl_c = FastPCA().fit(sl0_c[:n_tr], k_max=k_tot).transform(sl0_c, k_tot)
-    a3_c = FastPCA().fit(w3_wh_c[:n_tr], k_max=k_tot).transform(w3_wh_c, k_tot)
-    w3_m_pls, b3_pls, s3_pls = _psf_guided_pls_basis(w3_wh_c[:n_tr], psf02[:n_tr], k_tot)
-    a3_pls = ((w3_wh_c - w3_m_pls.astype(np.float32)[None, :]) @ b3_pls.astype(np.float32)) / s3_pls[None, :]
-    # Interleave oracle modes by descending energy (n_0, m_0, n_1, m_1, ...)
     ora_inter = np.empty_like(a_oracle)
     ora_inter[:, 0::2] = xn_base
     ora_inter[:, 1::2] = xm_base
@@ -616,21 +654,10 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
         ro, _ = _fit_eval_quad(ora_inter[:n_tr, :k_keep], psf02[:n_tr], ora_inter[n_tr:, :k_keep], psf02[n_tr:], r, ridge=1e-5)
         r0, _ = _fit_eval_quad(a0_c[:n_tr, :k_keep], psf02[:n_tr], a0_c[n_tr:, :k_keep], psf02[n_tr:], r, ridge=1e-5)
         r0s, _ = _fit_eval_quad(a0_sl_c[:n_tr, :k_keep], psf02[:n_tr], a0_sl_c[n_tr:, :k_keep], psf02[n_tr:], r, ridge=1e-5)
-        r3, _ = _fit_eval_quad(a3_c[:n_tr, :k_keep], psf02[:n_tr], a3_c[n_tr:, :k_keep], psf02[n_tr:], r, ridge=1e-5)
-        rp, _ = _fit_eval_quad(a3_pls[:n_tr, :k_keep], psf02[:n_tr], a3_pls[n_tr:, :k_keep], psf02[n_tr:], r, ridge=1e-5)
-        trunc_rows.append(
-            {
-                "k_kept": k_keep,
-                "oracle": ro,
-                "mod0_pca": r0,
-                "mod0_slopes": r0s,
-                "mod3_pca": r3,
-                "mod3_pls": rp,
-            }
-        )
+        trunc_rows.append({"k_kept": k_keep, "oracle": ro, "mod0_pca": r0, "mod0_slopes": r0s})
         print(
-            f"[scexao_e0] Trunc K={k_keep:2d}: core mod0={r0['core']:.3f} mod3={r3['core']:.3f} "
-            f"| 1.25-4 mod0={r0['1.25-4']:.3f} slopes={r0s['1.25-4']:.3f} mod3={r3['1.25-4']:.3f}",
+            f"[scexao_e0] Trunc K={k_keep:2d}: core mod0={r0['core']:.3f} | "
+            f"1.25-4 mod0={r0['1.25-4']:.3f} slopes={r0s['1.25-4']:.3f}",
             flush=True,
         )
 
@@ -926,10 +953,10 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
             "quantum_limit_amp_2": 2.0,
             "mod0_full": sens_mod0_full,
             "mod0_4pup": sens_mod0_4pup,
-            "mod3_full": sens_mod3_full,
         },
         "small_amp_scan": amp_rows,
         "photon_noise_0p2rad": ph_rows,
+        "gallery_0p4rad_1e5ph": gallery_meta,
         "mode_truncation_0p2rad": trunc_rows,
         "channels": channels_meta,
         "wiener_ts_0p2rad": wiener_rows,
@@ -954,8 +981,7 @@ def run_scexao_unified_control_demo(cache_dir: Path) -> tuple[dict[str, Any], di
       - Task B: Real SCExAO 3.0 l/D Lyot coronagraph with JOINT static Amplitude (8%) + Phase
                 (0.15 rad) NCPA + dynamic scintillation (6%) + phase (0.15 rad):
                   (i)  1-DM (C_dm -> phase) digs one-sided D-shaped DH far below Lyot DL,
-                  (ii) 2-DM (C_dm = I, amp+phase) digs TWO-SIDED symmetric DH far below DL,
-                  (iii) mod=3 baseline comparison.
+                  (ii) 2-DM (C_dm = I, amp+phase) digs TWO-SIDED symmetric DH far below DL.
       - Task C: Physical SCExAO mod=0 optical gain g_opt(sigma_tot): compares phase-mode OG
                 roll-off vs. amplitude-mode OG, anchored passively from the focal plane.
     """
@@ -963,7 +989,6 @@ def run_scexao_unified_control_demo(cache_dir: Path) -> tuple[dict[str, Any], di
     n_workers = int(os.environ.get("TOY_NPROC", "8"))
     k_a = 25  # 25 amp + 25 phase = 50 joint sensed modes for Task A
     opt0 = SCExAOOptics(mod_rad=0.0, kmodes=40, cache_dir=cache_dir, n_workers=n_workers)
-    opt3 = SCExAOOptics(mod_rad=3.0, mod_npts=16, kmodes=40, cache_dir=cache_dir, n_workers=n_workers)
     r = opt0.psf_r
     nside = opt0.nside
     rng = np.random.default_rng(2026)
@@ -999,7 +1024,6 @@ def run_scexao_unified_control_demo(cache_dir: Path) -> tuple[dict[str, Any], di
     core_mask = r < 0.85
 
     w_ref0_a, wgt0_a, r_joint0_a = _build_joint_reconstructor(opt0, modes_a, modes_a)
-    w_ref3_a, wgt3_a, r_joint3_a = _build_joint_reconstructor(opt3, modes_a, modes_a)
     n_tr_a, n_te_a = 6500, 1500
     n_tot_a = n_tr_a + n_te_a
 
@@ -1097,17 +1121,15 @@ def run_scexao_unified_control_demo(cache_dir: Path) -> tuple[dict[str, Any], di
 
     hist_a_mod0_clean, _ = _run_task_a(opt0, w_ref0_a, wgt0_a, r_joint0_a, 0.0)
     hist_a_mod0_1e4, snaps_a = _run_task_a(opt0, w_ref0_a, wgt0_a, r_joint0_a, 1e4)
-    hist_a_mod3_1e4, _ = _run_task_a(opt3, w_ref3_a, wgt3_a, r_joint3_a, 1e4)
     print(
         f"[scexao_ctrl] Task A (joint amp+phase): mod0(1e4) Strehl "
         f"{100*hist_a_mod0_1e4[0]['strehl_static']:.2f}%->{100*hist_a_mod0_1e4[-1]['strehl_static']:.2f}% "
-        f"(PSFR core={hist_a_mod0_1e4[-1]['psfr_r2_core']:.3f}, halo={hist_a_mod0_1e4[-1]['psfr_r2_1p25_4']:.3f}) | "
-        f"mod3(1e4): {100*hist_a_mod3_1e4[-1]['strehl_static']:.2f}%",
+        f"(PSFR core={hist_a_mod0_1e4[-1]['psfr_r2_core']:.3f}, halo={hist_a_mod0_1e4[-1]['psfr_r2_1p25_4']:.3f})",
         flush=True,
     )
 
     # --- Task B: REAL SCExAO 3.0 l/D Lyot Coronagraph with JOINT Static Amp (8%) + Phase (0.15 rad) NCPA ---
-    # Compares 1-DM (phase-only -> one-sided DH) vs 2-DM (amp+phase -> TWO-SIDED DH) vs mod=3 at 10^4 ph/fr!
+    # Compares 1-DM (phase-only -> one-sided DH) vs 2-DM (amp+phase -> TWO-SIDED DH) at 10^4 ph/fr (mod=0 ONLY)!
     dh_modes = opt0.build_dh_fourier_modes(r_min=3.2, r_max=6.0, fx_min=2, k_max=36)
     k_b = len(dh_modes)  # 36 modes -> 72 joint [amp, phase] sensed modes!
     dh_1side = (opt0.psf_r >= 3.4) & (opt0.psf_r <= 5.8) & (opt0.psf_x >= 2.5) & (np.abs(opt0.psf_y) <= 3.0)
@@ -1115,7 +1137,6 @@ def run_scexao_unified_control_demo(cache_dir: Path) -> tuple[dict[str, Any], di
     lyot_dl_dh = float(opt0.coro_dl[dh_1side].mean())
 
     w_ref0_b, wgt0_b, r_joint0_b = _build_joint_reconstructor(opt0, dh_modes, dh_modes)
-    w_ref3_b, wgt3_b, r_joint3_b = _build_joint_reconstructor(opt3, dh_modes, dh_modes)
     sig_m_b = np.full(k_b, 0.06 / np.sqrt(k_b), dtype=np.float64)
     sig_n_b = np.full(k_b, 0.15 / np.sqrt(k_b), dtype=np.float64)
     b_ncpa_m_b = rng.standard_normal(k_b)
@@ -1233,14 +1254,12 @@ def run_scexao_unified_control_demo(cache_dir: Path) -> tuple[dict[str, Any], di
     hist_b_2dm_1e4, snaps_b2 = _run_task_b(
         opt0, w_ref0_b, wgt0_b, r_joint0_b, 1e4, act_both=True, dh_mask=dh_2side, tag_prefix="dm2_"
     )
-    hist_b_mod3_1e4, _ = _run_task_b(opt3, w_ref3_b, wgt3_b, r_joint3_b, 1e4, act_both=False, dh_mask=dh_1side)
     print(
         f"[scexao_ctrl] Task B Real 3l/D Lyot (DL={lyot_dl_dh:.2e}, static 8% amp + 0.15 rad phase @ 1e4 ph/fr): "
         f"1-DM(1-side) {hist_b_1dm_1e4[0]['dh_static_contrast']:.2e}->{hist_b_1dm_1e4[-1]['dh_static_contrast']:.2e} "
         f"({lyot_dl_dh/hist_b_1dm_1e4[-1]['dh_static_contrast']:.1f}x below DL, R2={hist_b_1dm_1e4[-1]['dh_speckle_r2']:.3f}) | "
         f"2-DM(2-side) {hist_b_2dm_1e4[0]['dh_static_contrast']:.2e}->{hist_b_2dm_1e4[-1]['dh_static_contrast']:.2e} "
-        f"({lyot_dl_dh/hist_b_2dm_1e4[-1]['dh_static_contrast']:.1f}x below DL, R2={hist_b_2dm_1e4[-1]['dh_speckle_r2']:.3f}) | "
-        f"mod3 1-DM: {hist_b_mod3_1e4[-1]['dh_static_contrast']:.2e}",
+        f"({lyot_dl_dh/hist_b_2dm_1e4[-1]['dh_static_contrast']:.1f}x below DL, R2={hist_b_2dm_1e4[-1]['dh_speckle_r2']:.3f})",
         flush=True,
     )
 
@@ -1328,11 +1347,9 @@ def run_scexao_unified_control_demo(cache_dir: Path) -> tuple[dict[str, Any], di
         "npb": opt0.nwf,
         "task_a_mod0_clean": hist_a_mod0_clean,
         "task_a_mod0_1e4": hist_a_mod0_1e4,
-        "task_a_mod3_1e4": hist_a_mod3_1e4,
         "task_b_1dm_clean": hist_b_1dm_clean,
         "task_b_1dm_1e4": hist_b_1dm_1e4,
         "task_b_2dm_1e4": hist_b_2dm_1e4,
-        "task_b_mod3_1e4": hist_b_mod3_1e4,
         "task_c_physical_og": phys_og_rows,
     }
     return meta, arrays

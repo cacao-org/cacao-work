@@ -3020,19 +3020,19 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
         f1_panels.append(
             {
                 "type": "line",
-                "title": "(a) Joint Amp (m_k) + Phase (n_l) CRLB Sensitivity (SCExAO 120×120)",
+                "title": "(a) Joint Amp (m_k) + Phase (n_l) Sensitivity (SCExAO 120×120 mod=0)",
                 "x_label": "Subaru Kolmogorov KL Mode Index (0,1 = Tip/Tilt; 2 = Defocus; K_m=K_n=40)",
-                "y_label": "Joint Photon-Weighted CRLB Sensitivity",
+                "y_label": "Photon-Weighted Sensitivity (Fisher / CRLB)",
                 "x": xs_kl,
                 "hlines": [
                     {"y": 2.0, "label": "Amp quantum bound 2.0", "color": "#475569"},
                     {"y": 1.4142, "label": "Phase quantum bound √2", "color": "#0f172a"},
                 ],
                 "series": [
-                    {"name": "mod=0 Real/Amp m_k CRLB", "y": [_r(_sf(r.get("mod0_sm_crlb")), 4) for r in srows], "color": "#1d4ed8", "width": 2.3},
-                    {"name": "mod=0 Imag/Phase n_l CRLB", "y": [_r(_sf(r.get("mod0_sn_crlb")), 4) for r in srows], "color": "#0f766e", "width": 2.3},
-                    {"name": "mod=3 Real/Amp m_k CRLB", "y": [_r(_sf(r.get("mod3_sm_crlb")), 4) for r in srows], "color": "#ea580c", "dash": "dashed"},
-                    {"name": "mod=3 Imag/Phase n_l CRLB", "y": [_r(_sf(r.get("mod3_sn_crlb")), 4) for r in srows], "color": "#dc2626", "dash": "dashed", "width": 2.0},
+                    {"name": "Full 120×120 Real/Amp m_k CRLB", "y": [_r(_sf(r.get("mod0_sm_crlb")), 4) for r in srows], "color": "#1d4ed8", "width": 2.3},
+                    {"name": "Full 120×120 Imag/Phase n_l CRLB", "y": [_r(_sf(r.get("mod0_sn_crlb")), 4) for r in srows], "color": "#0f766e", "width": 2.3},
+                    {"name": "Full 120×120 Single-Mode Phase n_l", "y": [_r(_sf(r.get("mod0_sn_single")), 4) for r in srows], "color": "#7c3aed", "dash": "dotted", "width": 1.9},
+                    {"name": "4-Pupils Only Phase n_l (no diamond)", "y": [_r(_sf(r.get("mod0_4pup_sn_single")), 4) for r in srows], "color": "#ea580c", "dash": "dashed", "width": 1.8},
                 ],
             }
         )
@@ -3082,12 +3082,12 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
                 "y_label": "Held-Out R²",
                 "x": xs_k,
                 "series": [
-                    {"name": "Oracle (b_m, b_n) (1.25–4 λ/D)", "y": [_r(_sf(r.get("oracle_1p25_4")), 4) for r in trows], "color": "#475569", "dash": "dotted", "points": True},
+                    {"name": "Oracle (b_m, b_n) (core)", "y": [_r(_sf(r.get("oracle_core")), 4) for r in trows], "color": "#475569", "dash": "dotted", "points": True},
+                    {"name": "Oracle (b_m, b_n) (1.25–4 λ/D)", "y": [_r(_sf(r.get("oracle_1p25_4")), 4) for r in trows], "color": "#0f766e", "dash": "dotted", "points": True},
                     {"name": "mod=0 Whitened PCA (core)", "y": [_r(_sf(r.get("mod0_pca_core")), 4) for r in trows], "color": "#1d4ed8", "points": True, "width": 2.4},
                     {"name": "mod=0 Whitened PCA (1.25–4 λ/D)", "y": [_r(_sf(r.get("mod0_pca_1p25_4")), 4) for r in trows], "color": "#059669", "points": True, "width": 2.2},
+                    {"name": "mod=0 Norm-Slopes (core)", "y": [_r(_sf(r.get("mod0_slopes_core")), 4) for r in trows], "color": "#ea580c", "dash": "dashed", "points": True},
                     {"name": "mod=0 Norm-Slopes (1.25–4 λ/D)", "y": [_r(_sf(r.get("mod0_slopes_1p25_4")), 4) for r in trows], "color": "#7c3aed", "dash": "dashed", "points": True},
-                    {"name": "mod=3 Whitened PCA (core)", "y": [_r(_sf(r.get("mod3_pca_core")), 4) for r in trows], "color": "#dc2626", "dash": "dashed", "points": True},
-                    {"name": "mod=3 + passive PLS (core)", "y": [_r(_sf(r.get("mod3_pls_core")), 4) for r in trows], "color": "#ea580c", "dash": "dashdot"},
                 ],
             }
         )
@@ -3115,28 +3115,29 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
                 "log_x": True,
                 "x": xs_p,
                 "series": [
-                    {"name": "mod=0 Whitened Int: Phase R²(b_n)", "y": [_r(_sf(r.get("mod0_full_r2_bn")), 4) for r in prows], "color": "#1d4ed8", "points": True, "width": 2.4},
-                    {"name": "mod=0 Whitened Int: Amp R²(b_m)", "y": [_r(_sf(r.get("mod0_full_r2_bm")), 4) for r in prows], "color": "#0f766e", "points": True, "width": 2.3},
-                    {"name": "mod=0 Classical Slopes: Amp R²(b_m)", "y": [_r(_sf(r.get("mod0_slopes_r2_bm")), 4) for r in prows], "color": "#7c3aed", "dash": "dashed", "points": True},
-                    {"name": "mod=3 Whitened Int: Phase R²(b_n)", "y": [_r(_sf(r.get("mod3_full_r2_bn")), 4) for r in prows], "color": "#dc2626", "dash": "dashed", "points": True},
-                    {"name": "mod=3 Classical Slopes: Amp R²(b_m)", "y": [_r(_sf(r.get("mod3_slopes_r2_bm")), 4) for r in prows], "color": "#ea580c", "dash": "dotted", "points": True},
+                    {"name": "Whitened Int (Eq.10): Phase R²(b_n)", "y": [_r(_sf(r.get("mod0_full_r2_bn")), 4) for r in prows], "color": "#1d4ed8", "points": True, "width": 2.4},
+                    {"name": "Whitened Int (Eq.10): Amp R²(b_m)", "y": [_r(_sf(r.get("mod0_full_r2_bm")), 4) for r in prows], "color": "#0f766e", "points": True, "width": 2.3},
+                    {"name": "Raw Unweighted Int: Amp R²(b_m)", "y": [_r(_sf(r.get("mod0_raw_r2_bm")), 4) for r in prows], "color": "#2563eb", "dash": "dotted", "points": True},
+                    {"name": "Classical Norm-Slopes: Phase R²(b_n)", "y": [_r(_sf(r.get("mod0_slopes_r2_bn")), 4) for r in prows], "color": "#ea580c", "dash": "dashed", "points": True},
+                    {"name": "Classical Norm-Slopes: Amp R²(b_m)", "y": [_r(_sf(r.get("mod0_slopes_r2_bm")), 4) for r in prows], "color": "#7c3aed", "dash": "dashed", "points": True},
                 ],
             }
         )
         f2_panels.append(
             {
                 "type": "line",
-                "title": "(b) Joint Amp+Phase Halo (1.25–4 λ/D): 5-Way SCExAO Ablation",
+                "title": "(b) SCExAO mod=0 Photon-Noise Ablation: Whitening & Intensity vs. Slopes",
                 "x_label": "Photons per WFS Frame (total)",
-                "y_label": "Held-Out 1.25–4 λ/D R²",
+                "y_label": "Held-Out PSF Variance Explained R²",
                 "log_x": True,
                 "x": xs_p,
                 "series": [
-                    {"name": "mod=0 Whitened 120×120 (Eq.10)", "y": [_r(_sf(r.get("mod0_full_1p25_4")), 4) for r in prows], "color": "#1d4ed8", "points": True, "width": 2.5},
-                    {"name": "mod=0 Raw unweighted", "y": [_r(_sf(r.get("mod0_raw_1p25_4")), 4) for r in prows], "color": "#2563eb", "dash": "dotted", "points": True},
-                    {"name": "mod=0 Classical Norm-Slopes", "y": [_r(_sf(r.get("mod0_slopes_1p25_4")), 4) for r in prows], "color": "#7c3aed", "dash": "dashed", "points": True},
-                    {"name": "mod=3 Whitened 120×120", "y": [_r(_sf(r.get("mod3_full_1p25_4")), 4) for r in prows], "color": "#dc2626", "dash": "dashed", "points": True},
-                    {"name": "mod=3 Classical Norm-Slopes", "y": [_r(_sf(r.get("mod3_slopes_1p25_4")), 4) for r in prows], "color": "#ea580c", "dash": "dotted", "points": True},
+                    {"name": "Whitened Int (Eq.10): Core", "y": [_r(_sf(r.get("mod0_full_core")), 4) for r in prows], "color": "#0f172a", "points": True, "width": 2.2},
+                    {"name": "Whitened Int (Eq.10): 1.25–4 λ/D", "y": [_r(_sf(r.get("mod0_full_1p25_4")), 4) for r in prows], "color": "#1d4ed8", "points": True, "width": 2.5},
+                    {"name": "Raw Unweighted Int: 1.25–4 λ/D", "y": [_r(_sf(r.get("mod0_raw_1p25_4")), 4) for r in prows], "color": "#2563eb", "dash": "dotted", "points": True},
+                    {"name": "Classical Norm-Slopes: 1.25–4 λ/D", "y": [_r(_sf(r.get("mod0_slopes_1p25_4")), 4) for r in prows], "color": "#7c3aed", "dash": "dashed", "points": True},
+                    {"name": "Whitened Int (Eq.10): 4–8 λ/D", "y": [_r(_sf(r.get("mod0_full_4_8")), 4) for r in prows], "color": "#059669", "points": True, "width": 2.1},
+                    {"name": "Classical Norm-Slopes: 4–8 λ/D", "y": [_r(_sf(r.get("mod0_slopes_4_8")), 4) for r in prows], "color": "#ea580c", "dash": "dashed", "points": True},
                 ],
             }
         )
@@ -3218,7 +3219,6 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
                     "series": [
                         {"name": "mod=0 noiseless Strehl [%]", "y": [_r((_sf(r.get("mod0_clean_strehl")) or 0.0) * 100.0, 2) for r in u_a], "color": "#0f766e", "dash": "dotted", "points": True},
                         {"name": "mod=0 @ 10⁴ ph/fr Strehl [%]", "y": [_r((_sf(r.get("mod0_1e4_strehl")) or 0.0) * 100.0, 2) for r in u_a], "color": "#1d4ed8", "points": True, "width": 2.4},
-                        {"name": "mod=3 @ 10⁴ ph/fr Strehl [%]", "y": [_r((_sf(r.get("mod3_1e4_strehl")) or 0.0) * 100.0, 2) for r in u_a], "color": "#dc2626", "dash": "dashed", "points": True},
                         {"name": "mod=0 Residual NCPA [rad]", "y": [_r(_sf(r.get("mod0_1e4_ncpa_rad")), 4) for r in u_a], "color": "#ea580c", "points": True, "y_axis": 2},
                     ],
                 }
@@ -3241,7 +3241,6 @@ def _build_wfspsf_hessian_specs(out_dir: Path) -> dict[str, dict[str, object]]:
                         {"name": "1-DM mod=0 noiseless (1-sided)", "y": [_r(_sf(r.get("dm1_clean_dh_contrast")), 6) for r in u_b], "color": "#0f766e", "dash": "dotted", "points": True},
                         {"name": "1-DM mod=0 @ 10⁴ ph/fr (1-sided)", "y": [_r(_sf(r.get("dm1_1e4_dh_contrast")), 6) for r in u_b], "color": "#1d4ed8", "points": True, "width": 2.4},
                         {"name": "2-DM mod=0 @ 10⁴ ph/fr (2-sided)", "y": [_r(_sf(r.get("dm2_1e4_dh_contrast")), 6) for r in u_b], "color": "#059669", "points": True, "width": 2.3},
-                        {"name": "1-DM mod=3 @ 10⁴ ph/fr (1-sided)", "y": [_r(_sf(r.get("mod3_1e4_dh_contrast")), 6) for r in u_b], "color": "#dc2626", "dash": "dashed", "points": True},
                     ],
                 }
             )

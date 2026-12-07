@@ -88,13 +88,13 @@ def _plot_fig1_sensitivity_and_small_amp(out_dir: Path, meta: dict[str, Any]) ->
 
     fig, axes = plt.subplots(2, 2, figsize=(13.6, 9.3), constrained_layout=True)
 
-    # (a) Joint CRLB Fisher sensitivity for BOTH m_k (real/amp) and n_l (imag/phase) on SCExAO 120x120 PyWFS
+    # (a) Joint CRLB & Single-Mode Fisher sensitivity for BOTH m_k (amp) and n_l (phase) on SCExAO 120x120 mod=0 PyWFS
     ax = axes[0, 0]
     kl = np.array(sens["kl_index"], dtype=float)
     q_ph = float(sens["quantum_limit_phase_sqrt2"])
     q_amp = float(sens["quantum_limit_amp_2"])
     s0f = sens["mod0_full"]
-    s3f = sens["mod3_full"]
+    s0p = sens["mod0_4pup"]
     ax.axhline(q_amp, color=C_SLATE, ls=":", lw=1.3, label="Amp quantum bound = 2.00")
     ax.axhline(q_ph, color=C_DARK, ls=":", lw=1.5, label=f"Phase quantum bound √2 = {q_ph:.3f}")
     ax.plot(
@@ -102,54 +102,54 @@ def _plot_fig1_sensitivity_and_small_amp(out_dir: Path, meta: dict[str, Any]) ->
         s0f["sm_crlb"],
         "-",
         color=C_BLUE,
-        lw=2.3,
-        label=f"mod=0 Real/Amp m_k CRLB (med {s0f['median_sm_crlb']:.2f})",
+        lw=2.4,
+        label=f"Full 120×120 Real/Amp m_k CRLB (med {s0f['median_sm_crlb']:.2f})",
     )
     ax.plot(
         kl,
         s0f["sn_crlb"],
         "-",
         color=C_TEAL,
-        lw=2.3,
-        label=f"mod=0 Imag/Phase n_l CRLB (med {s0f['median_sn_crlb']:.2f}, TT {s0f['tip_sn_crlb']:.2f})",
+        lw=2.4,
+        label=f"Full 120×120 Imag/Phase n_l CRLB (med {s0f['median_sn_crlb']:.2f}, TT {s0f['tip_sn_crlb']:.2f})",
     )
     ax.plot(
         kl,
-        s3f["sm_crlb"],
+        s0f["sn_single"],
+        ":",
+        color=C_PURPLE,
+        lw=1.9,
+        label=f"Full 120×120 Single-Mode Phase n_l (TT {s0f['tip_sn_single']:.2f} = {100*s0f['tip_sn_single']/q_ph:.1f}% √2)",
+    )
+    ax.plot(
+        kl,
+        s0p["sn_single"],
         "--",
         color=C_ORANGE,
-        lw=1.9,
-        label=f"mod=3 Real/Amp m_k CRLB (med {s3f['median_sm_crlb']:.2f})",
+        lw=1.8,
+        label=f"4-Pupils Only Phase n_l (no diamond, def {s0p['defocus_sn_single']:.2f})",
     )
-    ax.plot(
-        kl,
-        s3f["sn_crlb"],
-        "--",
-        color=C_RED,
-        lw=2.1,
-        label=f"mod=3 Imag/Phase n_l CRLB (med {s3f['median_sn_crlb']:.2f}, TT {s3f['tip_sn_crlb']:.2f})",
-    )
-    tt_ratio = s0f["tip_sn_crlb"] / max(s3f["tip_sn_crlb"], 1e-9)
+    def_boost = 100.0 * (s0f["defocus_sn_single"] / max(s0p["defocus_sn_single"], 1e-9) - 1.0)
     ax.annotate(
-        f"Joint 40m + 40n CRLB:\n"
-        f"mod=0 balanced (m={s0f['median_sm_crlb']:.2f}, n={s0f['median_sn_crlb']:.2f})\n"
+        f"SCExAO mod=0 Joint 40m + 40n:\n"
+        f"Balanced CRLB: m={s0f['median_sm_crlb']:.2f}, n={s0f['median_sn_crlb']:.2f}\n"
         f"m–n cross-talk cos = {s0f['cross_cos_median']:.3f}\n"
-        f"Phase TT: {tt_ratio:.1f}× over mod=3 ({tt_ratio**2:.0f}× var!)",
-        xy=(0.5, s0f["tip_sn_crlb"]),
-        xytext=(12.5, 0.16),
+        f"Central diamond: +{def_boost:.0f}% defocus!",
+        xy=(2.0, s0f["defocus_sn_single"]),
+        xytext=(12.0, 0.24),
         fontsize=7.3,
         fontweight="bold",
         color="#1e3a8a",
         bbox={"boxstyle": "round,pad=0.32", "facecolor": "#eff6ff", "edgecolor": "#93c5fd"},
-        arrowprops={"arrowstyle": "->", "color": C_TEAL, "lw": 1.2},
+        arrowprops={"arrowstyle": "->", "color": C_ORANGE, "lw": 1.2},
     )
-    ax.set_title("(a) Joint Amp (m_k) + Phase (n_l) CRLB Sensitivity (SCExAO 120×120)")
+    ax.set_title("(a) Joint Amp (m_k) + Phase (n_l) Sensitivity (SCExAO 120×120 mod=0)")
     ax.set_xlabel("Subaru Kolmogorov KL Mode Index (0,1 = Tip/Tilt; 2 = Defocus; K_m=K_n=40)")
-    ax.set_ylabel("Joint Photon-Weighted CRLB Sensitivity")
+    ax.set_ylabel("Photon-Weighted Sensitivity (Fisher / CRLB)")
     ax.set_xlim(-0.8, 40.0)
     ax.set_ylim(0.0, 2.15)
     ax.grid(True)
-    ax.legend(loc="upper right", fontsize=6.9, frameon=True, framealpha=0.93)
+    ax.legend(loc="upper right", fontsize=6.8, frameon=True, framealpha=0.93)
 
     # (b) Small-aberration scan: Eq.(1) Complex Field vs Eq.(7) Physical Amp+Phase (4-8 l/D Subaru halo)
     ax = axes[0, 1]
@@ -189,20 +189,20 @@ def _plot_fig1_sensitivity_and_small_amp(out_dir: Path, meta: dict[str, Any]) ->
     ax.grid(True)
     ax.legend(loc="lower left", fontsize=6.9, frameon=True, framealpha=0.93)
 
-    # (d) Mode truncation at sigma_tot = 0.20 (K = 10..80 of 40m + 40n)
+    # (d) Mode truncation at sigma_tot = 0.20 (K = 10..80 of 40m + 40n): mod=0 whitened PCA vs slopes
     ax = axes[1, 1]
     ks = np.array([r["k_kept"] for r in trows], dtype=float)
-    ax.plot(ks, [r["oracle"]["1.25-4"] for r in trows], "^:", color=C_SLATE, lw=1.6, ms=5.0, label="Oracle (b_m, b_n) (1.25–4 λ/D)")
-    ax.plot(ks, [r["mod0_pca"]["core"] for r in trows], "o-", color=C_BLUE, lw=2.4, ms=6.0, label="mod=0 Whitened PCA (core)")
-    ax.plot(ks, [r["mod0_pca"]["1.25-4"] for r in trows], "D-", color=C_GREEN, lw=2.2, ms=5.6, label="mod=0 Whitened PCA (1.25–4 λ/D)")
-    ax.plot(ks, [r["mod0_slopes"]["1.25-4"] for r in trows], "v--", color=C_PURPLE, lw=1.9, ms=5.2, label="mod=0 Norm-Slopes (1.25–4 λ/D, misses amp)")
-    ax.plot(ks, [r["mod3_pca"]["core"] for r in trows], "s--", color=C_RED, lw=2.0, ms=5.5, label="mod=3 Whitened PCA (core)")
-    ax.plot(ks, [r["mod3_pls"]["core"] for r in trows], "-.", color=C_ORANGE, lw=1.7, label="mod=3 + passive PLS (core)")
+    ax.plot(ks, [r["oracle"]["core"] for r in trows], "^:", color=C_SLATE, lw=1.6, ms=5.0, label="Oracle (b_m, b_n) (core)")
+    ax.plot(ks, [r["oracle"]["1.25-4"] for r in trows], "d:", color=C_TEAL, lw=1.6, ms=5.0, label="Oracle (b_m, b_n) (1.25–4 λ/D)")
+    ax.plot(ks, [r["mod0_pca"]["core"] for r in trows], "o-", color=C_BLUE, lw=2.5, ms=6.2, label="mod=0 Whitened PCA (core)")
+    ax.plot(ks, [r["mod0_pca"]["1.25-4"] for r in trows], "D-", color=C_GREEN, lw=2.3, ms=5.8, label="mod=0 Whitened PCA (1.25–4 λ/D)")
+    ax.plot(ks, [r["mod0_slopes"]["core"] for r in trows], "s--", color=C_ORANGE, lw=1.9, ms=5.2, label="mod=0 Norm-Slopes (core)")
+    ax.plot(ks, [r["mod0_slopes"]["1.25-4"] for r in trows], "v--", color=C_PURPLE, lw=2.0, ms=5.5, label="mod=0 Norm-Slopes (1.25–4 λ/D, misses amp)")
     ax.set_title("(d) Mode Truncation at σ_tot = 0.20 (K = 10..80 of 40m + 40n)")
     ax.set_xlabel("Kept WFS Modes K (of 80 Joint Amp + Phase Modes)")
     ax.set_ylabel("Held-Out PSF Variance Explained R²")
     ax.set_xlim(6, 84)
-    ax.set_ylim(0.50, 1.03)
+    ax.set_ylim(0.55, 1.03)
     ax.grid(True)
     ax.legend(loc="lower right", fontsize=6.9, frameon=True, framealpha=0.93)
 
@@ -227,61 +227,64 @@ def _plot_fig2_photon_noise_and_sync(out_dir: Path, meta: dict[str, Any]) -> Pat
     fig, axes = plt.subplots(2, 2, figsize=(13.6, 9.1), constrained_layout=True)
     nph = np.array([r["photons_per_frame"] for r in prows], dtype=float)
 
-    # (a) Joint Amp R²(b_m) & Phase R²(b_n) Recovery: Whitened Intensity (Eq.10) vs Normalized Slopes!
+    # (a) Joint Amp R²(b_m) & Phase R²(b_n) Recovery on SCExAO mod=0: Whitened Intensity (Eq.10) vs Raw vs Slopes
     ax = axes[0, 0]
-    ax.semilogx(nph, [r["mod0_full"]["r2_bn"] for r in prows], "o-", color=C_BLUE, lw=2.5, ms=6.2, label="mod=0 Whitened Int (Eq.10): Phase R²(b_n)")
-    ax.semilogx(nph, [r["mod0_full"]["r2_bm"] for r in prows], "s-", color=C_TEAL, lw=2.3, ms=5.8, label="mod=0 Whitened Int (Eq.10): Amp R²(b_m)")
-    ax.semilogx(nph, [r["mod0_slopes"]["r2_bm"] for r in prows], "D--", color=C_PURPLE, lw=2.0, ms=5.5, label="mod=0 Classical Slopes: Amp R²(b_m) [BLIND!]")
-    ax.semilogx(nph, [r["mod3_full"]["r2_bn"] for r in prows], "^--", color=C_RED, lw=2.1, ms=5.8, label="mod=3 Whitened Int: Phase R²(b_n) [STARVED!]")
-    ax.semilogx(nph, [r["mod3_slopes"]["r2_bm"] for r in prows], "v:", color=C_ORANGE, lw=1.7, ms=5.0, label="mod=3 Classical Slopes: Amp R²(b_m)")
+    ax.semilogx(nph, [r["mod0_full"]["r2_bn"] for r in prows], "o-", color=C_BLUE, lw=2.5, ms=6.2, label="Whitened Int (Eq.10): Phase R²(b_n)")
+    ax.semilogx(nph, [r["mod0_full"]["r2_bm"] for r in prows], "s-", color=C_TEAL, lw=2.4, ms=6.0, label="Whitened Int (Eq.10): Amp R²(b_m)")
+    ax.semilogx(nph, [r["mod0_raw"]["r2_bm"] for r in prows], "^:", color=C_SKY, lw=1.9, ms=5.2, label="Raw Unweighted Int: Amp R²(b_m)")
+    ax.semilogx(nph, [r["mod0_slopes"]["r2_bn"] for r in prows], "v--", color=C_ORANGE, lw=1.9, ms=5.2, label="Classical Norm-Slopes: Phase R²(b_n)")
+    ax.semilogx(nph, [r["mod0_slopes"]["r2_bm"] for r in prows], "D--", color=C_PURPLE, lw=2.2, ms=5.8, label="Classical Norm-Slopes: Amp R²(b_m) [BLIND!]")
     r1e4 = next(r for r in prows if r["photons_per_frame"] == 1e4)
+    r1e5 = next(r for r in prows if r["photons_per_frame"] == 1e5)
     ax.annotate(
-        f"10⁴ ph/fr (only mod=0 Int sees BOTH!):\n"
-        f"mod=0 Int:  m={r1e4['mod0_full']['r2_bm']:.2f}, n={r1e4['mod0_full']['r2_bn']:.2f}\n"
-        f"mod=0 Slp: m={r1e4['mod0_slopes']['r2_bm']:.2f}, n={r1e4['mod0_slopes']['r2_bn']:.2f}\n"
-        f"mod=3 Int:  m={r1e4['mod3_full']['r2_bm']:.2f}, n={r1e4['mod3_full']['r2_bn']:.2f}",
+        f"Eq.(10) Whitened Int vs Slopes:\n"
+        f"@ 10⁵ ph: amp {r1e5['mod0_full']['r2_bm']:.2f} vs {r1e5['mod0_slopes']['r2_bm']:.2f}\n"
+        f"@ 10⁴ ph: amp {r1e4['mod0_full']['r2_bm']:.2f} vs {r1e4['mod0_slopes']['r2_bm']:.2f}\n"
+        f"(@ 10⁴ ph phase: {r1e4['mod0_full']['r2_bn']:.2f} vs {r1e4['mod0_slopes']['r2_bn']:.2f})",
         xy=(1e4, r1e4["mod0_full"]["r2_bm"]),
-        xytext=(1.15e3, 0.56),
-        fontsize=7.2,
+        xytext=(1.15e3, 0.22),
+        fontsize=7.1,
         fontweight="bold",
         color="#1e3a8a",
         bbox={"boxstyle": "round,pad=0.30", "facecolor": "#eff6ff", "edgecolor": "#93c5fd"},
         arrowprops={"arrowstyle": "->", "color": C_TEAL, "lw": 1.2},
     )
-    ax.set_title("(a) Joint Amp (b_m) & Phase (b_n) Sensing: Eq.(10) Intensity vs. Slopes")
+    ax.set_title("(a) Joint Amp (b_m) & Phase (b_n) Sensing: Eq.(10) Int vs. Slopes")
     ax.set_xlabel("Photons per WFS Frame (total)")
     ax.set_ylabel("Held-Out Linear State Recovery R²")
     ax.set_ylim(-0.04, 1.05)
     ax.grid(True, which="both", alpha=0.5)
     ax.legend(loc="lower right", fontsize=6.9, frameon=True, framealpha=0.93)
 
-    # (b) Subaru PSF Inner-Halo (1.25-4 l/D) Photon-Noise Breakthrough (5-Way Comparison!)
+    # (b) Subaru PSF Core & Halo Photon-Noise Ablation (SCExAO mod=0 ONLY: Whitened vs Raw vs Slopes!)
     ax = axes[0, 1]
-    ax.semilogx(nph, [r["mod0_full"]["1.25-4"] for r in prows], "o-", color=C_BLUE, lw=2.6, ms=6.4, label="mod=0 Whitened 120×120 (Eq.10)")
-    ax.semilogx(nph, [r["mod0_raw"]["1.25-4"] for r in prows], "D:", color=C_SKY, lw=1.8, ms=5.0, label="mod=0 Raw unweighted (no 1/√I_ref)")
-    ax.semilogx(nph, [r["mod0_slopes"]["1.25-4"] for r in prows], "s--", color=C_PURPLE, lw=2.1, ms=5.8, label="mod=0 Classical Norm-Slopes (no amp)")
-    ax.semilogx(nph, [r["mod3_full"]["1.25-4"] for r in prows], "^--", color=C_RED, lw=2.1, ms=5.8, label="mod=3 Whitened 120×120 (phase starved)")
-    ax.semilogx(nph, [r["mod3_slopes"]["1.25-4"] for r in prows], "v:", color=C_ORANGE, lw=1.8, ms=5.2, label="mod=3 Classical Norm-Slopes (both lost)")
+    ax.semilogx(nph, [r["mod0_full"]["core"] for r in prows], "o-", color=C_DARK, lw=2.3, ms=5.8, label="Whitened Int (Eq.10): Core (<1.25 λ/D)")
+    ax.semilogx(nph, [r["mod0_full"]["1.25-4"] for r in prows], "s-", color=C_BLUE, lw=2.6, ms=6.4, label="Whitened Int (Eq.10): 1.25–4 λ/D")
+    ax.semilogx(nph, [r["mod0_raw"]["1.25-4"] for r in prows], "D:", color=C_SKY, lw=2.0, ms=5.2, label="Raw Unweighted Int: 1.25–4 λ/D (no 1/√I_ref)")
+    ax.semilogx(nph, [r["mod0_slopes"]["1.25-4"] for r in prows], "^--", color=C_PURPLE, lw=2.2, ms=5.8, label="Classical Norm-Slopes: 1.25–4 λ/D (amp blind)")
+    ax.semilogx(nph, [r["mod0_full"]["4-8"] for r in prows], "o-", color=C_GREEN, lw=2.1, ms=5.4, label="Whitened Int (Eq.10): 4–8 λ/D")
+    ax.semilogx(nph, [r["mod0_slopes"]["4-8"] for r in prows], "v--", color=C_ORANGE, lw=1.8, ms=5.0, label="Classical Norm-Slopes: 4–8 λ/D")
     g_sl = 100.0 * (r1e4["mod0_full"]["1.25-4"] - r1e4["mod0_slopes"]["1.25-4"])
-    g_m3 = 100.0 * (r1e4["mod0_full"]["1.25-4"] - r1e4["mod3_full"]["1.25-4"])
+    r3k_p = next(r for r in prows if r["photons_per_frame"] == 3e3)
+    g_wh = 100.0 * (r3k_p["mod0_full"]["1.25-4"] - r3k_p["mod0_raw"]["1.25-4"])
     ax.annotate(
-        f"@ 10⁴ ph/fr (1.25–4 λ/D):\n"
-        f"+{g_sl:.1f} pp vs mod=0 slopes\n"
-        f"+{g_m3:.1f} pp vs mod=3 intensity!",
+        f"1.25–4 λ/D gains (mod=0):\n"
+        f"+{g_sl:.1f} pp vs slopes (@ 10⁴ ph)\n"
+        f"+{g_wh:.1f} pp from 1/√I_ref (@ 3k ph)",
         xy=(1e4, r1e4["mod0_full"]["1.25-4"]),
-        xytext=(1.15e3, 0.72),
-        fontsize=7.4,
+        xytext=(1.15e3, 0.04),
+        fontsize=7.2,
         fontweight="bold",
         color="#1e3a8a",
         bbox={"boxstyle": "round,pad=0.30", "facecolor": "#eff6ff", "edgecolor": "#93c5fd"},
         arrowprops={"arrowstyle": "->", "color": C_BLUE, "lw": 1.2},
     )
-    ax.set_title("(b) Joint Amp+Phase Halo (1.25–4 λ/D): 5-Way SCExAO Ablation")
+    ax.set_title("(b) SCExAO mod=0 Photon-Noise Ablation: Whitening & Intensity vs. Slopes")
     ax.set_xlabel("Photons per WFS Frame (total)")
-    ax.set_ylabel("Held-Out 1.25–4 λ/D Variance Explained R²")
-    ax.set_ylim(-0.06, 1.05)
+    ax.set_ylabel("Held-Out PSF Variance Explained R²")
+    ax.set_ylim(-0.04, 1.05)
     ax.grid(True, which="both", alpha=0.5)
-    ax.legend(loc="lower right", fontsize=6.9, frameon=True, framealpha=0.93)
+    ax.legend(loc="lower right", fontsize=6.7, frameon=True, framealpha=0.93)
 
     # (c) Faint-star Wiener temporal denoising on joint amp+phase SCExAO mod=0 stream
     ax = axes[1, 0]
@@ -332,8 +335,8 @@ def _plot_fig2_photon_noise_and_sync(out_dir: Path, meta: dict[str, Any]) -> Pat
     ax.legend(loc="upper center", fontsize=7.3, frameon=True, framealpha=0.93)
 
     fig.suptitle(
-        "Joint Amplitude + Phase Photon-Noise Breakthrough on SCExAO 120×120 PyWFS: Why Whitened Intensity Beats Slopes & Modulation",
-        fontsize=11.1,
+        "Joint Amplitude + Phase Photon-Noise Study on SCExAO 120×120 mod=0 PyWFS: Whitened Intensity (Eq.10), Wiener Denoising & Self-Sync",
+        fontsize=11.0,
         fontweight="bold",
     )
     out_path = out_dir / "fig2_unmod_photon_noise_breakthrough.png"
@@ -342,11 +345,14 @@ def _plot_fig2_photon_noise_and_sync(out_dir: Path, meta: dict[str, Any]) -> Pat
     return out_path
 
 
-def _plot_fig3_unmod_vs_mod_gallery(
+def _plot_fig3_unmod_psfr_gallery(
     out_dir: Path, meta: dict[str, Any], arrays: dict[str, np.ndarray]
 ) -> Path:
-    """4x7 visual comparison on Subaru pupil (Phase + Amp) & SCExAO 120x120 PyWFS (sigma_tot=0.20, 1e4 ph/fr)."""
+    """4x7 visual gallery on Subaru pupil (Phase + Amp) & SCExAO 120x120 mod=0 PyWFS at sigma_tot=0.40, 1e5 ph/fr:
+    side-by-side True PSF, Reconstructed PSF (Eq.10), Difference (Int), and Difference (Slopes), with Strehl per sample."""
     un = meta["unmod_small_aberration"]
+    gmeta = un["gallery_0p4rad_1e5ph"]
+    nph_gal = float(gmeta["photons_per_frame"])
     alpha = arrays["gal__alpha"]
     phi = arrays["gal__phi"]
     pidx = arrays["gal__pidx"]
@@ -356,53 +362,49 @@ def _plot_fig3_unmod_vs_mod_gallery(
     psf_m = arrays["gal__psf_mean"]
     pred0 = arrays["gal__pred_mod0"]
     pred0_sl = arrays["gal__pred_mod0_slopes"]
-    pred3 = arrays["gal__pred_mod3"]
     wfs0 = arrays["gal__wfs_mod0"]
+    sr_true = arrays["gal__sr_true"]
+    sr_pred = arrays["gal__sr_pred"]
 
     nshow = len(psf_t)
-    pk0 = float(psf_m.max())
     ext = [-half, half, -half, half]
     vphi = float(np.percentile(np.abs(phi), 99.5))
     vamp = float(np.percentile(np.abs(alpha), 99.5))
     vres = max(
-        float(np.percentile(np.abs(psf_t - pred3), 99.6)) / pk0,
-        float(np.percentile(np.abs(psf_t - pred0_sl), 99.6)) / pk0,
-        8e-3,
+        float(np.percentile(np.abs(psf_t - pred0_sl), 99.6)),
+        float(np.percentile(np.abs(psf_t - pred0), 99.8)),
+        1.5e-2,
     )
-    w_vmax = float(np.percentile(wfs0 * 1e4, 99.2))
+    w_vmax = float(np.percentile(wfs0 * nph_gal, 99.2))
     norm_wfs = PowerNorm(gamma=0.55, vmin=0.0, vmax=max(w_vmax, 1.0))
 
-    fig, axes = plt.subplots(nshow, 7, figsize=(16.6, 10.2), constrained_layout=True)
+    fig, axes = plt.subplots(nshow, 7, figsize=(16.8, 10.4), constrained_layout=True)
     titles = (
-        "Phase φ [rad]",
-        "Amplitude α",
-        "SCExAO PyWFS\n(120×120 mod=0)",
-        "True Subaru PSF\n(0.18φ + 0.09α)",
-        "Resid: True −\nmod=0 Int (Eq.10)",
-        "Resid: True −\nmod=0 Slopes",
-        "Resid: True −\nmod=3 Int",
+        "Phase φ [rad]\n(σ_n = 0.36 rad)",
+        "Amplitude α\n(σ_m = 0.18)",
+        "SCExAO Unmod PyWFS\n(120×120, 10⁵ ph)",
+        "True Subaru PSF\n(DL Peak = 1.0)",
+        "Rebuilt PSF\n(mod=0 Int, Eq.10)",
+        "Diff: True − Rebuilt\n(mod=0 Int, Eq.10)",
+        "Diff: True − Rebuilt\n(mod=0 Slopes)",
     )
     norm_psf = LogNorm(vmin=1e-5, vmax=1.0)
-    norm_res = SymLogNorm(linthresh=1.5e-3, vmin=-vres, vmax=vres)
+    norm_res = SymLogNorm(linthresh=1.0e-3, vmin=-vres, vmax=vres)
 
     for i in range(nshow):
-        dev = float(((psf_t[i] - psf_m) ** 2).sum())
-        f0 = 1.0 - float(((psf_t[i] - pred0[i]) ** 2).sum()) / dev
-        f0s = 1.0 - float(((psf_t[i] - pred0_sl[i]) ** 2).sum()) / dev
-        f3 = 1.0 - float(((psf_t[i] - pred3[i]) ** 2).sum()) / dev
-
+        st = gmeta["samples"][i]
         im_phi = _pupil_image(phi[i], pidx, npb)
         im_amp = _pupil_image(alpha[i], pidx, npb)
-        w_ph = np.maximum(wfs0[i] * 1e4, 0.0)
+        w_ph = np.maximum(wfs0[i] * nph_gal, 0.0)
 
         panels = (
             (im_phi, "RdBu_r", None, -vphi, vphi, False),
             (im_amp, "PiYG", None, -vamp, vamp, False),
             (w_ph, "magma", norm_wfs, None, None, False),
-            (np.maximum(psf_t[i] / pk0, 1e-5), "inferno", norm_psf, None, None, True),
-            ((psf_t[i] - pred0[i]) / pk0, "RdBu_r", norm_res, None, None, True),
-            ((psf_t[i] - pred0_sl[i]) / pk0, "RdBu_r", norm_res, None, None, True),
-            ((psf_t[i] - pred3[i]) / pk0, "RdBu_r", norm_res, None, None, True),
+            (np.maximum(psf_t[i], 1e-5), "inferno", norm_psf, None, None, True),
+            (np.maximum(pred0[i], 1e-5), "inferno", norm_psf, None, None, True),
+            (psf_t[i] - pred0[i], "RdBu_r", norm_res, None, None, True),
+            (psf_t[i] - pred0_sl[i], "RdBu_r", norm_res, None, None, True),
         )
         for j, (arr, cmap, norm, vmin, vmax, is_psf) in enumerate(panels):
             ax = axes[i, j]
@@ -411,7 +413,7 @@ def _plot_fig3_unmod_vs_mod_gallery(
             else:
                 im = ax.imshow(arr, cmap=cmap, vmin=vmin, vmax=vmax, origin="lower")
             if i == 0:
-                ax.set_title(titles[j], fontsize=9.1)
+                ax.set_title(titles[j], fontsize=9.0)
             if not is_psf:
                 ax.set_xticks([])
                 ax.set_yticks([])
@@ -424,14 +426,57 @@ def _plot_fig3_unmod_vs_mod_gallery(
                     ax.set_yticklabels([])
                 else:
                     ax.set_ylabel("y [λ/D]", fontsize=8.0)
+            # Overlay Strehl Ratio directly on True PSF (col 3) & Rebuilt PSF (col 4) panels!
+            if j == 3:
+                ax.text(
+                    -half + 0.6,
+                    half - 1.7,
+                    f"SR = {100.0 * float(sr_true[i]):.1f}%",
+                    color="#ffffff",
+                    fontsize=8.2,
+                    fontweight="bold",
+                    bbox={"boxstyle": "round,pad=0.20", "facecolor": "#0f172a", "edgecolor": "none", "alpha": 0.72},
+                )
+            elif j == 4:
+                ax.text(
+                    -half + 0.6,
+                    half - 1.7,
+                    f"SR = {100.0 * float(sr_pred[i]):.1f}%",
+                    color="#a7f3d0",
+                    fontsize=8.2,
+                    fontweight="bold",
+                    bbox={"boxstyle": "round,pad=0.20", "facecolor": "#0f172a", "edgecolor": "none", "alpha": 0.72},
+                )
+            elif j == 5:
+                ax.text(
+                    -half + 0.6,
+                    half - 1.7,
+                    f"Halo R² = {100.0 * st['r2_halo_int']:.1f}%",
+                    color="#065f46",
+                    fontsize=7.6,
+                    fontweight="bold",
+                    bbox={"boxstyle": "round,pad=0.18", "facecolor": "#ecfdf5", "edgecolor": "#a7f3d0", "alpha": 0.90},
+                )
+            elif j == 6:
+                ax.text(
+                    -half + 0.6,
+                    half - 1.7,
+                    f"Halo R² = {100.0 * st['r2_halo_slopes']:.1f}%",
+                    color="#9a3412",
+                    fontsize=7.6,
+                    fontweight="bold",
+                    bbox={"boxstyle": "round,pad=0.18", "facecolor": "#fff7ed", "edgecolor": "#fdba74", "alpha": 0.90},
+                )
             if j == 0:
                 ax.set_ylabel(
-                    f"Frame {i}\nm0 Int: {100*f0:.1f}%\nm0 Slp: {100*f0s:.1f}%\nm3 Int: {100*f3:.1f}%",
+                    f"Sample {i + 1}\n"
+                    f"True SR: {100.0 * st['sr_true']:.1f}%\n"
+                    f"Rec SR:  {100.0 * st['sr_pred_int']:.1f}%",
                     fontsize=8.1,
                     fontweight="bold",
                 )
-            if i == nshow - 1 and j in (0, 1, 2, 3, 6):
-                cb_ax = axes[:, j] if j <= 3 else axes[:, 4:7]
+            if i == nshow - 1 and j in (0, 1, 2, 4, 6):
+                cb_ax = axes[:, j] if j <= 2 else (axes[:, 3:5] if j == 4 else axes[:, 5:7])
                 cb = fig.colorbar(im, ax=cb_ax, orientation="horizontal", fraction=0.024, pad=0.04)
                 lbl = (
                     "Phase [rad]"
@@ -442,21 +487,23 @@ def _plot_fig3_unmod_vs_mod_gallery(
                         else (
                             "WFS ph/px (γ=0.55)"
                             if j == 2
-                            else ("Intensity / Peak" if j == 3 else "Residual / Peak (Identical Scale)")
+                            else ("Intensity / DL Peak (Same Scale)" if j == 4 else "Difference (True − Rebuilt, Same Scale)")
                         )
                     )
                 )
                 cb.set_label(lbl, fontsize=7.6)
-                if j == 6:
-                    cb.set_ticks([-vres, 0.0, vres])
-                    cb.set_ticklabels([f"−{vres:.1g}", "0", f"+{vres:.1g}"])
+                if j == 2 and w_vmax >= 35.0:
+                    cb.set_ticks([0.0, 5.0, 15.0, 30.0, float(int(round(w_vmax)))])
+                elif j == 6:
+                    cb.set_ticks([-vres, -2.0e-3, 0.0, 2.0e-3, vres])
+                    cb.set_ticklabels([f"−{vres:.2g}", "−2e−3", "0", "+2e−3", f"+{vres:.2g}"])
 
     fig.suptitle(
-        "Joint Phase + Amplitude Faint-Star PSFR Gallery (Subaru 7.95 m, SCExAO 120×120 PyWFS, σ_tot = 0.20, 10⁴ ph/frame)",
-        fontsize=11.1,
+        f"Joint Phase + Amplitude SCExAO mod=0 PSFR Gallery (σ_tot = 0.40, 10⁵ ph/fr, Mean SR = {100.0 * gmeta['mean_strehl']:.1f}%): True vs. Rebuilt & Difference",
+        fontsize=11.0,
         fontweight="bold",
     )
-    out_path = out_dir / "fig3_unmod_vs_mod_gallery_0p2rad.png"
+    out_path = out_dir / "fig3_unmod_psfr_gallery_0p4rad_1e5ph.png"
     fig.savefig(out_path)
     plt.close(fig)
     return out_path
@@ -568,11 +615,9 @@ def _plot_fig5_unmod_unified_control(
     ctrl = meta["unified_control"]
     ha0 = ctrl["task_a_mod0_clean"]
     ha1 = ctrl["task_a_mod0_1e4"]
-    ha3 = ctrl["task_a_mod3_1e4"]
     hb_c = ctrl["task_b_1dm_clean"]
     hb_1 = ctrl["task_b_1dm_1e4"]
     hb_2 = ctrl["task_b_2dm_1e4"]
-    hb_3 = ctrl["task_b_mod3_1e4"]
     og = ctrl["task_c_physical_og"]
     lyot_dl = float(ctrl["lyot_dl_dh_contrast"])
     pidx = arrays["ctrl__pidx"]
@@ -605,14 +650,13 @@ def _plot_fig5_unmod_unified_control(
 
     ax = axes[0, 2]
     its_a = [r["iter"] for r in ha1]
-    ax.plot(its_a, [100.0 * r["strehl_static"] for r in ha0], "o--", color=C_TEAL, lw=1.8, ms=5.2, label="mod=0 noiseless")
+    ax.plot(its_a, [100.0 * r["strehl_static"] for r in ha0], "o--", color=C_TEAL, lw=1.9, ms=5.4, label="mod=0 noiseless")
     ax.plot(its_a, [100.0 * r["strehl_static"] for r in ha1], "o-", color=C_BLUE, lw=2.5, ms=6.2, label="mod=0 (10⁴ ph/fr)")
-    ax.plot(its_a, [100.0 * r["strehl_static"] for r in ha3], "s:", color=C_RED, lw=2.0, ms=5.8, label="mod=3 (10⁴ ph/fr)")
     ax.set_title("(c) 1-DM Strehl Lock (Eq.18b)\n(Joint Amp+Phase Sensed)")
     ax.set_xlabel("Passive Telemetry Iteration")
     ax.set_ylabel("Static Strehl Ratio [%]")
     ax.set_xticks(its_a)
-    sr_min = min(100.0 * r["strehl_static"] for r in (ha0 + ha1 + ha3))
+    sr_min = min(100.0 * r["strehl_static"] for r in (ha0 + ha1))
     ylo_sr = min(92.0, sr_min - 1.2)
     ax.set_ylim(ylo_sr, 101.4)
     ax.grid(True)
@@ -704,21 +748,20 @@ def _plot_fig5_unmod_unified_control(
     ax = axes[1, 3]
     its_b = [r["iter"] for r in hb_1]
     ax.axhline(lyot_dl, color=C_SLATE, ls="-.", lw=1.5, label=f"Unaberrated Lyot DL ({lyot_dl:.1e})")
-    ax.semilogy(its_b, [r["dh_static_contrast"] for r in hb_c], "o--", color=C_TEAL, lw=1.7, ms=5.0, label="1-DM mod=0 noiseless")
+    ax.semilogy(its_b, [r["dh_static_contrast"] for r in hb_c], "o--", color=C_TEAL, lw=1.8, ms=5.2, label="1-DM mod=0 noiseless (1-sided)")
     ax.semilogy(its_b, [r["dh_static_contrast"] for r in hb_1], "o-", color=C_BLUE, lw=2.5, ms=6.2, label="1-DM mod=0 (1-sided, 10⁴ ph)")
     ax.semilogy(its_b, [r["dh_static_contrast"] for r in hb_2], "D-", color=C_GREEN, lw=2.3, ms=5.8, label="2-DM mod=0 (2-sided, 10⁴ ph)")
-    ax.semilogy(its_b, [r["dh_static_contrast"] for r in hb_3], "s:", color=C_RED, lw=2.0, ms=5.5, label="1-DM mod=3 (1-sided, 10⁴ ph)")
     ratio_1 = hb_1[0]["dh_static_contrast"] / max(hb_1[-1]["dh_static_contrast"], 1e-12)
     ratio_2 = hb_2[0]["dh_static_contrast"] / max(hb_2[-1]["dh_static_contrast"], 1e-12)
     ax.set_title(f"(h) Lyot DH Convergence (0 Probes)\n(1-DM {ratio_1:.0f}× | 2-DM {ratio_2:.0f}× cut)")
     ax.set_xlabel("Passive Telemetry Iteration")
     ax.set_ylabel("Static DH Contrast (I / I_DL,peak)")
     ax.set_xticks(its_b)
-    c_min = min(min(r["dh_static_contrast"] for r in h) for h in (hb_c, hb_1, hb_2, hb_3))
-    c_max = max(max(r["dh_static_contrast"] for r in h) for h in (hb_c, hb_1, hb_2, hb_3))
+    c_min = min(min(r["dh_static_contrast"] for r in h) for h in (hb_c, hb_1, hb_2))
+    c_max = max(max(r["dh_static_contrast"] for r in h) for h in (hb_c, hb_1, hb_2))
     ax.set_ylim(max(c_min * 0.65, 3e-6), c_max * 1.45)
     ax.grid(True, which="both", alpha=0.5)
-    ax.legend(loc="lower left", fontsize=6.7, frameon=True, framealpha=0.93)
+    ax.legend(loc="lower left", fontsize=6.8, frameon=True, framealpha=0.93)
 
     fig.suptitle(
         "Unified Passive Control on SCExAO (10⁴ ph/fr, Joint Amp + Phase): NCPA Lock, Phase/Amp OG & 1-DM (1-Sided) vs. 2-DM (2-Sided) Lyot DH",
@@ -929,7 +972,7 @@ def generate_all_figures(
     figs: list[Path] = [
         _plot_fig1_sensitivity_and_small_amp(out_dir, meta),
         _plot_fig2_photon_noise_and_sync(out_dir, meta),
-        _plot_fig3_unmod_vs_mod_gallery(out_dir, meta, arrays),
+        _plot_fig3_unmod_psfr_gallery(out_dir, meta, arrays),
         _plot_fig4_scexao_hessian_channels(out_dir, meta),
         _plot_fig5_unmod_unified_control(out_dir, meta, arrays),
         _plot_fig6_real_telemetry(out_dir, meta),
