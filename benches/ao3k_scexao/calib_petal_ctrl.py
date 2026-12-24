@@ -1282,6 +1282,10 @@ def main() -> None:
     ap.add_argument("--wfs2-mask", type=Path, default=None, help="Optional Stage-2 Vis PyWFS wfsmask.fits for direct WFS2 Vernier")
     ap.add_argument("--wfs2-ref", type=Path, default=None, help="Optional Stage-2 Vis PyWFS wfsref.fits for direct WFS2 Vernier")
     ap.add_argument("--wfs2-bias", type=Path, default=None, help="Optional Stage-2 wfsbias_in.fits to orthogonalize WFS2 Vernier against")
+    ap.add_argument("--wfs2-zresp", type=Path, default=None, help="Optional Stage-2 zrespC.fits for empirical DM2/LLOWFS Vernier orthogonalization")
+    ap.add_argument("--wfs2-dm3", type=Path, default=None, help="Optional Stage-3 LLOWFS CMmodesDM.fits to null Stage-3 ZPO leakage from WFS2 Vernier")
+    ap.add_argument("--wfs2-dm2", type=Path, default=None, help="Optional Stage-2 CMmodesDM.fits (petal-nulled) to null low-order AO residual from WFS2 Vernier")
+    ap.add_argument("--wfs2-dm2-modes", type=int, default=32, help="Number of leading Stage-2 DM modes to orthogonalize WFS2 Vernier against (default: 32)")
     ap.add_argument("--gopt2", type=float, default=0.70, help="Expected Stage-2 Vis PyWFS optical gain for WFS2 Vernier scaling")
     ap.add_argument("--plate-petal-reg", type=float, default=0.0010, help="Tikhonov reg for pupil-only edge-weighted plate-optimal DM1 petal modes (0=flat Voronoi)")
     ap.add_argument("--outdir", required=True, type=Path, help="Output directory")
@@ -1471,7 +1475,30 @@ def main() -> None:
             nuis2.append(0.5 * (_imwfs2(+0.05 * zm) - _imwfs2(-0.05 * zm)))
         if args.wfs2_bias is not None and args.wfs2_bias.is_file():
             nuis2.append(np.asarray(fits.getdata(args.wfs2_bias), dtype=np.float64)[wmask2_b])
-        n_mat2 = np.column_stack(nuis2 + d_e2)
+        if args.wfs2_zresp is not None and args.wfs2_zresp.is_file():
+            zr2 = np.asarray(fits.getdata(args.wfs2_zresp), dtype=np.float64)
+            zr2_f = zr2.reshape(zr2.shape[0], -1)[:, wmask2_b.ravel()]
+            if args.wfs2_dm3 is not None and args.wfs2_dm3.is_file():
+                dm3_m = np.asarray(fits.getdata(args.wfs2_dm3), dtype=np.float64)
+                dm3_f = dm3_m.reshape(dm3_m.shape[0], -1)
+                if dm3_f.shape[1] == zr2_f.shape[0]:
+                    w3_resp = dm3_f @ zr2_f
+                    for row in w3_resp:
+                        nuis2.append(row)
+            if args.wfs2_dm2 is not None and args.wfs2_dm2.is_file() and args.wfs2_dm2_modes > 0:
+                dm2_m = np.asarray(fits.getdata(args.wfs2_dm2), dtype=np.float64)
+                dm2_f = dm2_m.reshape(dm2_m.shape[0], -1)
+                k2 = min(int(args.wfs2_dm2_modes), dm2_f.shape[0])
+                if dm2_f.shape[1] == zr2_f.shape[0] and k2 > 0:
+                    w2_resp = dm2_f[:k2] @ zr2_f
+                    for row in w2_resp:
+                        nuis2.append(row)
+        n_cols2 = []
+        for col in nuis2 + d_e2:
+            cn = float(np.linalg.norm(col))
+            if cn > 1e-15:
+                n_cols2.append(col / cn)
+        n_mat2 = np.column_stack(n_cols2)
         u_n2, s_n2, _ = np.linalg.svd(n_mat2, full_matrices=False)
         u_n2 = u_n2[:, s_n2 > 1e-5 * s_n2[0]]
         s_o2 = np.column_stack(d_o2)

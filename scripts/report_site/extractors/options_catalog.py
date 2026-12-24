@@ -2152,6 +2152,21 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         ),
     },
     {
+        "flag": "--coro-fpm",
+        "key": "coro_fpm",
+        "arg": "<id>",
+        "type": "enum",
+        "default": "170",
+        "choices": ["170", "200", "240", "290", "lyot_spot"],
+        "group": "Optical Bench",
+        "tier": "core",
+        "label": "Coronagraph FPM",
+        "description": (
+            "SCExAO coronagraph focal-plane mask: 170 (default, D=170 um IP-S cone-on-pedestal), "
+            "200, 240, 290 um IP-S cone masks, or legacy 3 l/D opaque lyot_spot"
+        ),
+    },
+    {
         "flag": "--no-wind-var",
         "key": "no_wind_var",
         "arg": "",
@@ -2480,6 +2495,8 @@ CACAOLOOP_ENV_VARS: list[dict[str, str]] = [
      "description": "Pseudo open-loop (PSOL) WFS residual scaling factor"},
     {"name": "CACAO_WFSZPO_GAIN", "default": "1.0", "group": "Timing & Latency",
      "description": "Optical-gain scaling factor applied to WFS zero-point offset (wfszpo)"},
+    {"name": "CACAO_ZPO_TT_SCALE", "default": "1.0", "group": "Timing & Latency",
+     "description": "Tip/Tilt-only relative optical-gain scale applied inside Stage-2 zrespM ZPO matrix"},
     {"name": "CACAO_TBUFF_SIZE", "default": "256", "group": "Timing & Latency",
      "description": "Modal telemetry ring-buffer depth [frames]"},
     {"name": "CACAO_PF_MODE", "default": "ar", "group": "Predictive Control",

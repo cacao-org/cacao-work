@@ -17,8 +17,9 @@
 # Stage 2 (SCExAO): 2kDM protective window (12mm SiO2 double-pass, 18mm coll) -> 50x50 DM (D=46 act,
 #                   dm02disp) -> Main VIS/IR dichroic (0.94 um, 7mm SiO2 @ 45deg, 18mm coll) ->
 #                   Vis PyWFS TTM (dm_vis_pyrwfs_tt) + Vis (0.75 um, 20% BW, 5ch) 120x120 PyWFS @ 2 kHz
-# Stage 3 (LLOWFS): H-band (1.65 um, 18% BW, 5ch) 3.0 l/D Lyot coronagraph with reflective Lyot stop
-#                   feeding a defocused (200 nm Z4) 64x64 focal-plane LLOWFS @ 500 Hz (ZPO -> Stg2)
+# Stage 3 (LLOWFS): H-band (1.65 um, 18% BW, 5ch) transparent Nanoscribe IP-S cone-on-pedestal
+#                   FPM (default D=170 um, h=7.37+6.0 um @ f/28.33; 4 masks: 170/200/240/290 um)
+#                   + 20 mm reflective Lyot stop (2.222 D_pup) -> +200 nm Z4 64x64 LLOWFS @ 500 Hz
 # Science PSFs    : Simultaneous Visible (0.75 um, 15% BW, 7-9ch), Near-IR H (1.65 um, 18% BW, 5ch)
 #                   unocculted cameras (Pre-AO/ADC, Post-Stg1, Final Stg2) + Post-Lyot Coro Cam.
 
@@ -335,20 +336,32 @@ ron_e         = 0.5
 sat_adu       = 1.0e9
 out_dtype     = "float32"
 
-# --- Stage 3: H-Band Lyot Coronagraph + Reflective-Lyot Defocused Focal-Plane LLOWFS (500 Hz) ---
+# --- Stage 3: H-Band Transparent Cone-on-Pedestal Coronagraph + 20mm Reflective-Lyot LLOWFS ---
+# Nanoscribe IP-S on AR-coated fused silica @ f/28.33 (AO188 f/13.92 * OAP2 519mm / OAP1 255mm)
+# 4 masks (fpm_preset): scexao_ips_170 (default, D=170um, h=7.37+6.0um), scexao_ips_200 (8.14),
+#                       scexao_ips_240 (10.14), scexao_ips_290 (12.06); apex~1um, rough=7.5nm
+# 20 mm diameter reflective Lyot stop on 9.0 mm pupil -> lowfs_pup_diam = 2.2222 D_pup
 [coro.coro_nir]
 in                 = "b_nir_sci"
 out                = "b_nir_coro"
 out_lowfs          = "b_lowfs"
 out_pre_lyot       = "coro_pre_lyot"
 out_pre_lyot_long  = "coro_pre_lyot_long"
-mode               = "lyot_spot"
+mode               = "cone_pedestal"
+fpm_preset         = "scexao_ips_170"
+fpm_mat            = "IP-S"
+fpm_f_num          = 28.33
+fpm_diam_um        = 170.0
+fpm_cone_h_um      = 7.37
+fpm_ped_h_um       = 6.0
+fpm_apex_rad_um    = 1.0
+fpm_rough_nm       = 7.5
+n_mft              = 96
 lambda_um          = 1.65
 bw_frac            = 0.18
 nlambda            = 5
-fpm_rad_ld         = 3.0
-fpm_amp            = 0.0
 lowfs_mode         = "lyot_refl"
+lowfs_pup_diam     = 2.2222
 lowfs_refl         = 0.95
 tput               = 0.92
 lyot_outer         = 0.85

@@ -212,6 +212,7 @@ LTAO_PICKOFF="0"
 NIRWFS_PICKOFF="vis_hk"
 SCEXAO_DM_WIN="1"
 OPTIC_STATIC_WFE="0"
+CORO_FPM="170"
 
 usage() {
     cat <<EOF
@@ -418,6 +419,8 @@ Options:
   --nirwfs-pickoff <m> NIRWFS v2 pickoff wheel: vis_hk (default), yjh50, yjh90, k_band, open
   --no-scexao-dm-win  Bypass SCExAO 2kDM 12mm double-pass SiO2 protective window (default: IN)
   --optic-static-wfe  Include static (ref-lambda) + chromatic WFE on transmissive optics (subtract_ref=0)
+  --coro-fpm <id>     SCExAO coronagraph FPM: 170 (default, D=170um h=7.37+6um IP-S),
+                      200 (8.14+6um), 240 (10.14+6um), 290 (12.06+6um), or lyot_spot (legacy 3l/D)
   --chrom-turb <0|1>  Enable multi-wl chromatic turbulence shear & amplitude (default: ${CHROM_TURB})
   --chrom-lambdas <c> CSV anchor wavelengths [um] for multi-wl phase+amp cube (def: ${CHROM_LAMBDAS})
   --no-chrom-turb     Disable chromatic atmospheric turbulence shear (achromatic screen)
@@ -454,8 +457,10 @@ apply_sim_preset() {
             [[ -f "${_def_presh}" ]] && DM1_PRESHAPER="${_def_presh}"
             GAIN1="0.45"
             GAIN2="0.35"
+            GAIN3="0.06"
             MULT1="0.99"
             MULT2="0.985"
+            MULT3="0.985"
             MULT_TT="0.999"
             MMULT_FLOOR="0.85"
             MMULT_ALPHA="0.50"
@@ -470,7 +475,7 @@ apply_sim_preset() {
             MGAIN_TT="1.05"
             SVDLIM1="0.0001"
             SVDLIM2="0.002"
-            ENABLE_LOWFS="0"
+            ENABLE_LOWFS="1"
             PSOL_OG1="0.70"
             ZPO_OG="0.70"
             PREDICTIVE="1"
@@ -545,7 +550,7 @@ apply_sim_preset() {
                 WFS1_RECON="fft"
                 WFS2_RECON="fft"
                 PSOL_OG1=""
-                ZPO_OG=""
+                ZPO_OG="0.90"
                 ONLINE_OG1="1"
                 WALL_RATE="160"
                 USER_WALL_RATE_SET="1"
@@ -571,6 +576,7 @@ apply_sim_preset() {
                 SAVE_RM_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_scexao_rm"
             else
                 ENABLE_STAGE2="0"
+                ENABLE_LOWFS="0"
                 LIVE_2WFS1DM_SEC="0"
                 PETAL_VERNIER="0"
                 PETAL_WARMUP="1500"
@@ -820,6 +826,7 @@ while (( $# > 0 )); do
         --nirwfs-pickoff)     NIRWFS_PICKOFF="$2"; shift 2 ;;
         --no-scexao-dm-win)   SCEXAO_DM_WIN="0"; shift ;;
         --optic-static-wfe)   OPTIC_STATIC_WFE="1"; shift ;;
+        --coro-fpm)           CORO_FPM="$2"; shift 2 ;;
         -h|--help)            usage; exit 0 ;;
         *) echo "[ao3k-scexao] Unknown option: $1" >&2; usage >&2; exit 2 ;;
     esac
@@ -1039,6 +1046,27 @@ case "${NIRWFS_PICKOFF}" in
 esac
 OPTIC_SUBREF="1"
 (( OPTIC_STATIC_WFE )) && OPTIC_SUBREF="0"
+CORO_FPM_MODE="cone_pedestal"
+CORO_FPM_PRESET="scexao_ips_170"
+CORO_FPM_DIAM="170.0"
+CORO_FPM_CONEH="7.37"
+CORO_LOWFS_PUP="2.2222"
+case "${CORO_FPM}" in
+    170|170um|scexao_ips_170|ips_170|cone_170|mask1|smallest|1)
+        CORO_FPM="170"; CORO_FPM_PRESET="scexao_ips_170"; CORO_FPM_DIAM="170.0"; CORO_FPM_CONEH="7.37" ;;
+    200|200um|scexao_ips_200|ips_200|cone_200|mask2|2)
+        CORO_FPM="200"; CORO_FPM_PRESET="scexao_ips_200"; CORO_FPM_DIAM="200.0"; CORO_FPM_CONEH="8.14" ;;
+    240|240um|scexao_ips_240|ips_240|cone_240|mask3|3)
+        CORO_FPM="240"; CORO_FPM_PRESET="scexao_ips_240"; CORO_FPM_DIAM="240.0"; CORO_FPM_CONEH="10.14" ;;
+    290|290um|scexao_ips_290|ips_290|cone_290|mask4|largest|4)
+        CORO_FPM="290"; CORO_FPM_PRESET="scexao_ips_290"; CORO_FPM_DIAM="290.0"; CORO_FPM_CONEH="12.06" ;;
+    lyot|lyot_spot|opaque)
+        CORO_FPM="lyot_spot"; CORO_FPM_MODE="lyot_spot"; CORO_FPM_PRESET="custom"; CORO_LOWFS_PUP="1.0" ;;
+    *)
+        echo "[ao3k-scexao] Invalid --coro-fpm '${CORO_FPM}' (expected 170, 200, 240, 290, or lyot_spot)" >&2
+        exit 2
+        ;;
+esac
 awk -v nv="${EFF_PSF_NAVG}" -v skew="${CLOCK_SKEW_US}" \
     -v m1="${WFS1_MOD_RAD}" -v m2="${WFS2_MOD_RAD}" -v smag="${STAR_MAG}" \
     -v dm1ps="${DM1_PRESHAPER}" -v r1="${WFS1_RATE}" \
@@ -1050,7 +1078,10 @@ awk -v nv="${EFF_PSF_NAVG}" -v skew="${CLOCK_SKEW_US}" \
     -v lsc="${ADC_LUT_SC_ERR}" -v lpa="${ADC_LUT_PA_ERR}" \
     -v hwp_en="${AO188_HWP}" -v bs1_pr="${BS1_PRESET}" -v bs1_en="${BS1_ENABLED}" \
     -v ltao_en="${LTAO_PICKOFF}" -v nirwfs_pk="${NIRWFS_PICKOFF}" \
-    -v dmwin_en="${SCEXAO_DM_WIN}" -v opt_subref="${OPTIC_SUBREF}" '
+    -v dmwin_en="${SCEXAO_DM_WIN}" -v opt_subref="${OPTIC_SUBREF}" \
+    -v cfpm_mode="${CORO_FPM_MODE}" -v cfpm_pr="${CORO_FPM_PRESET}" \
+    -v cfpm_d="${CORO_FPM_DIAM}" -v cfpm_hc="${CORO_FPM_CONEH}" \
+    -v clowfs_p="${CORO_LOWFS_PUP}" '
     /^\[/ { sec = $0 }
     sec == "[bench]" && /^in_amp[ \t]*=/ {
         if (afres + 0 > 0) print;
@@ -1181,6 +1212,30 @@ awk -v nv="${EFF_PSF_NAVG}" -v skew="${CLOCK_SKEW_US}" \
     }
     sec == "[pyrwfs.wfs_vis]" && m2 != "" && (m2 + 0) <= 0 && /^mod_npts[ \t]*=/ {
         print "mod_npts      = 1"; next
+    }
+    sec == "[coro.coro_nir]" && /^mode[ \t]*=/ {
+        printf "mode               = \"%s\"\n", cfpm_mode
+        if (cfpm_mode == "lyot_spot") {
+            print "fpm_rad_ld         = 3.0"
+            print "fpm_amp            = 0.0"
+        }
+        next
+    }
+    sec == "[coro.coro_nir]" && cfpm_mode == "lyot_spot" &&
+    /^(fpm_preset|fpm_mat|fpm_f_num|fpm_diam_um|fpm_cone_h_um|fpm_ped_h_um|fpm_apex_rad_um|fpm_rough_nm|n_mft)[ \t]*=/ {
+        next
+    }
+    sec == "[coro.coro_nir]" && cfpm_mode == "cone_pedestal" && /^fpm_preset[ \t]*=/ {
+        printf "fpm_preset         = \"%s\"\n", cfpm_pr; next
+    }
+    sec == "[coro.coro_nir]" && cfpm_mode == "cone_pedestal" && /^fpm_diam_um[ \t]*=/ {
+        printf "fpm_diam_um        = %s\n", cfpm_d; next
+    }
+    sec == "[coro.coro_nir]" && cfpm_mode == "cone_pedestal" && /^fpm_cone_h_um[ \t]*=/ {
+        printf "fpm_cone_h_um      = %s\n", cfpm_hc; next
+    }
+    sec == "[coro.coro_nir]" && /^lowfs_pup_diam[ \t]*=/ {
+        printf "lowfs_pup_diam     = %s\n", clowfs_p; next
     }
     (sec == "[fpcam.vis_stg1]" || sec == "[fpcam.nir_stg1]" ||
      sec == "[fpcam.vis_final]" || sec == "[fpcam.nir_final]" ||
@@ -1858,9 +1913,14 @@ t_cal2_0="$(date +%s)"
 echo "[ao3k-scexao]   -> Stage 2 (SCExAO, 50x50 DM D=46, 120x120 Vis PyWFS + ZPO)..."
 STAGE2_NULL_PETALS=0
 (( PETAL_CTRL && ENABLE_STAGE2 )) && STAGE2_NULL_PETALS=1
+ZPO_TT_SCALE2="1.0"
+if [[ "${WFS2_RECON}" != "fft" ]] && (( WFS2_IS_UNMOD )); then
+    ZPO_TT_SCALE2="0.65"
+fi
 CACAO_LOOPROOTDIR="${STG2_ROOT}" \
 CACAO_WFSFRATE="${CAL_RATE}" \
 CACAO_FAST_CALIB="${USE_FAST_CALIB}" \
+CACAO_ZPO_TT_SCALE="${ZPO_TT_SCALE2}" \
 CACAO_LOOPMULT="${MULT2}" \
 CACAO_LOOPMULT_TT="${MULT_TT}" \
 CACAO_MMULT_FLOOR="${MMULT_FLOOR}" \
@@ -1911,6 +1971,23 @@ milk-stream-wait -q -t 20 "csim_wfs_vis+20"
 t_cal2_1="$(date +%s)"
 echo "[ao3k-scexao]      Stage-2 calibration done in $(( t_cal2_1 - t_cal2_0 )) s."
 
+sysmon.mark "calib_stage3" "Stage-3 (LLOWFS) 14-mode Zernike RM/CM calibration or load"
+t_cal3_0="$(date +%s)"
+USE_FAST_CALIB3=0
+if [[ "${BENCH_MODE}" == "fused" ]] && (( FAST_CALIB )) && \
+   { [[ -z "${LOAD_RM_DIR}" ]] || [[ ! -d "${LOAD_RM_DIR}/stage3" ]]; }; then
+    USE_FAST_CALIB3=1
+fi
+echo "[ao3k-scexao]   -> Stage 3 (LLOWFS, 50x50 DM ZPO, 64x64 Lyot-Refl defocused fpcam)..."
+CACAO_LOOPROOTDIR="${STG3_ROOT}" \
+CACAO_WFSFRATE="${CAL_WFS3_RATE}" \
+CACAO_FAST_CALIB="${USE_FAST_CALIB3}" \
+    "${LOOP_CTRL}" --stage 3 calibrate "${CAL3_ARGS[@]}"
+CACAO_LOOPROOTDIR="${STG3_ROOT}" "${LOOP_CTRL}" --stage 3 zero
+milk-stream-wait -q -t 20 "csim_wfs_lowfs+8"
+t_cal3_1="$(date +%s)"
+echo "[ao3k-scexao]      Stage-3 calibration done in $(( t_cal3_1 - t_cal3_0 )) s."
+
 if (( PETAL_CTRL )); then
     PETAL_CAL_DIR="${OUT_DIR}/petal_ctrl"
     mkdir -p "${PETAL_CAL_DIR}"
@@ -1922,11 +1999,20 @@ if (( PETAL_CTRL )); then
     if [[ -f "${STG1_ROOT}/conf/CMmodesDM.fits" ]]; then
         PETAL_CM_ARG+=(--cm-dm "${STG1_ROOT}/conf/CMmodesDM.fits")
     fi
-    if (( ENABLE_STAGE2 )) && [[ -f "${STG2_ROOT}/conf/wfsmask.fits" ]] && [[ -f "${STG2_ROOT}/conf/wfsref.fits" ]]; then
+    if (( ENABLE_STAGE2 )) && [[ "${WFS2_RECON}" != "fft" ]] && [[ -f "${STG2_ROOT}/conf/wfsmask.fits" ]] && [[ -f "${STG2_ROOT}/conf/wfsref.fits" ]]; then
         PETAL_GOPT2_EFF="${PETAL_GOPT2:-${ZPO_OG:-0.65}}"
         PETAL_CM_ARG+=(--wfs2-mask "${STG2_ROOT}/conf/wfsmask.fits" --wfs2-ref "${STG2_ROOT}/conf/wfsref.fits" --gopt2 "${PETAL_GOPT2_EFF}")
         if [[ -f "${STG2_ROOT}/conf/wfsbias_in.fits" ]]; then
             PETAL_CM_ARG+=(--wfs2-bias "${STG2_ROOT}/conf/wfsbias_in.fits")
+        fi
+        if [[ -f "${STG2_ROOT}/conf/zrespC.fits" ]]; then
+            PETAL_CM_ARG+=(--wfs2-zresp "${STG2_ROOT}/conf/zrespC.fits")
+            if [[ -f "${STG3_ROOT}/conf/CMmodesDM.fits" ]]; then
+                PETAL_CM_ARG+=(--wfs2-dm3 "${STG3_ROOT}/conf/CMmodesDM.fits")
+            fi
+            if [[ -f "${STG2_ROOT}/conf/CMmodesDM.fits" ]]; then
+                PETAL_CM_ARG+=(--wfs2-dm2 "${STG2_ROOT}/conf/CMmodesDM.fits")
+            fi
         fi
     fi
     PETAL_GOPT_EFF="${PETAL_GOPT1:-${PSOL_OG1:-1.0}}"
@@ -1968,23 +2054,6 @@ if (( PETAL_CTRL )); then
         echo "[ao3k-scexao]      Stage-1 wfsbias_in orthogonalized against petal_wfs_M (${_orth_info})"
     fi
 fi
-
-sysmon.mark "calib_stage3" "Stage-3 (LLOWFS) 14-mode Zernike RM/CM calibration or load"
-t_cal3_0="$(date +%s)"
-USE_FAST_CALIB3=0
-if [[ "${BENCH_MODE}" == "fused" ]] && (( FAST_CALIB )) && \
-   { [[ -z "${LOAD_RM_DIR}" ]] || [[ ! -d "${LOAD_RM_DIR}/stage3" ]]; }; then
-    USE_FAST_CALIB3=1
-fi
-echo "[ao3k-scexao]   -> Stage 3 (LLOWFS, 50x50 DM ZPO, 64x64 Lyot-Refl defocused fpcam)..."
-CACAO_LOOPROOTDIR="${STG3_ROOT}" \
-CACAO_WFSFRATE="${CAL_WFS3_RATE}" \
-CACAO_FAST_CALIB="${USE_FAST_CALIB3}" \
-    "${LOOP_CTRL}" --stage 3 calibrate "${CAL3_ARGS[@]}"
-CACAO_LOOPROOTDIR="${STG3_ROOT}" "${LOOP_CTRL}" --stage 3 zero
-milk-stream-wait -q -t 20 "csim_wfs_lowfs+8"
-t_cal3_1="$(date +%s)"
-echo "[ao3k-scexao]      Stage-3 calibration done in $(( t_cal3_1 - t_cal3_0 )) s."
 
 if [[ "${CAL_RATE}" != "${WALL_RATE}" ]]; then
     @set "f.${MASTER_UNIT}.frame_rate=${WALL_MASTER_RATE}"
@@ -2689,19 +2758,36 @@ PY
 fi
 if (( ENABLE_STAGE2 )); then
     if (( WFS_BIAS && WFS2_IS_UNMOD )) && [[ -f "${STG2_ROOT}/conf/wfsbias_out.fits" ]]; then
+        _zpo_ogtrack="OFF"
+        [[ "${WFS2_RECON}" != "fft" ]] && _zpo_ogtrack="ON"
         milk-fps-set -q \
             "acquWFS-2.WFSbias_gain=${WFS_BIAS_GAIN}" \
             "acquWFS-2.WFSbias_ema=${WFS_BIAS_EMA}" \
             "acquWFS-2.WFSbias_max=1.3" \
-            "acquWFS-2.comp.WFSbias=ON"
+            "acquWFS-2.comp.WFSbias=ON" \
+            "acquWFS-2.comp.WFSzpo_ogtrack=${_zpo_ogtrack}"
         WFS_BIAS2_ACTIVE="1"
-        echo "[ao3k-scexao]   -> Stage-2 dynamic unmodulated-PyWFS bias comp ON (gain=${WFS_BIAS_GAIN}, ema=${WFS_BIAS_EMA})"
+        echo "[ao3k-scexao]   -> Stage-2 dynamic unmodulated-PyWFS bias comp ON (gain=${WFS_BIAS_GAIN}, ema=${WFS_BIAS_EMA}, zpo_ogtrack=${_zpo_ogtrack})"
     fi
     CACAO_LOOPROOTDIR="${STG2_ROOT}" "${LOOP_CTRL}" --stage 2 close "${GAIN2}"
     milk-stream-wait -q -t 30 "csim_wfs_vis+200"
     if [[ -n "${ZPO_OG}" ]]; then
-        echo "[ao3k-scexao]   -> Scaling Stage-2 ZPO & PSOL for optical gain g_opt=${ZPO_OG}"
-        CACAO_LOOPROOTDIR="${STG2_ROOT}" "${LOOP_CTRL}" --stage 2 setog "${ZPO_OG}"
+        ZPO_SAFETY_EFF="0.95"
+        if [[ "${WFS2_RECON}" == "fft" ]]; then
+            ZPO_SAFETY_EFF="0.85"
+        elif (( WFS2_IS_UNMOD )); then
+            # Unmodulated linear-MVM Vis PyWFS: with WFSzpo_ogtrack=ON multiplying
+            # WFSzpogain in real time by clamp(1 - WFSbias_alpha, 0, 1), base safety=0.80
+            # (0.56) tracks g_opt across R2/R0/R1 (~0.31/0.27/0.20 on Z4..Z15, and
+            # 0.65x on TT) and automatically throttles ZPO to 0 during severe transients.
+            if (( WFS_BIAS2_ACTIVE )); then
+                ZPO_SAFETY_EFF="0.80"
+            else
+                ZPO_SAFETY_EFF="0.35"
+            fi
+        fi
+        echo "[ao3k-scexao]   -> Scaling Stage-2 ZPO & PSOL for optical gain g_opt=${ZPO_OG} (zpo_safety=${ZPO_SAFETY_EFF})"
+        CACAO_LOOPROOTDIR="${STG2_ROOT}" "${LOOP_CTRL}" --stage 2 setog "${ZPO_OG}" --zpo-safety "${ZPO_SAFETY_EFF}"
     fi
 fi
 if (( ENABLE_LOWFS )) && (( ENABLE_STAGE2 )); then
@@ -2775,7 +2861,13 @@ if (( PETAL_CTRL )) && @exists "s.aol1_petalM" && @exists "s.aol1_petalDM" && @e
     if @exists "s.dm01disp07"; then
         @calc "s.dm01disp07 = s.dm01disp07 * 0.0"
     fi
-    if (( ENABLE_STAGE2 )) && @exists "s.aol2_imWFS2"; then
+    if (( ENABLE_STAGE2 )) && [[ "${WFS2_RECON}" == "fft" ]] && @exists "s.aol2_dmC"; then
+        # Nonlinear Fourier Stage-2 (pyWFSfft, g_opt~0.90) solves the 0.75 um Vernier wrap
+        # directly onto aol2_dmC (+1.02 waves in 50 ms, bg<=0.28, decoupled from Stage-3 dm02disp04).
+        sed 's/aol2_imWFS2/aol2_dmC/g' \
+            "${CACAO_WORK_ROOT}/benches/ao3k_scexao/petal_unwrap.calc" > "${PETAL_CALC_LINK}"
+        PETAL_V2_EFF="${PETAL_VERNIER}"
+    elif (( ENABLE_STAGE2 )) && @exists "s.aol2_imWFS2"; then
         ln -sfn "${CACAO_WORK_ROOT}/benches/ao3k_scexao/petal_unwrap.calc" "${PETAL_CALC_LINK}"
         PETAL_V2_EFF="${PETAL_VERNIER}"
     else
@@ -3096,12 +3188,20 @@ if (( PREDICTIVE )); then
         echo "[ao3k-scexao]   -> Enabling Stage-2 PSOL ${PF_MODE} predictive control" \
              "(order=${PF_ORDER}, B=${PF_BLOCKSIZE}, mix2=${PF_MIX2})..."
         PF_ZOH_RIDGE2_EFF="${PF_ZOH_RIDGE2:-${PF_ZOH_RIDGE}}"
+        PF_LEAK2_EFF="0.0"
+        PF_LEAK2_START="64"
+        if (( ENABLE_LOWFS )) && [[ "${WFS2_RECON}" != "fft" ]]; then
+            PF_LEAK2_EFF="1.0"
+            PF_LEAK2_START="0"
+        fi
         CACAO_LOOPROOTDIR="${STG2_ROOT}" \
         CACAO_PF_MODE="${PF_MODE}" \
         CACAO_PF_BLOCKSIZE="${PF_BLOCKSIZE}" \
         CACAO_PF_ORDER="${PF_ORDER}" \
         CACAO_PF_REG="${PF_REG2}" \
         CACAO_PF_MAXNORM2="${PF_MAXNORM2}" \
+        CACAO_PF_LEAK="${PF_LEAK2_EFF}" \
+        CACAO_PF_LEAK_START="${PF_LEAK2_START}" \
         CACAO_PF_NBTRAIN="${PF_NBTRAIN2}" \
         CACAO_PF_MINSAMPLES="${PF_MINSAMPLES2}" \
         CACAO_PF_MGAIN_EXP="${PF_MGAIN_EXP2}" \
@@ -4064,7 +4164,7 @@ fpspipe.savefits "csim_wfs_lowfs" "${OUT_DIR}/det_wfs_lowfs.fits"
 
 for n in 1 2 3; do
     for sfx in imWFS2 modevalWFS modevalDM modevalOL mgain mgainfact mmult dmC dmzpo wfszpo \
-               mvalWFSrms mvalDMrms mvalOLrms; do
+               mzpo mvalWFSrms mvalDMrms mvalOLrms; do
         if @exists "s.aol${n}_${sfx}"; then
             fpspipe.savefits "aol${n}_${sfx}" "${OUT_DIR}/aol${n}_${sfx}.fits"
         fi
@@ -4724,12 +4824,20 @@ CACAO_LOOPROOTDIR="${STG1_ROOT}" \
             "${LOOP_CTRL}" --stage 1 pf-on "${PF_MIX}"
         if (( ENABLE_STAGE2 )); then
             PF_ZOH_RIDGE2_EFF="${PF_ZOH_RIDGE2:-${PF_ZOH_RIDGE}}"
+            PF_LEAK2_EFF="0.0"
+            PF_LEAK2_START="64"
+            if (( ENABLE_LOWFS )) && [[ "${WFS2_RECON}" != "fft" ]]; then
+                PF_LEAK2_EFF="1.0"
+                PF_LEAK2_START="0"
+            fi
             CACAO_LOOPROOTDIR="${STG2_ROOT}" \
             CACAO_PF_MODE="${PF_MODE}" \
             CACAO_PF_BLOCKSIZE="${PF_BLOCKSIZE}" \
             CACAO_PF_ORDER="${PF_ORDER}" \
             CACAO_PF_REG="${PF_REG2}" \
             CACAO_PF_MAXNORM2="${PF_MAXNORM2}" \
+            CACAO_PF_LEAK="${PF_LEAK2_EFF}" \
+            CACAO_PF_LEAK_START="${PF_LEAK2_START}" \
             CACAO_PF_NBTRAIN="${PF_NBTRAIN2}" \
             CACAO_PF_MINSAMPLES="${PF_MINSAMPLES2}" \
             CACAO_PF_MGAIN_EXP="${PF_MGAIN_EXP2}" \
@@ -4850,6 +4958,7 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "svdlim2=${SVDLIM2}" \
     "svdlim3=${SVDLIM3}" \
     "enable_lowfs=${ENABLE_LOWFS}" \
+    "coro_fpm=${CORO_FPM}" \
     "psol_og1=${PSOL_OG1}" \
     "zpo_og=${ZPO_OG}" \
     "predictive=${PREDICTIVE}" \

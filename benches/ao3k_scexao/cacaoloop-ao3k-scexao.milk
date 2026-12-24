@@ -128,6 +128,7 @@ LAT_FR="${CACAO_LATENCYHARDWFR:-1.5}"
 SOFT_LAT_FR="${CACAO_LATENCYSOFTWFR:-1.65}"
 PSOL_WFSFACT="${CACAO_PSOL_WFSFACT:-1.0}"
 WFSZPO_GAIN="${CACAO_WFSZPO_GAIN:-1.0}"
+ZPO_TT_SCALE="${CACAO_ZPO_TT_SCALE:-1.0}"
 TBUFF_SIZE="${CACAO_TBUFF_SIZE:-256}"
 PF_MODE="${CACAO_PF_MODE:-ar}"
 PF_ORDER="${CACAO_PF_ORDER:-8}"
@@ -353,6 +354,7 @@ ALL_UNITS+=(
     "mctrlstats-${N}"
 )
 (( USE_ZPO_MVM )) && ALL_UNITS+=("zpo-${N}")
+(( USE_ZPO_MVM )) && [[ "${WFS_RECON}" == "fft" ]] && ALL_UNITS+=("zpo_m-${N}")
 (( SELFLEARN_ENABLE )) && ALL_UNITS+=("selflearn-${N}")
 
 ensure_stream_zeros() {
@@ -1090,10 +1092,11 @@ EOF
     LAST_COMPSTRCM_S="$(elapsed_s "${t2}" "${t3}")"
 
     milk-fps-runstop -q "${PF_MK_UNIT}" "${PF_APP_UNIT}" >/dev/null 2>&1 || true
+    milk-fps-runstop -q "zpo_m-${N}" >/dev/null 2>&1 || true
     milk-fps-runstop -q "mvalC2dm-${N}" "mfilt-${N}" "wfs2cmodeval-${N}"
     milk-stream-rm -r -f -q --ignore-missing \
         "^${PFX}(CMmodes|modeval|mWFSfact|outPFstat|mPFmix|mgain|mmult|mlimit)" \
-        "^${PFX}(mzeropoint|offload|mval|mfiltselfRM|arPFmat|eofPFmat)"
+        "^${PFX}(mzeropoint|mzpo|dm2mM|offload|mval|mfiltselfRM|arPFmat|eofPFmat)"
     fpspipe.loadfits CMmodesWFS ../conf/CMmodesWFS .force=1
     fpspipe.loadfits CMmodesDM  ../conf/CMmodesDM  .force=1
     if [[ -f "../conf/dmmask_act.fits" ]]; then
@@ -1107,14 +1110,36 @@ EOF
     if [[ "${WFS_RECON}" == "fft" ]] && (( N == 1 || N == 2 )); then
         if [[ ! -f "../conf/wfsref_full.fits" ]]; then
             local _racc="${PFX}fftref_acc" _ri
-            @waitfor "s.${PFX}imWFS0" 2 -t 15
-            @calc "s.${_racc} = s.${PFX}imWFS0"
-            for (( _ri = 1; _ri < 16; _ri++ )); do
-                @waitfor "s.${PFX}imWFS0" 1 -t 15
-                @calc "s.${_racc} = s.${_racc} + s.${PFX}imWFS0"
-            done
-            @calc "s.${_racc} = s.${_racc} * (1.0 / 16.0)"
-            fpspipe.savefits "${_racc}" "../conf/wfsref_full.fits"
+            if (( FAST_CALIB )) && @exists "f.${HTSIM_UNIT}"; then
+                local _c0
+                milk-fps-set -q \
+                    "${HTSIM_UNIT}.calib_wfs=${WFS_STREAM}" \
+                    "${HTSIM_UNIT}.calib_trig=${CALIB_TRIG}" \
+                    "${HTSIM_UNIT}.calib_fast=ON"
+                sleep 0.08
+                @get _c0="s.${PFX}imWFS0.cnt0"
+                @calc "s.${PFX}dmRM = s.${PFX}dmRM * 0.0"
+                @waitfor "s.${PFX}imWFS0" --cnt "$(( _c0 + 1 ))" -t 15
+                @get _c0="s.${PFX}imWFS0.cnt0"
+                @calc "s.${PFX}dmRM = s.${PFX}dmRM * 0.0"
+                @waitfor "s.${PFX}imWFS0" --cnt "$(( _c0 + 1 ))" -t 15
+                @calc "s.${_racc} = s.${PFX}imWFS0"
+                fpspipe.savefits "${_racc}" "../conf/wfsref_full.fits"
+                milk-fps-set -q \
+                    "${HTSIM_UNIT}.calib_fast=OFF" \
+                    "${HTSIM_UNIT}.calib_trig=none" \
+                    "${HTSIM_UNIT}.calib_wfs=none"
+                @waitfor "s.${PFX}imWFS0" 4 -t 15
+            else
+                @waitfor "s.${PFX}imWFS0" 2 -t 15
+                @calc "s.${_racc} = s.${PFX}imWFS0"
+                for (( _ri = 1; _ri < 16; _ri++ )); do
+                    @waitfor "s.${PFX}imWFS0" 1 -t 15
+                    @calc "s.${_racc} = s.${_racc} + s.${PFX}imWFS0"
+                done
+                @calc "s.${_racc} = s.${_racc} * (1.0 / 16.0)"
+                fpspipe.savefits "${_racc}" "../conf/wfsref_full.fits"
+            fi
             milk-stream-rm -q --ignore-missing "${_racc}" >/dev/null 2>&1 || true
         fi
         # Build external Cal-FFT-GN calibration bundle via the generic C compute unit
@@ -1177,6 +1202,33 @@ PYEOF
         milk-fps-init -q "wfs2cmodeval-${N}" cacao-fpsexec-pywfsfft >/dev/null
         local _pub_phi_str="OFF"
         (( FFT_PUB_PHI )) && _pub_phi_str="ON"
+        local _fft_mzpo_args=()
+        if (( USE_ZPO_MVM )) && [[ -f "../conf/pywfsfft/dm2m.fits" ]]; then
+            local _nm_zpo=1
+            @get _nm_zpo="s.${PFX}CMmodesDM.zsize"
+            @calc "@S:${PFX}mzpo = zeros(${_nm_zpo}, 1)"
+            __fpspipe_track_stream "${PFX}mzpo"
+            fpspipe.loadfits dm2mM ../conf/pywfsfft/dm2m .force=1
+            milk-fps-rm -f -q --ignore-missing "zpo_m-${N}" >/dev/null 2>&1 || true
+            milk-fps-init -q "zpo_m-${N}" milk-fpsexec-linalg-MVMextract >/dev/null
+            milk-fps-set -q \
+                "zpo_m-${N}.GPUindex=99" \
+                "zpo_m-${N}.insname=${PFX}dmzpo" \
+                "zpo_m-${N}.immodes=${PFX}dm2mM" \
+                "zpo_m-${N}.outcoeff=${PFX}mzpo" \
+                "zpo_m-${N}.axmode=0" \
+                "zpo_m-${N}.option.MODENORM=OFF" \
+                "zpo_m-${N}.procinfo.loopcntMax=-1" \
+                "zpo_m-${N}.procinfo.triggermode=3" \
+                "zpo_m-${N}.procinfo.triggersname=${PFX}dmzpo" \
+                "zpo_m-${N}.procinfo.MeasureTiming=ON"
+            milk-stream-wait -q -t 15 "${PFX}dmzpo"
+            milk-fps-runstart -q "zpo_m-${N}"
+            _fft_mzpo_args=(
+                "wfs2cmodeval-${N}.inmzpo=${PFX}mzpo"
+                "wfs2cmodeval-${N}.mzpo_gain=${WFSZPO_GAIN}"
+            )
+        fi
         milk-fps-set -q \
             "wfs2cmodeval-${N}.AOloopindex=${N}" \
             "wfs2cmodeval-${N}.inwfs=${PFX}imWFS0" \
@@ -1185,6 +1237,7 @@ PYEOF
             "wfs2cmodeval-${N}.indm=${PFX}modevalDM" \
             "wfs2cmodeval-${N}.inpf=${PFX}modevalPF" \
             "wfs2cmodeval-${N}.inpfstat=${PFX}outPFstat" \
+            "${_fft_mzpo_args[@]}" \
             "wfs2cmodeval-${N}.caldir=../conf/pywfsfft" \
             "wfs2cmodeval-${N}.nthreads=${FFT_NTHREADS}" \
             "wfs2cmodeval-${N}.base_cpu=${FFT_BASE_CPU}" \
@@ -1231,7 +1284,32 @@ PYEOF
     if (( USE_ZPO_MVM )) && [[ -f ../conf/zrespC.fits ]]; then
         milk-fps-runstop -q "zpo-${N}" >/dev/null 2>&1 || true
         milk-stream-rm -q --ignore-missing "${PFX}zrespM" >/dev/null 2>&1 || true
-        fpspipe.loadfits zrespM ../conf/zrespC .force=1
+        local _zresp_src="../conf/zrespC"
+        if awk -v r="${ZPO_TT_SCALE}" 'BEGIN { exit !(r + 0 > 0.0 && r + 0 < 0.999) }' && \
+           [[ -f ../conf/CMmodesDM.fits && -f ../conf/CMmodesWFS.fits && -f ../conf/wfsmask.fits ]]; then
+            "${PYTHON_BIN}" - "../conf/zrespC.fits" "../conf/CMmodesDM.fits" \
+                "../conf/CMmodesWFS.fits" "../conf/wfsmask.fits" \
+                "../conf/zrespM_zpo.fits" "${ZPO_TT_SCALE}" <<'PYZPO'
+import sys, numpy as np
+from astropy.io import fits
+zr_p, cmd_p, cmw_p, wm_p, out_p, r_tt = sys.argv[1:7]
+r_tt = float(r_tt)
+zr = np.asarray(fits.getdata(zr_p), dtype=np.float64)
+cmd = np.asarray(fits.getdata(cmd_p), dtype=np.float64)
+cmw = np.asarray(fits.getdata(cmw_p), dtype=np.float64)
+wm = np.asarray(fits.getdata(wm_p), dtype=np.float64).ravel() > 0.5
+n_act, ny, nx = zr.shape
+Z = zr.reshape(n_act, ny * nx)
+W = cmw[:2].reshape(2, ny * nx)[:, wm]
+W_norm = W / np.maximum(np.sum(W ** 2, axis=1, keepdims=True), 1e-20)
+p01 = W_norm @ Z[:, wm].T
+r01 = cmd[:2].reshape(2, n_act) @ Z
+Z_zpo = (Z - (1.0 - r_tt) * (p01.T @ r01)).reshape(n_act, ny, nx).astype(np.float32)
+fits.writeto(out_p, Z_zpo, overwrite=True)
+PYZPO
+            _zresp_src="../conf/zrespM_zpo"
+        fi
+        fpspipe.loadfits zrespM "${_zresp_src}" .force=1
         milk-stream-wait -q -t 15 "${PFX}dmzpo"
         milk-fps-runstart -q "zpo-${N}"
     fi
@@ -2280,6 +2358,9 @@ cmd_setog() {
     wfs_f="$(awk -v g="${g_opt}" \
         'BEGIN { v = (g > 0.1 ? 1.0 / g : 10.0); if (v > 5.0) v = 5.0; printf "%.4f", v }')"
     @set "f.acquWFS-${N}.WFSzpogain=${zpo_g}"
+    if @exists "f.wfs2cmodeval-${N}"; then
+        milk-fps-set -q "wfs2cmodeval-${N}.mzpo_gain=${zpo_g}" >/dev/null 2>&1 || true
+    fi
     if (( upd_psol )); then
         @set "f.mfilt-${N}.comp.WFSfact=${wfs_f}"
     fi
