@@ -914,6 +914,20 @@ def build_sim_pyrwfs_html(
         "noise-debiased pupil scintillation, slope curl, Subaru spider-flanking LWE / petaling "
         "diagnostics, and multi-layer atmospheric wind reconstruction.</p>"
     )
+    if (out_slug_dir / "pywfsfft_stats.json").is_file() or slug == "ao3k_scexao_2stage_fourier":
+        intro += (
+            '\n<div class="explorer-panel" style="margin-top:0.75rem;">'
+            '<div class="turb-card-hdr">'
+            '<div><span class="metric-pill metric-pill-accent">Algorithm Guide</span> '
+            "<strong>Cal-FFT-GN Nonlinear 2D-FFT Gauss-Newton PyWFS Reconstructor</strong></div>"
+            '<a class="btn" href="../cal-fft-gn/index.html">'
+            "Read Cal-FFT-GN Documentation &rarr;</a>"
+            "</div>"
+            '<p class="muted" style="margin:0.4rem 0 0;">Full optical forward model, super-Nyquist '
+            "incoherent halo estimation, quadrant-isolated V-spider regularization, C11/AVX-512 "
+            "FPS reference, and <code>DEFAULT</code> vs. <code>DEFAULT-F</code> validation.</p>"
+            "</div>"
+        )
 
     raw_body = "\n\n".join(
         p

@@ -67,6 +67,22 @@ tbody tr.sim-row-default td:first-child {
   border-left: 4px solid var(--default-badge-bg);
 }
 
+tbody tr.sim-row-default-f {
+  background: var(--default-f-row-bg);
+}
+
+tbody tr.sim-row-default-f:hover {
+  background: var(--default-f-row-hover);
+}
+
+tbody tr.sim-row-default-f td {
+  border-bottom: 2px solid var(--default-f-badge-border);
+}
+
+tbody tr.sim-row-default-f td:first-child {
+  border-left: 4px solid var(--default-f-badge-bg);
+}
+
 tbody tr.sim-row-stage1 {
   background: var(--stage1-row-bg);
 }

@@ -9,6 +9,7 @@ from .common import _parse_cmd_flag
 
 TRACKED_PARAMS: list[tuple[str, str]] = [
     ("control_law", "Control Law"),
+    ("wfs_recon", "WFS Recon"),
     ("stage2", "Stage 2"),
     ("llowfs", "LLOWFS"),
     ("calib_2wfs1dm", "2-WFS/1-DM Calib"),
@@ -85,6 +86,28 @@ def extract_run_parameters(
     if isinstance(run_options, dict):
         inner_opts = run_options.get("options")
         raw_opts = inner_opts if isinstance(inner_opts, dict) else run_options
+
+    fft_sec = data.get("pywfsfft")
+    w1_r = str(
+        (fft_sec.get("wfs1_recon") if isinstance(fft_sec, dict) else None)
+        or raw_opts.get("wfs1_recon")
+        or _parse_cmd_flag(cmd, "--wfs1-recon")
+        or _parse_cmd_flag(cmd, "--wfs-recon")
+        or ""
+    ).strip().lower()
+    w2_r = str(
+        (fft_sec.get("wfs2_recon") if isinstance(fft_sec, dict) else None)
+        or raw_opts.get("wfs2_recon")
+        or _parse_cmd_flag(cmd, "--wfs2-recon")
+        or _parse_cmd_flag(cmd, "--wfs-recon")
+        or ""
+    ).strip().lower()
+    if w1_r == "fft" and w2_r == "fft":
+        params["wfs_recon"] = "Fourier (Cal-FFT-GN)"
+    elif w1_r == "fft" or w2_r == "fft":
+        params["wfs_recon"] = f"Hybrid ({w1_r.upper()}/{w2_r.upper()})"
+    elif has_ao_cfg:
+        params["wfs_recon"] = "Linear MVM"
 
     stg2_closed: bool | None = None
     if "enable_stage2" in raw_opts and raw_opts["enable_stage2"] is not None:

@@ -2475,7 +2475,7 @@ def test_predictive_control_guide_and_cacao_fps_reference(
 
     opt_cat = build_options_catalog()
     counts = opt_cat["counts"]
-    assert counts["cacao_units"] == 7
+    assert counts["cacao_units"] == 9
     unit_keys = {(u["package"], u["unit"]) for u in opt_cat["fps_units"]}
     for uname in (
         "mkARPF",
@@ -2485,6 +2485,8 @@ def test_predictive_control_guide_and_cacao_fps_reference(
         "selflearn",
         "modalfilter",
         "modalwhite",
+        "pyWFSfft",
+        "pyWFSfftcal",
     ):
         assert ("cacao", uname) in unit_keys, f"Missing cacao FPS unit {uname}"
 
@@ -5300,6 +5302,241 @@ def test_windlayers_anim_vmap_hist_filmstrip_and_tiers(tmp_path):
     # 3. Tier-3 stationary run (no evolution block) -> None
     wl_stat = {k: v for k, v in wl_sum.items() if k != "evolution"}
     assert extract_windlayers_anim_data(bulk_dir, bulk_dir, wl_data=wl_stat) is None
+
+
+def test_default_f_standard_simulation(repo_root: Path, tmp_path: Path) -> None:
+    """Verify DEFAULT-F Fourier standard pinning (#2), badges, params, & --default-f CLI flag."""
+    sys.path.insert(0, str(repo_root / "scripts"))
+    from report_site.constants import (
+        DEFAULT_F_SIMULATION_SLUG,
+        DEFAULT_SIMULATION_SLUG,
+        STAGE1_SIMULATION_SLUG,
+    )
+
+    script = repo_root / "scripts" / "build-ao-web-report.py"
+    site_dir = tmp_path / "web_site_default_f"
+
+    def _mk_sim(slug: str, iso_utc: str, is_fft: bool = False, stg2_on: bool = True) -> Path:
+        rdir = tmp_path / slug
+        rdir.mkdir(parents=True, exist_ok=True)
+        (rdir / "REPORT.md").write_text(
+            f"# AO Report {slug}\n\n## Long-Exposure PSF Summary\n\nOK.\n",
+            encoding="utf-8",
+        )
+        metrics: dict[str, object] = {
+            "star_and_atmosphere": {"seeing_arcsec_500nm": 0.80, "physical_time_s": 30.0},
+            "psf_metrics": {
+                "vis_0.75um": {"stage1_and_2": {"strehl_peak": 0.50 if is_fft else 0.48}},
+                "nir_H_1.65um": {"stage1_and_2": {"strehl_peak": 0.85}},
+            },
+            "wavefront_metrics": {
+                "post_stage1_nm": {"total_rms": 100.0},
+                "post_stage2_nm": {"total_rms": 94.0 if is_fft else 99.0},
+            },
+            "predictive_control": {
+                "enabled": True,
+                "pf_mode": "eof",
+                "pf_blocksize": 32,
+                "pf_order": 24,
+            },
+            "loops": {
+                "stage1_ao3k": {"gain": 0.45, "mult": 0.99},
+                "stage2_scexao": {"gain": 0.35 if stg2_on else 0.0, "loop_closed": stg2_on},
+            },
+        }
+        if is_fft:
+            metrics["pywfsfft"] = {
+                "enabled": True,
+                "wfs1_recon": "fft",
+                "wfs2_recon": "fft",
+                "fft_hotstart": 0,
+                "stage1": {"nframes": 30000, "chi2": 0.90, "coh_sr": 0.99, "dt_us": 2100.0},
+                "stage2": {"nframes": 60000, "chi2": 1.04, "coh_sr": 0.85, "dt_us": 1280.0},
+            }
+        (rdir / "ao3k_scexao_metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
+        (rdir / "run_options.json").write_text(
+            json.dumps({"simulation_iso": iso_utc, "enable_stage2": 1 if stg2_on else 0}),
+            encoding="utf-8",
+        )
+        return rdir
+
+    r_def = _mk_sim(DEFAULT_SIMULATION_SLUG, "2026-04-01T00:00:00Z", is_fft=False)
+    r_deff = _mk_sim(DEFAULT_F_SIMULATION_SLUG, "2026-04-02T00:00:00Z", is_fft=True)
+    r_s1 = _mk_sim(STAGE1_SIMULATION_SLUG, "2026-04-03T00:00:00Z", is_fft=False, stg2_on=False)
+    r_new = _mk_sim("sim_newer_run", "2026-05-01T00:00:00Z", is_fft=False)
+
+    for rdir, slug in (
+        (r_def, DEFAULT_SIMULATION_SLUG),
+        (r_deff, DEFAULT_F_SIMULATION_SLUG),
+        (r_s1, STAGE1_SIMULATION_SLUG),
+        (r_new, "sim_newer_run"),
+    ):
+        res = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "--report-dir",
+                str(rdir),
+                "--site-dir",
+                str(site_dir),
+                "--slug",
+                slug,
+            ],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, res.stderr + res.stdout
+
+    import re
+    pub = site_dir / "public"
+    sims_html = (pub / "simulations" / "index.html").read_text(encoding="utf-8")
+    row_slugs = re.findall(r'class="sim-cmp-cb" value="([^"]+)"', sims_html)
+    assert row_slugs == [
+        DEFAULT_SIMULATION_SLUG,
+        DEFAULT_F_SIMULATION_SLUG,
+        STAGE1_SIMULATION_SLUG,
+        "sim_newer_run",
+    ]
+    assert 'class="sim-row-default-f" data-pinned-top="1" data-default-f-sim="1"' in sims_html
+    assert 'class="default-f-sim-badge"' in sims_html
+    assert "&#9733; DEFAULT-F" in sims_html
+    assert "Fourier (Cal-FFT-GN)" in sims_html
+    assert 'data-delta-mode="default_f"' in sims_html
+
+    df_ov = (pub / DEFAULT_F_SIMULATION_SLUG / "index.html").read_text(encoding="utf-8")
+    assert "default-f-sim-callout" in df_ov
+    assert "--preset DEFAULT-F" in df_ov
+    assert f"&#9733; DEFAULT-F &middot; {DEFAULT_F_SIMULATION_SLUG}" in df_ov
+
+    df_htr = (pub / DEFAULT_F_SIMULATION_SLUG / "how_to_run.html").read_text(encoding="utf-8")
+    assert "./scripts/run-ao3k-scexao.sh --preset DEFAULT-F" in df_htr
+
+    df_meta = json.loads(
+        (pub / DEFAULT_F_SIMULATION_SLUG / "report_meta.json").read_text(encoding="utf-8")
+    )
+    assert df_meta.get("is_default_f") is True
+    assert df_meta.get("parameters", {}).get("wfs_recon") == "Fourier (Cal-FFT-GN)"
+
+    home_html = (pub / "index.html").read_text(encoding="utf-8")
+    assert (
+        f"?cmp={DEFAULT_SIMULATION_SLUG},{DEFAULT_F_SIMULATION_SLUG}&amp;tab=visual" in home_html
+    )
+
+    sidx = (pub / "assets" / "js" / "search-index.js").read_text(encoding="utf-8")
+    assert '"kind":"DEFAULT-F Simulation"' in sidx
+
+    # Verify --default-f CLI flag on a custom slug
+    site_dir2 = tmp_path / "web_site_custom_deff"
+    res2 = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--report-dir",
+            str(r_deff),
+            "--site-dir",
+            str(site_dir2),
+            "--slug",
+            "sim_custom_fourier",
+            "--default-f",
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res2.returncode == 0, res2.stderr + res2.stdout
+    cmeta = json.loads(
+        (site_dir2 / "public" / "sim_custom_fourier" / "report_meta.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert cmeta.get("is_default_f") is True
+
+
+def test_cal_fft_gn_guide_page_and_fps_reference(
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify /cal-fft-gn/index.html, staged visuals, pyWFSfft FPS links, and site cross-links."""
+    site_dir = tmp_path / "web_site_cal_fft_gn"
+    rep_dir = tmp_path / "sim_fourier_doc"
+    _create_synthetic_report(rep_dir)
+    script = repo_root / "scripts" / "build-ao-web-report.py"
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--report-dir",
+            str(rep_dir),
+            "--site-dir",
+            str(site_dir),
+            "--slug",
+            "ao3k_scexao_2stage_fourier",
+            "--default-f",
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr + res.stdout
+
+    pub = site_dir / "public"
+    cfg_dir = pub / "cal-fft-gn"
+    cfg_html = (cfg_dir / "index.html").read_text(encoding="utf-8")
+
+    for sec_id in (
+        "motivation",
+        "forward-model",
+        "multigrid-solver",
+        "calibration",
+        "c-avx512-unit",
+        "eof-petal-synergy",
+        "validation",
+        "commissioning",
+        "references",
+    ):
+        assert f'id="{sec_id}"' in cfg_html, f"Missing section #{sec_id}"
+
+    assert "mermaid" in cfg_html
+    for img_name in (
+        "cal_fft_gn_optical_gain_vs_mvm.png",
+        "cal_fft_gn_reconstruction_gallery.png",
+        "cal_fft_gn_multigrid_and_halo.png",
+    ):
+        assert (cfg_dir / img_name).is_file(), f"Missing staged visual {img_name}"
+        assert img_name in cfg_html
+
+    ref_html = (pub / "reference" / "index.html").read_text(encoding="utf-8")
+    for anchor in (
+        "opt-fps-cacao-pywfsfft-lam_lap",
+        "opt-fps-cacao-pywfsfft-use_alpha",
+        "opt-fps-cacao-pywfsfft-alpha_ema",
+        "opt-fps-cacao-pywfsfft-hotstart_mode",
+        "opt-fps-cacao-pywfsfft-out-chi2",
+        "opt-fps-cacao-pywfsfft-out-coh_sr",
+        "opt-fps-cacao-pywfsfftcal-inwfsref",
+        "opt-fps-cacao-pywfsfftcal-indmmodes",
+        "opt-fps-cacao-pywfsfftcal-seg_islands",
+        "opt-fps-cacao-pywfsfftcal-out-flat_corr_f",
+    ):
+        assert f'id="{anchor}"' in ref_html, f"Missing {anchor} in Options Reference"
+        assert f'href="../reference/index.html#{anchor}"' in cfg_html
+
+    assert "./cal-fft-gn/index.html" in (pub / "index.html").read_text(encoding="utf-8")
+    assert "../../cal-fft-gn/index.html" in (
+        pub / "topics" / "wavefront-control" / "index.html"
+    ).read_text(encoding="utf-8")
+    assert "../cal-fft-gn/index.html" in (
+        pub / "predictive-control" / "index.html"
+    ).read_text(encoding="utf-8")
+    search_js = (pub / "assets" / "js" / "search-index.js").read_text(encoding="utf-8")
+    assert "cal-fft-gn/index.html" in search_js
+    assert "cal-fft-gn/index.html#forward-model" in search_js
+    assert "cal-fft-gn/index.html#c-avx512-unit" in search_js
+
 
 
 

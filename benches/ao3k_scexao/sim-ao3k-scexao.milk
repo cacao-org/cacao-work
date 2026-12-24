@@ -33,6 +33,26 @@ WFS_DARK_ADU=""
 WFS_BIAS="0"
 WFS_BIAS_GAIN="1.0"
 WFS_BIAS_EMA="0.02"
+WFS1_RECON="mvm"
+WFS2_RECON="mvm"
+FFT_THREADS="6"
+FFT_HOTSTART="2"
+FFT_LAP1="0.50"
+FFT_LAP2="0.50"
+FFT_L2="0.01"
+FFT_NGN_C="3"
+FFT_NCG_C="3"
+FFT_NGN_FC="2"
+FFT_NCG_FC="3"
+FFT_NGN_RTI="1"
+FFT_NCG_RTI="2"
+FFT_GAMMA="0.98"
+FFT_EOF_BETA="1.00"
+FFT_CHI2_THR="3.0"
+FFT_ALPHA_EMA="0.04"
+FFT_PUB_PHI="0"
+PETAL_GOPT1=""
+PETAL_GOPT2=""
 WFSTAT_VALIDATE="0"
 GAIN1="0.35"
 GAIN2="0.35"
@@ -199,7 +219,22 @@ Usage: $(basename "$0") [options]
 
 Options:
   --preset <name>     Apply maintained standard simulation preset before flags:
-                      DEFAULT (2-stage AO3k+SCExAO) or STAGE1 (Stage 1 AO3k only)
+                      DEFAULT (2-stage linear), DEFAULT-F (2-stage Fourier), or STAGE1
+  --wfs-recon <m>     PyWFS reconstructor for Stage 1 & 2: mvm (linear) or fft (Cal-FFT-GN)
+  --wfs1-recon <m>    Stage-1 NIR PyWFS reconstructor: mvm or fft (default: ${WFS1_RECON})
+  --wfs2-recon <m>    Stage-2 Vis PyWFS reconstructor: mvm or fft (default: ${WFS2_RECON})
+  --fft-threads <n>   AVX-512 worker threads per pywfsfft stage (default: ${FFT_THREADS})
+  --fft-hotstart <m>  Fourier hot-start mode: 0=cold TURBO, 1=PSOL DM, 2=EOF-guided (def: ${FFT_HOTSTART})
+  --fft-lap1 <f>      Stage-1 Fourier spider-aware Laplacian weight (default: ${FFT_LAP1})
+  --fft-lap2 <f>      Stage-2 Fourier spider-aware Laplacian weight (default: ${FFT_LAP2})
+  --fft-l2 <f>        Fourier weak L2 phase damping weight (default: ${FFT_L2})
+  --fft-ngn-rti <n>   Fourier fine GN iterations per RTI frame (default: ${FFT_NGN_RTI})
+  --fft-ncg-rti <n>   Fourier inner CG iterations per RTI GN step (default: ${FFT_NCG_RTI})
+  --fft-gamma <f>     Fourier hot-start phase decay gamma (default: ${FFT_GAMMA})
+  --fft-eof-beta <f>  Fourier EOF-guided hot-start step weight (default: ${FFT_EOF_BETA})
+  --fft-chi2-thr <f>  Fourier reduced-chi2 Cold TURBO rescue threshold (default: ${FFT_CHI2_THR})
+  --fft-alpha-ema <f> Fourier causal EMA rate for incoherent halo alpha (default: ${FFT_ALPHA_EMA})
+  --fft-pub-phi       Publish 2D reconstructed pupil phase streams (aolN_fft_phi)
   --seeing <arcsec>   Seeing FWHM at 0.50 um (default: ${SEEING})
   --star-mag <mag>    Override guide/science star Vega mag mV=mH (default: bench = 8.0)
   --phys-time <sec>   Physical closed-loop integration time [s] (default: ${PHYS_TIME})
@@ -400,7 +435,7 @@ apply_sim_preset() {
     local pname_upper
     pname_upper="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
     case "${pname_upper}" in
-        DEFAULT|STAGE1)
+        DEFAULT|DEFAULT-F|STAGE1)
             SIM_PRESET="${pname_upper}"
             SEEING="0.8"
             PHYS_TIME="30.0"
@@ -505,6 +540,35 @@ apply_sim_preset() {
                 VIS_TTM_PERIOD="1.0"
                 OUT_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_scexao_2stage_opt_ttm1hz"
                 SAVE_RM_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_scexao_rm"
+            elif [[ "${pname_upper}" == "DEFAULT-F" ]]; then
+                ENABLE_STAGE2="1"
+                WFS1_RECON="fft"
+                WFS2_RECON="fft"
+                PSOL_OG1=""
+                ZPO_OG=""
+                ONLINE_OG1="1"
+                WALL_RATE="160"
+                USER_WALL_RATE_SET="1"
+                PETAL_GOPT1="0.75"
+                PETAL_GOPT2="0.70"
+                FFT_THREADS="6"
+                FFT_HOTSTART="0"
+                FFT_LAP1="2.20"
+                FFT_LAP2="2.20"
+                FFT_L2="0.015"
+                FFT_NGN_RTI="1"
+                FFT_NCG_RTI="3"
+                FFT_GAMMA="0.96"
+                FFT_EOF_BETA="1.00"
+                FFT_CHI2_THR="2.00"
+                FFT_ALPHA_EMA="0.04"
+                LIVE_2WFS1DM_SEC="0"
+                PETAL_VERNIER="1"
+                VIS_TTM_MODE="stage2"
+                VIS_TTM_GAIN="0.06"
+                VIS_TTM_PERIOD="1.0"
+                OUT_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_scexao_2stage_fourier"
+                SAVE_RM_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_scexao_rm"
             else
                 ENABLE_STAGE2="0"
                 LIVE_2WFS1DM_SEC="0"
@@ -520,7 +584,7 @@ apply_sim_preset() {
             fi
             ;;
         *)
-            echo "[ao3k-scexao] Unknown --preset '${1}' (expected DEFAULT or STAGE1)" >&2
+            echo "[ao3k-scexao] Unknown --preset '${1}' (expected DEFAULT, DEFAULT-F, or STAGE1)" >&2
             exit 2
             ;;
     esac
@@ -531,7 +595,7 @@ _scan_args=("$@")
 for (( _i = 0; _i < ${#_scan_args[@]}; _i++ )); do
     if [[ "${_scan_args[_i]}" == "--preset" ]]; then
         if (( _i + 1 >= ${#_scan_args[@]} )); then
-            echo "[ao3k-scexao] --preset requires a value (DEFAULT or STAGE1)" >&2
+            echo "[ao3k-scexao] --preset requires a value (DEFAULT, DEFAULT-F, or STAGE1)" >&2
             exit 2
         fi
         apply_sim_preset "${_scan_args[_i+1]}"
@@ -565,6 +629,21 @@ while (( $# > 0 )); do
         --no-wfs-bias)     WFS_BIAS="0"; shift ;;
         --wfs-bias-gain)   WFS_BIAS_GAIN="$2"; shift 2 ;;
         --wfs-bias-ema)    WFS_BIAS_EMA="$2"; shift 2 ;;
+        --wfs-recon)       WFS1_RECON="$2"; WFS2_RECON="$2"; shift 2 ;;
+        --wfs1-recon)      WFS1_RECON="$2"; shift 2 ;;
+        --wfs2-recon)      WFS2_RECON="$2"; shift 2 ;;
+        --fft-threads)     FFT_THREADS="$2"; shift 2 ;;
+        --fft-hotstart)    FFT_HOTSTART="$2"; shift 2 ;;
+        --fft-lap1)        FFT_LAP1="$2"; shift 2 ;;
+        --fft-lap2)        FFT_LAP2="$2"; shift 2 ;;
+        --fft-l2)          FFT_L2="$2"; shift 2 ;;
+        --fft-ngn-rti)     FFT_NGN_RTI="$2"; shift 2 ;;
+        --fft-ncg-rti)     FFT_NCG_RTI="$2"; shift 2 ;;
+        --fft-gamma)       FFT_GAMMA="$2"; shift 2 ;;
+        --fft-eof-beta)    FFT_EOF_BETA="$2"; shift 2 ;;
+        --fft-chi2-thr)    FFT_CHI2_THR="$2"; shift 2 ;;
+        --fft-alpha-ema)   FFT_ALPHA_EMA="$2"; shift 2 ;;
+        --fft-pub-phi)     FFT_PUB_PHI="1"; shift ;;
         --wfstat-validate) WFSTAT_VALIDATE="1"; shift ;;
         --gain1)           GAIN1="$2"; shift 2 ;;
         --gain2)           GAIN2="$2"; shift 2 ;;
@@ -1684,6 +1763,25 @@ CACAO_PF_LO_NMODE="${PF_LO_NMODE}" \
 CACAO_MGAIN_ALPHA="${MGAIN_ALPHA}" \
 CACAO_MGAIN_FLOOR="${MGAIN_FLOOR}" \
 CACAO_MGAIN_TT="${MGAIN_TT}" \
+CACAO_WFS_RECON="${WFS1_RECON}" \
+CACAO_FFT_BENCH="${ACTIVE_BENCH}" \
+CACAO_FFT_PUP="${OUT_DIR}/csim_pup.fits" \
+CACAO_FFT_NTHREADS="${FFT_THREADS}" \
+CACAO_FFT_HOTSTART="${FFT_HOTSTART}" \
+CACAO_FFT_NGN_C="${FFT_NGN_C}" \
+CACAO_FFT_NCG_C="${FFT_NCG_C}" \
+CACAO_FFT_NGN_FC="${FFT_NGN_FC}" \
+CACAO_FFT_NCG_FC="${FFT_NCG_FC}" \
+CACAO_FFT_NGN_RTI="${FFT_NGN_RTI}" \
+CACAO_FFT_NCG_RTI="${FFT_NCG_RTI}" \
+CACAO_FFT_LAM_LAP="${FFT_LAP1}" \
+CACAO_FFT_LAM_L2="${FFT_L2}" \
+CACAO_FFT_RON_E="0.80" \
+CACAO_FFT_GAMMA="${FFT_GAMMA}" \
+CACAO_FFT_EOF_BETA="${FFT_EOF_BETA}" \
+CACAO_FFT_CHI2_THR="${FFT_CHI2_THR}" \
+CACAO_FFT_ALPHA_EMA="${FFT_ALPHA_EMA}" \
+CACAO_FFT_PUB_PHI="${FFT_PUB_PHI}" \
     "${LOOP_CTRL}" --stage 1 calibrate "${CAL1_ARGS[@]}"
 CACAO_LOOPROOTDIR="${STG1_ROOT}" "${LOOP_CTRL}" --stage 1 zero
 
@@ -1774,6 +1872,25 @@ CACAO_WFSMASK_DILATE="${WFSMASK_DILATE2}" \
 CACAO_MGAIN_ALPHA="${MGAIN_ALPHA}" \
 CACAO_MGAIN_FLOOR="${MGAIN_FLOOR}" \
 CACAO_MGAIN_TT="${MGAIN_TT}" \
+CACAO_WFS_RECON="${WFS2_RECON}" \
+CACAO_FFT_BENCH="${ACTIVE_BENCH}" \
+CACAO_FFT_PUP="${OUT_DIR}/csim_pup.fits" \
+CACAO_FFT_NTHREADS="${FFT_THREADS}" \
+CACAO_FFT_HOTSTART="${FFT_HOTSTART}" \
+CACAO_FFT_NGN_C="${FFT_NGN_C}" \
+CACAO_FFT_NCG_C="${FFT_NCG_C}" \
+CACAO_FFT_NGN_FC="${FFT_NGN_FC}" \
+CACAO_FFT_NCG_FC="${FFT_NCG_FC}" \
+CACAO_FFT_NGN_RTI="${FFT_NGN_RTI}" \
+CACAO_FFT_NCG_RTI="${FFT_NCG_RTI}" \
+CACAO_FFT_LAM_LAP="${FFT_LAP2}" \
+CACAO_FFT_LAM_L2="${FFT_L2}" \
+CACAO_FFT_RON_E="0.20" \
+CACAO_FFT_GAMMA="${FFT_GAMMA}" \
+CACAO_FFT_EOF_BETA="${FFT_EOF_BETA}" \
+CACAO_FFT_CHI2_THR="${FFT_CHI2_THR}" \
+CACAO_FFT_ALPHA_EMA="${FFT_ALPHA_EMA}" \
+CACAO_FFT_PUB_PHI="${FFT_PUB_PHI}" \
     "${LOOP_CTRL}" --stage 2 calibrate "${CAL2_ARGS[@]}"
 CACAO_LOOPROOTDIR="${STG2_ROOT}" "${LOOP_CTRL}" --stage 2 zero
 if (( WFS_BIAS && ENABLE_STAGE2 && WFS2_IS_UNMOD )) && [[ ! -f "${STG2_ROOT}/conf/wfsbias_out.fits" ]]; then
@@ -1806,12 +1923,13 @@ if (( PETAL_CTRL )); then
         PETAL_CM_ARG+=(--cm-dm "${STG1_ROOT}/conf/CMmodesDM.fits")
     fi
     if (( ENABLE_STAGE2 )) && [[ -f "${STG2_ROOT}/conf/wfsmask.fits" ]] && [[ -f "${STG2_ROOT}/conf/wfsref.fits" ]]; then
-        PETAL_CM_ARG+=(--wfs2-mask "${STG2_ROOT}/conf/wfsmask.fits" --wfs2-ref "${STG2_ROOT}/conf/wfsref.fits" --gopt2 "${ZPO_OG:-0.65}")
+        PETAL_GOPT2_EFF="${PETAL_GOPT2:-${ZPO_OG:-0.65}}"
+        PETAL_CM_ARG+=(--wfs2-mask "${STG2_ROOT}/conf/wfsmask.fits" --wfs2-ref "${STG2_ROOT}/conf/wfsref.fits" --gopt2 "${PETAL_GOPT2_EFF}")
         if [[ -f "${STG2_ROOT}/conf/wfsbias_in.fits" ]]; then
             PETAL_CM_ARG+=(--wfs2-bias "${STG2_ROOT}/conf/wfsbias_in.fits")
         fi
     fi
-    PETAL_GOPT_EFF="${PSOL_OG1:-1.0}"
+    PETAL_GOPT_EFF="${PETAL_GOPT1:-${PSOL_OG1:-1.0}}"
     "${PYTHON_BIN:-python3}" "${CACAO_WORK_ROOT}/benches/ao3k_scexao/calib_petal_ctrl.py" \
         --bench "${ACTIVE_BENCH}" \
         --pup "${OUT_DIR}/csim_pup.fits" \
@@ -1886,14 +2004,14 @@ if (( RUN_SELFRM )); then
     fi
     CACAO_LOOPROOTDIR="${STG1_ROOT}" "${LOOP_CTRL}" --stage 1 selfrm \
         "${OUT_DIR}/selfRM_calib_stg1.fits" \
-        --nbmode "${SELFRM_MODES}" --ampl 0.015 --nbiter 1 --nbsettle 2 "${SRMC1_FAST_ARG[@]}"
+        --nbmode "${SELFRM_MODES}" --ampl 0.015 --nbiter 1 --nbsettle 2 --cold-fft "${SRMC1_FAST_ARG[@]}"
     cp -f "${OUT_DIR}/selfRM_calib_stg1.fits" "${STG1_ROOT}/conf/selfRM_calib.fits"
     CACAO_LOOPROOTDIR="${STG1_ROOT}" "${LOOP_CTRL}" --stage 1 zero
     milk-stream-wait -q -t 20 "csim_wfs_vis+15"
 
     CACAO_LOOPROOTDIR="${STG2_ROOT}" "${LOOP_CTRL}" --stage 2 selfrm \
         "${OUT_DIR}/selfRM_calib_stg2.fits" \
-        --nbmode "${SELFRM_MODES}" --ampl 0.010 --nbiter 1 --nbsettle 2 "${SRMC_FAST_ARG[@]}"
+        --nbmode "${SELFRM_MODES}" --ampl 0.010 --nbiter 1 --nbsettle 2 --cold-fft "${SRMC_FAST_ARG[@]}"
     cp -f "${OUT_DIR}/selfRM_calib_stg2.fits" "${STG2_ROOT}/conf/selfRM_calib.fits"
     CACAO_LOOPROOTDIR="${STG2_ROOT}" "${LOOP_CTRL}" --stage 2 zero
     milk-stream-wait -q -t 20 "csim_wfs_vis+15"
@@ -2081,9 +2199,13 @@ if (( PREDICTIVE )); then
     sysmon.mark "testol_calib" "Closed-loop PSOL latency & optical gain calibration (testOL)"
     echo "[ao3k-scexao] Step 4c/7: Calibrating closed-loop PSOL latency & gain (testOL)..."
     if [[ "${BENCH_MODE}" == "fused" ]]; then
-        # Pace testOL at ~300 Hz WFS2 wall-clock (matching closed-loop science lockstep rate)
+        # Pace testOL at min(300 Hz, WALL_RATE) WFS2 wall-clock (matching closed-loop lockstep rate)
         # so measured IPC/pipeline latency matches science telemetry to <0.05 fr.
-        TOL_MASTER_RATE="$(awk -v k="${EFF_OV}" 'BEGIN { printf "%.2f", 300.0 * k }')"
+        TOL_BASE_RATE="300.0"
+        if (( USER_WALL_RATE_SET )); then
+            TOL_BASE_RATE="$(awk -v r="${WALL_RATE}" 'BEGIN { printf "%.2f", (r < 300.0 ? r : 300.0) }')"
+        fi
+        TOL_MASTER_RATE="$(awk -v r="${TOL_BASE_RATE}" -v k="${EFF_OV}" 'BEGIN { printf "%.2f", r * k }')"
         milk-fps-set -q \
             "csim_htsim.enable_fpcam=ON" \
             "csim_htsim.frame_rate=${TOL_MASTER_RATE}"
@@ -3325,6 +3447,15 @@ if (( PREDICTIVE )) && [[ "${PF_MODE}" == "eof" ]]; then
     @get PF1_SCI_START_FR="f.${PF_MK_PFX}-1.out.total_frames" \
          PF2_SCI_START_FR="f.${PF_MK_PFX}-2.out.total_frames" 2>/dev/null || true
 fi
+FFT1_SCI_FR0=0 FFT1_SCI_COLD0=0 FFT2_SCI_FR0=0 FFT2_SCI_COLD0=0
+if [[ "${WFS1_RECON}" == "fft" ]] && @exists "f.wfs2cmodeval-1"; then
+    @get FFT1_SCI_FR0="f.wfs2cmodeval-1.out.nframes" \
+         FFT1_SCI_COLD0="f.wfs2cmodeval-1.out.n_cold" 2>/dev/null || true
+fi
+if [[ "${WFS2_RECON}" == "fft" ]] && @exists "f.wfs2cmodeval-2"; then
+    @get FFT2_SCI_FR0="f.wfs2cmodeval-2.out.nframes" \
+         FFT2_SCI_COLD0="f.wfs2cmodeval-2.out.n_cold" 2>/dev/null || true
+fi
 cacaosim.reset_long
 sysmon.mark "closed_loop_10s" "${PHYS_TIME}s closed-loop science + coro + wavefront telemetry (${BENCH_MODE})"
 t_int_0="$(date +%s.%N)"
@@ -3939,6 +4070,91 @@ for n in 1 2 3; do
         fi
     done
 done
+
+if [[ "${WFS1_RECON}" == "fft" || "${WFS2_RECON}" == "fft" ]]; then
+    ff1_fr=0 ff1_cold=0 ff1_cp=0 ff1_cf=0 ff1_rms=0 ff1_flx=0 ff1_coh=1 ff1_dt=0
+    ff2_fr=0 ff2_cold=0 ff2_cp=0 ff2_cf=0 ff2_rms=0 ff2_flx=0 ff2_coh=1 ff2_dt=0
+    if [[ "${WFS1_RECON}" == "fft" ]] && @exists "f.wfs2cmodeval-1"; then
+        @get ff1_fr="f.wfs2cmodeval-1.out.nframes" \
+             ff1_cold="f.wfs2cmodeval-1.out.n_cold" \
+             ff1_cp="f.wfs2cmodeval-1.out.chi2_pred" \
+             ff1_cf="f.wfs2cmodeval-1.out.chi2" \
+             ff1_rms="f.wfs2cmodeval-1.out.rms_rad" \
+             ff1_flx="f.wfs2cmodeval-1.out.flux_ph" \
+             ff1_coh="f.wfs2cmodeval-1.out.coh_sr" \
+             ff1_dt="f.wfs2cmodeval-1.out.dt_us" 2>/dev/null || true
+    fi
+    if [[ "${WFS2_RECON}" == "fft" ]] && @exists "f.wfs2cmodeval-2"; then
+        @get ff2_fr="f.wfs2cmodeval-2.out.nframes" \
+             ff2_cold="f.wfs2cmodeval-2.out.n_cold" \
+             ff2_cp="f.wfs2cmodeval-2.out.chi2_pred" \
+             ff2_cf="f.wfs2cmodeval-2.out.chi2" \
+             ff2_rms="f.wfs2cmodeval-2.out.rms_rad" \
+             ff2_flx="f.wfs2cmodeval-2.out.flux_ph" \
+             ff2_coh="f.wfs2cmodeval-2.out.coh_sr" \
+             ff2_dt="f.wfs2cmodeval-2.out.dt_us" 2>/dev/null || true
+    fi
+    ff1_sfr=$(( ${ff1_fr%.*} - ${FFT1_SCI_FR0%.*} ))
+    ff1_scold=$(( ${ff1_cold%.*} - ${FFT1_SCI_COLD0%.*} ))
+    ff2_sfr=$(( ${ff2_fr%.*} - ${FFT2_SCI_FR0%.*} ))
+    ff2_scold=$(( ${ff2_cold%.*} - ${FFT2_SCI_COLD0%.*} ))
+    (( ff1_sfr < 0 )) && ff1_sfr=0
+    (( ff1_scold < 0 )) && ff1_scold=0
+    (( ff2_sfr < 0 )) && ff2_sfr=0
+    (( ff2_scold < 0 )) && ff2_scold=0
+    ff1_spct="$(awk -v c="${ff1_scold}" -v n="${ff1_sfr}" \
+        'BEGIN { printf "%.3f", (n > 0 ? 100.0 * c / n : 0.0) }')"
+    ff2_spct="$(awk -v c="${ff2_scold}" -v n="${ff2_sfr}" \
+        'BEGIN { printf "%.3f", (n > 0 ? 100.0 * c / n : 0.0) }')"
+    [[ -f "${STG1_ROOT}/conf/pywfsfft/cal_meta.json" ]] && \
+        cp -f "${STG1_ROOT}/conf/pywfsfft/cal_meta.json" "${OUT_DIR}/pywfsfft_cal_stg1.json"
+    [[ -f "${STG2_ROOT}/conf/pywfsfft/cal_meta.json" ]] && \
+        cp -f "${STG2_ROOT}/conf/pywfsfft/cal_meta.json" "${OUT_DIR}/pywfsfft_cal_stg2.json"
+    cat > "${OUT_DIR}/pywfsfft_stats.json" <<EOF
+{
+  "wfs1_recon": "${WFS1_RECON}",
+  "wfs2_recon": "${WFS2_RECON}",
+  "fft_threads": ${FFT_THREADS},
+  "fft_hotstart": ${FFT_HOTSTART},
+  "fft_lap1": ${FFT_LAP1},
+  "fft_lap2": ${FFT_LAP2},
+  "fft_l2": ${FFT_L2},
+  "fft_ngn_rti": ${FFT_NGN_RTI},
+  "fft_ncg_rti": ${FFT_NCG_RTI},
+  "fft_gamma": ${FFT_GAMMA},
+  "fft_eof_beta": ${FFT_EOF_BETA},
+  "fft_chi2_thr": ${FFT_CHI2_THR},
+  "fft_alpha_ema": ${FFT_ALPHA_EMA},
+  "stage1": {
+    "nframes": ${ff1_fr:-0},
+    "n_cold": ${ff1_cold:-0},
+    "sci_frames": ${ff1_sfr},
+    "sci_cold_frames": ${ff1_scold},
+    "sci_cold_pct": ${ff1_spct},
+    "chi2_pred": ${ff1_cp:-0},
+    "chi2": ${ff1_cf:-0},
+    "rms_rad": ${ff1_rms:-0},
+    "flux_ph": ${ff1_flx:-0},
+    "coh_sr": ${ff1_coh:-1},
+    "dt_us": ${ff1_dt:-0}
+  },
+  "stage2": {
+    "nframes": ${ff2_fr:-0},
+    "n_cold": ${ff2_cold:-0},
+    "sci_frames": ${ff2_sfr},
+    "sci_cold_frames": ${ff2_scold},
+    "sci_cold_pct": ${ff2_spct},
+    "chi2_pred": ${ff2_cp:-0},
+    "chi2": ${ff2_cf:-0},
+    "rms_rad": ${ff2_rms:-0},
+    "flux_ph": ${ff2_flx:-0},
+    "coh_sr": ${ff2_coh:-1},
+    "dt_us": ${ff2_dt:-0}
+  }
+}
+EOF
+    echo "[ao3k-scexao]      PyWFS-FFT: Stg1(hs=${FFT_HOTSTART} dt=${ff1_dt}us chi2=${ff1_cf} cohSR=${ff1_coh} cold=${ff1_scold}/${ff1_sfr}=${ff1_spct}%) | Stg2(dt=${ff2_dt}us chi2=${ff2_cf} cohSR=${ff2_coh} cold=${ff2_scold}/${ff2_sfr}=${ff2_spct}%)"
+fi
 
 if (( PREDICTIVE )); then
     for n in 1 2; do
@@ -4710,6 +4926,18 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "wfs_bias=${WFS_BIAS}" \
     "wfs_bias_gain=${WFS_BIAS_GAIN}" \
     "wfs_bias_ema=${WFS_BIAS_EMA}" \
+    "wfs1_recon=${WFS1_RECON}" \
+    "wfs2_recon=${WFS2_RECON}" \
+    "fft_threads=${FFT_THREADS}" \
+    "fft_hotstart=${FFT_HOTSTART}" \
+    "fft_lap1=${FFT_LAP1}" \
+    "fft_lap2=${FFT_LAP2}" \
+    "fft_l2=${FFT_L2}" \
+    "fft_ngn_rti=${FFT_NGN_RTI}" \
+    "fft_ncg_rti=${FFT_NCG_RTI}" \
+    "fft_gamma=${FFT_GAMMA}" \
+    "fft_eof_beta=${FFT_EOF_BETA}" \
+    "fft_chi2_thr=${FFT_CHI2_THR}" \
     "pyrwfs_tlm=${PYRWFS_TLM}" \
     "pyrwfs_stride=${PYRWFS_STRIDE}" \
     "petal_ctrl=${PETAL_CTRL}" \

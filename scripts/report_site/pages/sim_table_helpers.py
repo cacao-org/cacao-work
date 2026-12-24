@@ -8,9 +8,14 @@ from __future__ import annotations
 import html
 import re
 
-from ..extractors.common import is_default_simulation_meta, is_stage1_simulation_meta
+from ..extractors.common import (
+    is_default_f_simulation_meta,
+    is_default_simulation_meta,
+    is_stage1_simulation_meta,
+)
 from ..extractors.params import TRACKED_PARAMS
 from .fragments import (
+    render_default_f_sim_badge,
     render_default_sim_badge,
     render_domain_badge,
     render_stage1_sim_badge,
@@ -31,6 +36,9 @@ def format_param_pill(
 
     if key == "control_law":
         v_html = f"<strong>{val_esc}</strong>" if val.startswith("PSOL ") else val_esc
+        return f'<span class="{cls}">{lbl_esc}: {v_html}</span>'
+    if key == "wfs_recon":
+        v_html = f"<strong>{val_esc}</strong>" if "Fourier" in val else val_esc
         return f'<span class="{cls}">{lbl_esc}: {v_html}</span>'
     if key == "stage2":
         if val == "OPEN":
@@ -176,6 +184,7 @@ def _render_param_cell(
     turb_profile: object = None,
     base: str = "..",
     is_default_sim: bool = False,
+    is_default_f_sim: bool = False,
     is_stage1_sim: bool = False,
     has_default_sim: bool = False,
 ) -> str:
@@ -186,6 +195,10 @@ def _render_param_cell(
         if is_default_sim:
             pills_out.append(
                 '<span class="param-pill param-pill-default">&#9733; DEFAULT Standard</span>'
+            )
+        elif is_default_f_sim:
+            pills_out.append(
+                '<span class="param-pill param-pill-default-f">&#9733; DEFAULT-F Fourier</span>'
             )
         elif is_stage1_sim:
             pills_out.append(
@@ -204,11 +217,15 @@ def _render_param_cell(
             else '<span class="muted">&mdash;</span>'
         )
     if not changed_specs:
-        if is_default_sim or is_stage1_sim:
+        if is_default_sim or is_default_f_sim or is_stage1_sim:
             std_pill = (
                 '<span class="param-pill param-pill-default">&#9733; DEFAULT Standard</span>'
                 if is_default_sim
-                else '<span class="param-pill param-pill-stage1">&#9733; STAGE 1 Standard</span>'
+                else (
+                    '<span class="param-pill param-pill-default-f">&#9733; DEFAULT-F Fourier</span>'
+                    if is_default_f_sim
+                    else '<span class="param-pill param-pill-stage1">&#9733; STAGE 1 Standard</span>'
+                )
             )
             pills_eq = [std_pill]
             if turb_pill:
@@ -222,6 +239,10 @@ def _render_param_cell(
     if is_default_sim and is_baseline:
         pills_out.append(
             '<span class="param-pill param-pill-default">&#9733; DEFAULT Standard</span>'
+        )
+    elif is_default_f_sim:
+        pills_out.append(
+            '<span class="param-pill param-pill-default-f">&#9733; DEFAULT-F Fourier</span>'
         )
     elif is_stage1_sim:
         pills_out.append(
@@ -267,6 +288,7 @@ def build_sim_table_row(
     mslug_esc = html.escape(mslug, quote=True)
     mslug_lbl = html.escape(mslug, quote=False)
     is_def = is_default_simulation_meta(m)
+    is_deff = is_default_f_simulation_meta(m)
     is_s1 = is_stage1_simulation_meta(m)
     c = m.get("comparison") if isinstance(m.get("comparison"), dict) else {}
     rt_s = m.get("runtime") if isinstance(m.get("runtime"), dict) else {}
@@ -307,6 +329,8 @@ def build_sim_table_row(
         cmp_payload["figures"] = list(m["staged_figures"])
     if is_def:
         cmp_payload["is_default"] = True
+    elif is_deff:
+        cmp_payload["is_default_f"] = True
     elif is_s1:
         cmp_payload["is_stage1"] = True
     has_cmp = bool(m.get("has_compute_report", False))
@@ -315,7 +339,11 @@ def build_sim_table_row(
     badge_line = (
         (render_default_sim_badge() + " ")
         if is_def
-        else ((render_stage1_sim_badge() + " ") if is_s1 else "")
+        else (
+            (render_default_f_sim_badge() + " ")
+            if is_deff
+            else ((render_stage1_sim_badge() + " ") if is_s1 else "")
+        )
     )
     badge_line += "".join(
         f'<span class="metric-pill metric-pill-accent">{html.escape(p)}</span> '
@@ -356,6 +384,7 @@ def build_sim_table_row(
         turb_profile=m.get("turbulence_profile"),
         base=base,
         is_default_sim=is_def,
+        is_default_f_sim=is_deff,
         is_stage1_sim=is_s1,
         has_default_sim=has_default_sim,
     )
@@ -446,9 +475,13 @@ def build_sim_table_row(
         ' class="sim-row-default" data-pinned-top="1" data-default-sim="1"'
         if is_def
         else (
-            ' class="sim-row-stage1" data-pinned-top="1" data-stage1-sim="1"'
-            if is_s1
-            else ""
+            ' class="sim-row-default-f" data-pinned-top="1" data-default-f-sim="1"'
+            if is_deff
+            else (
+                ' class="sim-row-stage1" data-pinned-top="1" data-stage1-sim="1"'
+                if is_s1
+                else ""
+            )
         )
     )
     tr_html = (
@@ -559,6 +592,7 @@ def render_filter_panel(
         '<div class="tristate" role="group" id="sim-delta-grp" aria-label="Metric display mode">'
         '<button type="button" class="tristate-btn active" data-delta-mode="abs" aria-pressed="true">Absolute</button>'
         '<button type="button" class="tristate-btn" data-delta-mode="default" aria-pressed="false">&Delta; vs DEFAULT</button>'
+        '<button type="button" class="tristate-btn" data-delta-mode="default_f" aria-pressed="false">&Delta; vs DEFAULT-F</button>'
         '<button type="button" class="tristate-btn" data-delta-mode="stage1" aria-pressed="false">&Delta; vs STAGE 1</button>'
         "</div>"
         "</div>\n"

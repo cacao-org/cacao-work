@@ -8,13 +8,18 @@ from __future__ import annotations
 import html
 from pathlib import Path
 
-from ..extractors.common import is_default_simulation_meta, is_stage1_simulation_meta
+from ..extractors.common import (
+    is_default_f_simulation_meta,
+    is_default_simulation_meta,
+    is_stage1_simulation_meta,
+)
 from ..markdown.sim_split import extract_toc_items
 from .fragments import (
     build_telemetry_files_section,
     kpi_card,
     mermaid_cat_classdefs,
     render_category_legend_html,
+    render_default_f_sim_badge,
     render_default_sim_badge,
     render_domain_badge,
     render_stage1_sim_badge,
@@ -104,11 +109,16 @@ def build_sim_overview_html(
     run_by_slug: dict[str, dict[str, object]] = hierarchy.get("run_by_slug") or {}  # type: ignore[assignment]
     cur_meta = run_by_slug.get(slug) if isinstance(run_by_slug.get(slug), dict) else {"slug": slug}
     is_def = is_default_simulation_meta(cur_meta)
+    is_deff = is_default_f_simulation_meta(cur_meta)
     is_s1 = is_stage1_simulation_meta(cur_meta)
     std_badge = (
         render_default_sim_badge()
         if is_def
-        else (render_stage1_sim_badge() if is_s1 else "")
+        else (
+            render_default_f_sim_badge()
+            if is_deff
+            else (render_stage1_sim_badge() if is_s1 else "")
+        )
     )
     badge_pills = (
         std_badge
@@ -122,13 +132,26 @@ def build_sim_overview_html(
         default_callout = (
             '<blockquote class="callout default-sim-callout"><p>'
             f"{render_default_sim_badge(compact=True)} "
-            "<strong>Standard Reference Simulation (2-Stage):</strong> This run defines the "
+            "<strong>Standard Reference Simulation (2-Stage Linear MVM):</strong> This run defines the "
             "<strong>DEFAULT</strong> benchmark standard pinned at the top of the "
             '<a href="../simulations/index.html">All Simulations Matrix</a>. '
             "Re-run directly via <code>./scripts/run-ao3k-scexao.sh --preset DEFAULT</code>, "
             "or restore its exact algorithmic stack with <strong>RESET TO DEFAULT</strong> on the "
             '<a href="../algorithms/index.html#dependency-graph">'
             "Interactive AO Loop Algorithmic Options Map</a>.</p></blockquote>"
+        )
+    elif is_deff:
+        default_callout = (
+            '<blockquote class="callout default-f-sim-callout"><p>'
+            f"{render_default_f_sim_badge(compact=True)} "
+            "<strong>Standard Reference Simulation (2-Stage Nonlinear Fourier PyWFS):</strong> "
+            "This maintained run mirrors <strong>DEFAULT</strong> with identical Maunakea "
+            "disturbances, Block-EOF predictive control, and Stage-1/2 petaling control, "
+            "replacing the linear modal MVM reconstructor on both stages with the calibrated "
+            "2D-FFT Gauss-Newton Fourier reconstructor (<code>cacao-fpsexec-pywfsfft</code>, "
+            "<code>Cal-FFT-GN</code> + joint super-Nyquist halo <code>alpha</code> EMA). "
+            "Re-run directly via <code>./scripts/run-ao3k-scexao.sh --preset DEFAULT-F</code>.</p>"
+            "</blockquote>"
         )
     elif is_s1:
         default_callout = (

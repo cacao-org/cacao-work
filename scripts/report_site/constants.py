@@ -351,9 +351,11 @@ DEFAULT_REPOS: list[dict[str, str]] = [
 ]
 
 DEFAULT_SIMULATION_SLUG = "ao3k_scexao_2stage_opt_ttm1hz"
+DEFAULT_F_SIMULATION_SLUG = "ao3k_scexao_2stage_fourier"
 STAGE1_SIMULATION_SLUG = "ao3k_stage1"
 
 DEFAULT_RUN_COMMAND = "./scripts/run-ao3k-scexao.sh --preset DEFAULT"
+DEFAULT_F_RUN_COMMAND = "./scripts/run-ao3k-scexao.sh --preset DEFAULT-F"
 STAGE1_RUN_COMMAND = "./scripts/run-ao3k-scexao.sh --preset STAGE1"
 
 COMPUTE_CATEGORY_ORDER: tuple[str, ...] = (

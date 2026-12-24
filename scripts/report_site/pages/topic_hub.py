@@ -8,6 +8,7 @@ from __future__ import annotations
 import html
 
 from ..extractors.common import (
+    is_default_f_simulation_meta,
     is_default_simulation_meta,
     is_stage1_simulation_meta,
     meta_sort_key,
@@ -15,6 +16,7 @@ from ..extractors.common import (
 from ..markdown.sim_split import extract_toc_items
 from .fragments import (
     kpi_card,
+    render_default_f_sim_badge,
     render_default_sim_badge,
     render_domain_badge,
     render_stage1_sim_badge,
@@ -108,6 +110,18 @@ def build_topic_hub_html(
             "prerequisites, Diagonal AR(P), Cross-Mode Block-EOF extensions, Cascaded Self-Learning "
             "(Global RLS + libgric + causal Stein gates), commissioning workflow, regime presets, "
             "and troubleshooting.</p>"
+            "</div>\n"
+            '<div class="explorer-panel" style="margin-top:0.85rem;">'
+            '<div class="turb-card-hdr">'
+            '<div><span class="metric-pill metric-pill-accent">Nonlinear WFS Reference</span> '
+            "<strong>Cal-FFT-GN: Calibrated 2D-FFT Gauss-Newton Pyramid WFS Reconstructor</strong></div>"
+            '<a class="btn" href="../../cal-fft-gn/index.html">'
+            "Open Cal-FFT-GN Guide &rarr;</a>"
+            "</div>"
+            '<p class="muted" style="margin:0.45rem 0 0;">Forward Fourier optics, joint super-Nyquist '
+            "incoherent halo estimation, quadrant-isolated V-spider regularization, C11/AVX-512 "
+            "real-time engine (<code>cacao-fpsexec-pywfsfft</code>), and <code>DEFAULT</code> vs. "
+            "<code>DEFAULT-F</code> closed-loop validation.</p>"
             "</div>"
         )
     elif domain_id == "atmosphere-optics":
@@ -150,16 +164,25 @@ def build_topic_hub_html(
             rs = str(rm.get("slug", ""))
             rs_esc = html.escape(rs, quote=True)
             is_def = is_default_simulation_meta(rm)
+            is_deff = is_default_f_simulation_meta(rm)
             is_s1 = is_stage1_simulation_meta(rm)
             def_b = (
                 (render_default_sim_badge(compact=True) + " ")
                 if is_def
-                else ((render_stage1_sim_badge(compact=True) + " ") if is_s1 else "")
+                else (
+                    (render_default_f_sim_badge(compact=True) + " ")
+                    if is_deff
+                    else ((render_stage1_sim_badge(compact=True) + " ") if is_s1 else "")
+                )
             )
             tr_cls = (
                 ' class="sim-row-default" data-pinned-top="1"'
                 if is_def
-                else (' class="sim-row-stage1" data-pinned-top="1"' if is_s1 else "")
+                else (
+                    ' class="sim-row-default-f" data-pinned-top="1"'
+                    if is_deff
+                    else (' class="sim-row-stage1" data-pinned-top="1"' if is_s1 else "")
+                )
             )
             rt = rm.get("runtime_summary") if isinstance(rm.get("runtime_summary"), dict) else {}
             wall_s = f'{float(rt["wall_duration_s"]):.1f} s' if rt.get("wall_duration_s") is not None else "&mdash;"

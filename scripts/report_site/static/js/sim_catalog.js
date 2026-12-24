@@ -30,7 +30,7 @@
   var selectedDomains = {};
   var selectedCtrls = {};
   var triState = {};
-  var deltaMode = "abs"; // "abs" | "default" | "stage1"
+  var deltaMode = "abs"; // "abs" | "default" | "default_f" | "stage1"
 
   domainBtns.forEach(function(b) {
     var k = b.getAttribute("data-sim-domain");
@@ -172,6 +172,7 @@
 
   var allSlugs = Object.keys(simMap);
   var defaultSlug = allSlugs.find(function(s) { return simMap[s] && simMap[s].is_default; }) || "";
+  var defaultFSlug = allSlugs.find(function(s) { return simMap[s] && simMap[s].is_default_f; }) || "";
   var stage1Slug = allSlugs.find(function(s) { return simMap[s] && simMap[s].is_stage1; }) || "";
 
   var activeStudioTab = "bars"; // "bars" | "scatter" | "visual" | "diff"
@@ -197,7 +198,7 @@
   };
 
   function applyTableDeltaMode() {
-    var refSlug = deltaMode === "default" ? defaultSlug : (deltaMode === "stage1" ? stage1Slug : "");
+    var refSlug = deltaMode === "default" ? defaultSlug : (deltaMode === "default_f" ? defaultFSlug : (deltaMode === "stage1" ? stage1Slug : ""));
     var refObj = refSlug ? (simMap[refSlug] || {}) : null;
 
     if (deltaGrp) {
@@ -207,6 +208,7 @@
         b.classList.toggle("active", on);
         b.setAttribute("aria-pressed", on ? "true" : "false");
         if (m === "default" && !defaultSlug) b.disabled = true;
+        if (m === "default_f" && !defaultFSlug) b.disabled = true;
         if (m === "stage1" && !stage1Slug) b.disabled = true;
       });
     }

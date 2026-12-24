@@ -418,6 +418,7 @@ def build_sim_optical_html(
             '<select class="select-input" id="opt-baseline-sel">'
             '<option value="none">None</option>'
             '<option value="default">Overlay DEFAULT</option>'
+            '<option value="default_f">Overlay DEFAULT-F</option>'
             '<option value="stage1">Overlay STAGE 1</option>'
             "</select></label>"
             '<button type="button" class="btn-sm hidden" id="opt-reset-zoom">Reset Zoom</button>'

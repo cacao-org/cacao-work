@@ -9,10 +9,15 @@ import html
 
 from ..constants import (
     COMPUTE_CATEGORY_ORDER,
+    DEFAULT_F_RUN_COMMAND,
     DEFAULT_RUN_COMMAND,
     STAGE1_RUN_COMMAND,
 )
-from ..extractors.common import is_default_simulation_meta, is_stage1_simulation_meta
+from ..extractors.common import (
+    is_default_f_simulation_meta,
+    is_default_simulation_meta,
+    is_stage1_simulation_meta,
+)
 from ..extractors.runtime import classify_unit_category
 from ..markdown.context import RenderContext
 from ..markdown.parser import convert_markdown_to_html
@@ -216,6 +221,14 @@ def build_sim_how_to_run_html(
             "<strong>Maintained Standard Preset (<code>DEFAULT</code>):</strong> "
             f"Run directly with <code>{html.escape(DEFAULT_RUN_COMMAND, quote=False)}</code> "
             "(any additional CLI flag overrides preset defaults).</p></blockquote>"
+        )
+    elif is_default_f_simulation_meta(cur_meta):
+        preset_callout = (
+            '<blockquote class="callout default-f-sim-callout"><p>'
+            "<strong>Maintained Standard Preset (<code>DEFAULT-F</code>):</strong> "
+            f"Run directly with <code>{html.escape(DEFAULT_F_RUN_COMMAND, quote=False)}</code> "
+            "(2-stage nonlinear Fourier PyWFS reconstructor <code>Cal-FFT-GN</code> + Block-EOF "
+            "+ petaling; any additional CLI flag overrides preset defaults).</p></blockquote>"
         )
     elif is_stage1_simulation_meta(cur_meta):
         preset_callout = (

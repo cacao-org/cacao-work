@@ -91,6 +91,22 @@ def render_default_sim_badge(
     return f'<span class="{cls}" title="{html.escape(title, quote=True)}">{lbl}</span>'
 
 
+def render_default_f_sim_badge(
+    *,
+    compact: bool = False,
+    tiny: bool = False,
+    title: str = "DEFAULT-F standard reference simulation using nonlinear 2D-FFT Fourier PyWFS reconstruction (Cal-FFT-GN)",
+) -> str:
+    """Render a high-visibility DEFAULT-F badge for the Fourier reconstructor standard."""
+    cls = "default-f-sim-badge"
+    if tiny:
+        cls += " default-f-sim-badge-xs"
+    elif compact:
+        cls += " default-f-sim-badge-sm"
+    lbl = "DEFAULT-F" if tiny else "&#9733; DEFAULT-F"
+    return f'<span class="{cls}" title="{html.escape(title, quote=True)}">{lbl}</span>'
+
+
 def render_stage1_sim_badge(
     *,
     compact: bool = False,

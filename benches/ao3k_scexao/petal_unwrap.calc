@@ -492,6 +492,15 @@ if enable != 0 {
                                 }
                             }
                         }
+                    } elif use_sign != 0 {
+                        if ev_chk > 0.50 {
+                            if opp_sg > 0.55 {
+                                # Vernier trial jump failed to clear Stage-1 Even after
+                                # verify_win and created a persistent opposite-sign chromatic
+                                # signature -> false alarm on unwrapped petal.
+                                do_rb = 1
+                            }
+                        }
                     }
                     if do_rb != 0 {
                         jpet = trial_p
@@ -1206,14 +1215,17 @@ if enable != 0 {
             if trial_p < 0 {
                 if eff_n >= 100 {
                     local off_ok = 1
-                    local off_ev_lim = 0.35
+                    local off_ev_lim = 0.50
                     if use_v2 == 0 {
                         off_ev_lim = 0.30
                         if sg_pk_con > 2.00 {
                             off_ok = 0
                         }
                     } else {
-                        if v2_max > 0.28 { off_ok = 0 }
+                        # Freeze LWE offload only near wrap territory (>0.52) so moderate
+                        # turbulence / smooth-DM spider-edge excursions (0.28..0.50) cannot
+                        # deadlock offload and pile multi-wave thermal LWE onto smooth KL modes.
+                        if v2_max > 0.52 { off_ok = 0 }
                     }
                     if abs(ev_sn) > off_ev_lim { off_ok = 0 }
                     if abs(ev_ew) > off_ev_lim { off_ok = 0 }

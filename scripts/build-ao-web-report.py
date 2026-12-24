@@ -58,6 +58,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Mark this simulation as the DEFAULT standard reference run",
     )
     parser.add_argument(
+        "--default-f",
+        action="store_true",
+        dest="is_default_f",
+        help="Mark this simulation as the DEFAULT-F Fourier reconstructor reference run",
+    )
+    parser.add_argument(
         "--stage1",
         action="store_true",
         dest="is_stage1",
@@ -95,6 +101,7 @@ def main(argv: list[str] | None = None) -> int:
         site_id=args.site_id or None,
         include_fits=args.include_fits,
         is_default=bool(args.is_default),
+        is_default_f=bool(args.is_default_f),
         is_stage1=bool(args.is_stage1),
     )
     print(

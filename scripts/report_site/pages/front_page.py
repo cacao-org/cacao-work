@@ -7,9 +7,14 @@ from __future__ import annotations
 
 import html
 
-from ..extractors.common import is_default_simulation_meta, is_stage1_simulation_meta
+from ..extractors.common import (
+    is_default_f_simulation_meta,
+    is_default_simulation_meta,
+    is_stage1_simulation_meta,
+)
 from .fragments import (
     kpi_card,
+    render_default_f_sim_badge,
     render_default_sim_badge,
     render_domain_badge,
     render_stage1_sim_badge,
@@ -28,6 +33,10 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
 
     default_sim = next(
         (m for m in run_metas if isinstance(m, dict) and is_default_simulation_meta(m)),
+        None,
+    )
+    default_f_sim = next(
+        (m for m in run_metas if isinstance(m, dict) and is_default_f_simulation_meta(m)),
         None,
     )
     stage1_sim = next(
@@ -112,20 +121,31 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
                 f'<strong>{float(fcmp["planet_contrast_3_10ld"]):.2e}</strong></div>'
             )
 
-        cmp_link = ""
+        cmp_links: list[str] = []
+        if is_f_def and isinstance(default_f_sim, dict) and default_f_sim.get("slug") != fslug:
+            dfslug = html.escape(str(default_f_sim["slug"]), quote=True)
+            cmp_links.append(
+                f'<a class="btn-sm" href="./simulations/index.html?cmp={fslug_esc},{dfslug}&amp;tab=visual">'
+                "Compare vs DEFAULT-F &rarr;</a>"
+            )
         if show_delta and isinstance(stage1_sim, dict):
             s1slug = html.escape(str(stage1_sim["slug"]), quote=True)
-            cmp_link = (
+            cmp_links.append(
                 f'<a class="btn-sm" href="./simulations/index.html?cmp={fslug_esc},{s1slug}&amp;tab=visual">'
                 "Compare vs STAGE 1 &rarr;</a>"
             )
+        cmp_link = " ".join(cmp_links)
         f_badge = (
             render_default_sim_badge(compact=True)
             if is_f_def
             else (
-                render_stage1_sim_badge(compact=True)
-                if is_stage1_simulation_meta(featured_sim)
-                else '<span class="metric-pill metric-pill-accent">Featured Run</span>'
+                render_default_f_sim_badge(compact=True)
+                if is_default_f_simulation_meta(featured_sim)
+                else (
+                    render_stage1_sim_badge(compact=True)
+                    if is_stage1_simulation_meta(featured_sim)
+                    else '<span class="metric-pill metric-pill-accent">Featured Run</span>'
+                )
             )
         )
         showcase_html = (
@@ -217,9 +237,9 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
         sim_preview_items = list(p_sims)[:3] or list(c_sims)[:3]
         sim_pills = "".join(
             f'<a class="param-pill'
-            f'{" param-pill-default" if is_default_simulation_meta(rm) else (" param-pill-stage1" if is_stage1_simulation_meta(rm) else "")}" '
+            f'{" param-pill-default" if is_default_simulation_meta(rm) else (" param-pill-default-f" if is_default_f_simulation_meta(rm) else (" param-pill-stage1" if is_stage1_simulation_meta(rm) else ""))}" '
             f'href="./{html.escape(str(rm["slug"]), quote=True)}/index.html">'
-            f'{render_default_sim_badge(tiny=True) + " " if is_default_simulation_meta(rm) else (render_stage1_sim_badge(tiny=True) + " " if is_stage1_simulation_meta(rm) else "")}'
+            f'{render_default_sim_badge(tiny=True) + " " if is_default_simulation_meta(rm) else (render_default_f_sim_badge(tiny=True) + " " if is_default_f_simulation_meta(rm) else (render_stage1_sim_badge(tiny=True) + " " if is_stage1_simulation_meta(rm) else ""))}'
             f'<code>{html.escape(str(rm["slug"]), quote=False)}</code></a>'
             for rm in sim_preview_items
             if isinstance(rm, dict)
@@ -353,6 +373,13 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
         "ZOH ridge, wind priors, regime memory, FX &amp; multi-rate), and Cascaded Self-Learning "
         "(Global RLS + libgric): physics motivation, setup steps, presets &amp; troubleshooting.</p></div>"
         '<span class="subpage-cta">Open Predictive Control Guide &rarr;</span></a>'
+        '<a class="subpage-card" href="./cal-fft-gn/index.html">'
+        '<div><h3>Cal-FFT-GN Nonlinear Fourier PyWFS Guide</h3>'
+        "<p>Complete technical guide to <code>cacao-fpsexec-pywfsfft</code> and "
+        "<code>DEFAULT-F</code>: calibrated 2D-FFT Gauss-Newton forward optics, super-Nyquist "
+        "incoherent halo tracking, V-spider quadrant regularization, C11/AVX-512 engine &amp; "
+        "head-to-head validation.</p></div>"
+        '<span class="subpage-cta">Open Cal-FFT-GN Guide &rarr;</span></a>'
         '<a class="subpage-card" href="./turbulence/index.html">'
         '<div><h3>Default Turbulence &amp; Perturbation Model</h3>'
         "<p>7-layer Maunakea von Karman atmosphere (0.80&quot; seeing), non-stationary "

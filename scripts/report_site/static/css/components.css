@@ -447,6 +447,60 @@ blockquote.callout.default-sim-callout {
   background: var(--default-row-bg);
 }
 
+.default-f-sim-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  padding: 0.17rem 0.56rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--default-f-badge-bg);
+  color: var(--default-f-badge-text);
+  border: 1px solid var(--default-f-badge-border);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14);
+  line-height: 1.25;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.default-f-sim-badge-sm {
+  padding: 0.13rem 0.46rem;
+  font-size: 0.68rem;
+}
+
+.default-f-sim-badge-xs {
+  padding: 0.08rem 0.36rem;
+  font-size: 0.63rem;
+  letter-spacing: 0.05em;
+}
+
+.param-pill-default-f {
+  background: var(--default-f-row-bg);
+  border: 1px solid var(--default-f-badge-border);
+  color: var(--cat-analysis-text);
+  font-weight: 700;
+}
+
+blockquote.callout.default-f-sim-callout {
+  border-left-color: var(--default-f-badge-bg);
+  background: var(--default-f-row-bg);
+}
+
+.btn-default-f {
+  background: var(--default-f-badge-bg);
+  border-color: var(--default-f-badge-border);
+  color: var(--default-f-badge-text);
+}
+
+.btn-default-f:hover {
+  filter: brightness(1.08);
+  color: var(--default-f-badge-text);
+  border-color: var(--default-f-badge-border);
+}
+
 .stage1-sim-badge {
   display: inline-flex;
   align-items: center;

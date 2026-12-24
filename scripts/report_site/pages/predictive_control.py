@@ -1335,6 +1335,12 @@ def _render_sec9_references(lk: _GuideLinker) -> str:
         "<p>Browse all staged closed-loop simulations comparing Modal Integrator, AR(4..64), "
         "Block-EOF, and multi-rate configurations side by side.</p></div>"
         '<span class="subpage-cta">Open Topic Hub &rarr;</span></a>'
+        '<a class="subpage-card" href="../cal-fft-gn/index.html">'
+        "<div><h3>Cal-FFT-GN Nonlinear Fourier PyWFS Guide</h3>"
+        "<p>Optical-gain-immune nonlinear 2D-FFT Gauss-Newton PyWFS reconstructor "
+        "(<code>cacao-fpsexec-pywfsfft</code>) providing stationary linear PSOL inputs to "
+        "Block-EOF in <code>DEFAULT-F</code>.</p></div>"
+        '<span class="subpage-cta">Open Cal-FFT-GN Guide &rarr;</span></a>'
         "</div>\n"
         "<h3>Related Technical Studies &amp; Specifications</h3>\n"
         "<ul>\n"

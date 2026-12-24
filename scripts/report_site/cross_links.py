@@ -10,12 +10,17 @@ from pathlib import Path
 import re
 
 from .extractors.common import (
+    is_default_f_simulation_meta,
     is_default_simulation_meta,
     is_stage1_simulation_meta,
     is_standard_simulation_meta,
     meta_sort_key,
 )
-from .pages.fragments import render_default_sim_badge, render_stage1_sim_badge
+from .pages.fragments import (
+    render_default_f_sim_badge,
+    render_default_sim_badge,
+    render_stage1_sim_badge,
+)
 from .pages.shell import render_nav_inner, render_sidebar_tree_inner
 
 
@@ -52,7 +57,11 @@ def _build_grouped_sim_switcher(
             opt_page = "index.html"
         elif opt_page == "eof.html" and not rm.get("has_eof_report"):
             opt_page = "index.html"
-        role_lbl = "DEFAULT" if is_default_simulation_meta(rm) else "STAGE 1"
+        role_lbl = (
+            "DEFAULT"
+            if is_default_simulation_meta(rm)
+            else ("DEFAULT-F" if is_default_f_simulation_meta(rm) else "STAGE 1")
+        )
         def_opts.append(
             f'<option value="../{html.escape(rs, quote=True)}/{opt_page}"{sel}>'
             f"&#9733; {role_lbl} &middot; {html.escape(rs, quote=False)}</option>"
@@ -192,16 +201,25 @@ def refresh_cross_links(public_dir: Path, hierarchy: dict[str, object]) -> None:
             c = rm.get("comparison") if isinstance(rm.get("comparison"), dict) else {}
             rs_esc = html.escape(rs, quote=True)
             is_def = is_default_simulation_meta(rm)
+            is_deff = is_default_f_simulation_meta(rm)
             is_s1 = is_stage1_simulation_meta(rm)
             def_b = (
                 (render_default_sim_badge(compact=True) + " ")
                 if is_def
-                else ((render_stage1_sim_badge(compact=True) + " ") if is_s1 else "")
+                else (
+                    (render_default_f_sim_badge(compact=True) + " ")
+                    if is_deff
+                    else ((render_stage1_sim_badge(compact=True) + " ") if is_s1 else "")
+                )
             )
             tr_cls = (
                 ' class="sim-row-default" data-pinned-top="1"'
                 if is_def
-                else (' class="sim-row-stage1" data-pinned-top="1"' if is_s1 else "")
+                else (
+                    ' class="sim-row-default-f" data-pinned-top="1"'
+                    if is_deff
+                    else (' class="sim-row-stage1" data-pinned-top="1"' if is_s1 else "")
+                )
             )
             s1_w = f'{float(c["stg1_wfe_nm"]):.1f} nm' if c.get("stg1_wfe_nm") is not None else "&mdash;"
             fin_w = f'{float(c["wfe_nm"]):.1f} nm' if c.get("wfe_nm") is not None else "&mdash;"

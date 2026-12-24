@@ -11,12 +11,18 @@ from pathlib import Path
 import shutil
 
 from .assets import (
+    stage_cal_fft_gn_visuals,
     stage_site_assets,
     stage_turbulence_visuals,
     write_baseline_refs_js,
     write_search_index_js,
 )
-from .constants import ASSET_EXTS, DEFAULT_SIMULATION_SLUG, STAGE1_SIMULATION_SLUG
+from .constants import (
+    ASSET_EXTS,
+    DEFAULT_F_SIMULATION_SLUG,
+    DEFAULT_SIMULATION_SLUG,
+    STAGE1_SIMULATION_SLUG,
+)
 from .cross_links import refresh_cross_links
 from .extractors import (
     build_algorithms_catalog,
@@ -39,6 +45,7 @@ from .extractors import (
     extract_windlayers_anim_data,
     find_bench_path,
     find_metrics_path,
+    is_default_f_simulation_meta,
     is_default_simulation_meta,
     is_stage1_simulation_meta,
     is_tech_report_meta,
@@ -51,6 +58,7 @@ from .markdown import RenderContext, convert_markdown_to_html, split_simulation_
 from .pages import (
     build_algorithm_detail_html,
     build_algorithms_index_html,
+    build_cal_fft_gn_guide_html,
     build_extra_figures_section,
     build_front_page_html,
     build_live_status_html,
@@ -132,6 +140,8 @@ def _load_staged_metas(public_dir: Path) -> list[dict[str, object]]:
                     )
                 if is_default_simulation_meta(loaded):
                     loaded["is_default"] = True
+                elif is_default_f_simulation_meta(loaded):
+                    loaded["is_default_f"] = True
                 elif is_stage1_simulation_meta(loaded):
                     loaded["is_stage1"] = True
                 if not is_tech_report_meta(loaded):
@@ -246,6 +256,13 @@ def write_root_indices_and_firebase(
     pc_dir.mkdir(parents=True, exist_ok=True)
     (pc_dir / "index.html").write_text(
         build_predictive_control_guide_html(hierarchy, options_catalog), encoding="utf-8"
+    )
+
+    cfg_dir = public_dir / "cal-fft-gn"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    stage_cal_fft_gn_visuals(public_dir)
+    (cfg_dir / "index.html").write_text(
+        build_cal_fft_gn_guide_html(hierarchy, options_catalog), encoding="utf-8"
     )
 
     algos_dir = public_dir / "algorithms"
@@ -511,6 +528,7 @@ def build_site(
     *,
     skip_root_refresh: bool = False,
     is_default: bool = False,
+    is_default_f: bool = False,
     is_stage1: bool = False,
 ) -> dict[str, object]:
     """Stage assets and build static web pages for report_dir into site_dir."""
@@ -719,6 +737,12 @@ def build_site(
             meta["runtime_summary"] = runtime_summary
         if is_default or bool(study_meta.get("is_default")) or slug == DEFAULT_SIMULATION_SLUG:
             meta["is_default"] = True
+        elif (
+            is_default_f
+            or bool(study_meta.get("is_default_f"))
+            or slug == DEFAULT_F_SIMULATION_SLUG
+        ):
+            meta["is_default_f"] = True
         elif is_stage1 or bool(study_meta.get("is_stage1")) or slug == STAGE1_SIMULATION_SLUG:
             meta["is_stage1"] = True
         for skey in ("domain", "subtopic"):

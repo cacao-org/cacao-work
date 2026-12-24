@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from .algorithms import build_algorithm_detail_html, build_algorithms_index_html
+from .cal_fft_gn import build_cal_fft_gn_guide_html
 from .fragments import build_extra_figures_section, build_telemetry_files_section
 from .front_page import build_front_page_html
 from .live_status import build_live_status_html
@@ -28,6 +29,7 @@ from .turbulence import build_turbulence_model_html, render_sim_turbulence_card
 __all__ = [
     "build_algorithm_detail_html",
     "build_algorithms_index_html",
+    "build_cal_fft_gn_guide_html",
     "build_extra_figures_section",
     "build_front_page_html",
     "build_live_status_html",

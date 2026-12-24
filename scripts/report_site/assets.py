@@ -12,6 +12,7 @@ import shutil
 
 from .extractors.common import (
     find_metrics_path,
+    is_default_f_simulation_meta,
     is_default_simulation_meta,
     is_stage1_simulation_meta,
     load_json_safe,
@@ -60,6 +61,20 @@ def stage_turbulence_visuals(public_dir: Path) -> list[Path]:
     """Copy pre-rendered Default Turbulence & Perturbation Model PNGs into public/turbulence/."""
     src_dir = STATIC_DIR / "img" / "turbulence"
     dst_dir = public_dir / "turbulence"
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    staged: list[Path] = []
+    if src_dir.is_dir():
+        for src in sorted(src_dir.glob("*.png")):
+            dest = dst_dir / src.name
+            shutil.copy2(src, dest)
+            staged.append(dest)
+    return staged
+
+
+def stage_cal_fft_gn_visuals(public_dir: Path) -> list[Path]:
+    """Copy pre-rendered Cal-FFT-GN documentation PNGs into public/cal-fft-gn/."""
+    src_dir = STATIC_DIR / "img" / "cal-fft-gn"
+    dst_dir = public_dir / "cal-fft-gn"
     dst_dir.mkdir(parents=True, exist_ok=True)
     staged: list[Path] = []
     if src_dir.is_dir():
@@ -168,6 +183,46 @@ def write_search_index_js(
             "summary": "Diagnosing overfitting, ringing, petal slips, ZPO fightback, Stein gates, RT timeouts & modalwhite alerts",
         },
         {
+            "title": "Cal-FFT-GN: Nonlinear 2D-FFT Gauss-Newton Pyramid WFS Reconstructor",
+            "path": "cal-fft-gn/index.html",
+            "kind": "Guide",
+            "domain": "Wavefront Control & Prediction",
+            "summary": (
+                "Technical guide & reference for cacao-fpsexec-pywfsfft and DEFAULT-F: calibrated "
+                "Fourier-optics forward model, super-Nyquist incoherent halo alpha estimation, "
+                "quadrant-isolated Subaru V-spider regularization, multi-grid Cold TURBO & "
+                "Hot-Start RTI, C11/AVX-512 real-time engine, and EOF/petaling synergy"
+            ),
+        },
+        {
+            "title": "Cal-FFT-GN — Forward Optics Model & Super-Nyquist Incoherent Halo",
+            "path": "cal-fft-gn/index.html#forward-model",
+            "kind": "Guide",
+            "domain": "Wavefront Control & Prediction",
+            "summary": "Subpixel pyramid mask, pixel-gain flat-field, Poisson-RON Fisher weighting, and causal chi2-gated halo EMA alpha",
+        },
+        {
+            "title": "Cal-FFT-GN — Multi-Grid Cold TURBO, Spider Regularization & Hot-Start RTI",
+            "path": "cal-fft-gn/index.html#multigrid-solver",
+            "kind": "Guide",
+            "domain": "Wavefront Control & Prediction",
+            "summary": "Matrix-free Gauss-Newton CG, quadrant-isolated V-spider Laplacian & prolongation, coarse halo propagation, and RTI",
+        },
+        {
+            "title": "Cal-FFT-GN — C11/AVX-512 Engine & pyWFSfft FPS Parameter Reference",
+            "path": "cal-fft-gn/index.html#c-avx512-unit",
+            "kind": "Guide",
+            "domain": "Wavefront Control & Prediction",
+            "summary": "16-lane AVX-512 mixed-radix Stockham FFTs, same-CCD spin-barrier thread pool, and complete pyWFSfft FPS parameter table",
+        },
+        {
+            "title": "Cal-FFT-GN — DEFAULT vs DEFAULT-F Validation & Commissioning",
+            "path": "cal-fft-gn/index.html#validation",
+            "kind": "Guide",
+            "domain": "Wavefront Control & Prediction",
+            "summary": "Head-to-head optical gain (0.965/0.943 vs 0.79/0.61), Vis Strehl (49.75%), coronagraphic contrast (-7.4%/-19%), and CLI tuning",
+        },
+        {
             "title": "Default Atmospheric Turbulence & Perturbation Model",
             "path": "turbulence/index.html",
             "kind": "Model Spec",
@@ -274,6 +329,7 @@ def write_search_index_js(
             continue
         slug = str(rm["slug"])
         is_def = is_default_simulation_meta(rm)
+        is_deff = is_default_f_simulation_meta(rm)
         is_s1 = is_stage1_simulation_meta(rm)
         did = str(domain_by_slug.get(slug, ""))
         dtitle = str((domain_map.get(did) or {}).get("title") or did)
@@ -283,7 +339,11 @@ def write_search_index_js(
         std_tag = (
             "DEFAULT Standard Simulation"
             if is_def
-            else ("STAGE1 Standard Simulation (Stage 1 only)" if is_s1 else "")
+            else (
+                "DEFAULT-F Standard Simulation (Nonlinear Fourier PyWFS)"
+                if is_deff
+                else ("STAGE1 Standard Simulation (Stage 1 only)" if is_s1 else "")
+            )
         )
         sum_parts = [
             p
@@ -295,11 +355,23 @@ def write_search_index_js(
             if p
         ]
         summary = " | ".join(sum_parts)
-        title_s = f"{slug} (DEFAULT)" if is_def else (f"{slug} (STAGE1)" if is_s1 else slug)
+        title_s = (
+            f"{slug} (DEFAULT)"
+            if is_def
+            else (
+                f"{slug} (DEFAULT-F)"
+                if is_deff
+                else (f"{slug} (STAGE1)" if is_s1 else slug)
+            )
+        )
         kind_s = (
             "DEFAULT Simulation"
             if is_def
-            else ("STAGE 1 Simulation" if is_s1 else "Simulation")
+            else (
+                "DEFAULT-F Simulation"
+                if is_deff
+                else ("STAGE 1 Simulation" if is_s1 else "Simulation")
+            )
         )
         entries.append(
             {
@@ -461,6 +533,8 @@ def write_baseline_refs_js(
             continue
         if is_default_simulation_meta(m):
             targets.append(("default", "DEFAULT", m))
+        elif is_default_f_simulation_meta(m):
+            targets.append(("default_f", "DEFAULT-F", m))
         elif is_stage1_simulation_meta(m):
             targets.append(("stage1", "STAGE 1", m))
 

@@ -7,8 +7,16 @@ from __future__ import annotations
 
 import html
 
-from ..extractors.common import is_default_simulation_meta, is_stage1_simulation_meta
-from .fragments import render_default_sim_badge, render_stage1_sim_badge
+from ..extractors.common import (
+    is_default_f_simulation_meta,
+    is_default_simulation_meta,
+    is_stage1_simulation_meta,
+)
+from .fragments import (
+    render_default_f_sim_badge,
+    render_default_sim_badge,
+    render_stage1_sim_badge,
+)
 from .shell import render_page_shell
 
 SIM_TABS: tuple[tuple[str, str, str], ...] = (
@@ -59,11 +67,16 @@ def render_sim_page_shell(
     run_by_slug: dict[str, dict[str, object]] = hierarchy.get("run_by_slug") or {}  # type: ignore[assignment]
     cur_meta = run_by_slug.get(slug) if isinstance(run_by_slug.get(slug), dict) else {"slug": slug}
     is_def = is_default_simulation_meta(cur_meta)
+    is_deff = is_default_f_simulation_meta(cur_meta)
     is_s1 = is_stage1_simulation_meta(cur_meta)
     def_subnav_badge = (
         (render_default_sim_badge(compact=True) + " ")
         if is_def
-        else ((render_stage1_sim_badge(compact=True) + " ") if is_s1 else "")
+        else (
+            (render_default_f_sim_badge(compact=True) + " ")
+            if is_deff
+            else ((render_stage1_sim_badge(compact=True) + " ") if is_s1 else "")
+        )
     )
     dom = domain_map.get(domain_id) or {}
     dom_title = str(dom.get("title") or domain_id)

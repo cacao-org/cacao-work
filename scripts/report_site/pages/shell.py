@@ -10,11 +10,17 @@ import html
 from ..assets import render_css_tags, render_js_tags
 from ..constants import LIVE_STATUS_RTDB_URL
 from ..extractors.common import (
+    is_default_f_simulation_meta,
     is_default_simulation_meta,
     is_stage1_simulation_meta,
     is_standard_simulation_meta,
 )
-from .fragments import mermaid_tag, render_default_sim_badge, render_stage1_sim_badge
+from .fragments import (
+    mermaid_tag,
+    render_default_f_sim_badge,
+    render_default_sim_badge,
+    render_stage1_sim_badge,
+)
 
 
 def render_nav_inner(
@@ -53,6 +59,12 @@ def render_nav_inner(
                 f'<a class="drop-item" href="{base}/predictive-control/index.html">'
                 '<span><strong>Predictive Control Guide</strong>'
                 '<span class="drop-item-sub">AR(P), Block-EOF &amp; Self-Learning setup &amp; tuning</span></span>'
+                '<span class="drop-count">Guide</span></a>'
+            )
+            topics_items.append(
+                f'<a class="drop-item" href="{base}/cal-fft-gn/index.html">'
+                '<span><strong>Cal-FFT-GN Fourier PyWFS Guide</strong>'
+                '<span class="drop-item-sub">Nonlinear 2D-FFT Gauss-Newton reconstructor &amp; DEFAULT-F</span></span>'
                 '<span class="drop-count">Guide</span></a>'
             )
         if did == "atmosphere-optics":
@@ -100,11 +112,24 @@ def render_nav_inner(
         for rm in std_sims:
             rs = str(rm.get("slug", ""))
             is_def = is_default_simulation_meta(rm)
-            item_cls = "drop-item drop-item-default" if is_def else "drop-item drop-item-stage1"
+            is_deff = is_default_f_simulation_meta(rm)
+            item_cls = (
+                "drop-item drop-item-default"
+                if is_def
+                else (
+                    "drop-item drop-item-default-f"
+                    if is_deff
+                    else "drop-item drop-item-stage1"
+                )
+            )
             badge_html = (
                 render_default_sim_badge(tiny=True)
                 if is_def
-                else render_stage1_sim_badge(tiny=True)
+                else (
+                    render_default_f_sim_badge(tiny=True)
+                    if is_deff
+                    else render_stage1_sim_badge(tiny=True)
+                )
             )
             sim_items.append(
                 f'<a class="{item_cls}" '
@@ -144,6 +169,9 @@ def render_nav_inner(
         f'<a class="drop-item" href="{base}/predictive-control/index.html">'
         f'<span><strong>Predictive Control Guide</strong>'
         f'<span class="drop-item-sub">AR, Block-EOF &amp; Self-Learning tuning manual</span></span></a>'
+        f'<a class="drop-item" href="{base}/cal-fft-gn/index.html">'
+        f'<span><strong>Cal-FFT-GN Fourier PyWFS Guide</strong>'
+        f'<span class="drop-item-sub">Nonlinear 2D-FFT Gauss-Newton reconstructor &amp; AVX-512 engine</span></span></a>'
         f'<a class="drop-item" href="{base}/turbulence/index.html">'
         f'<span><strong>Turbulence &amp; Perturbation Model</strong>'
         f'<span class="drop-item-sub">Default Maunakea, wind, vib &amp; petaling spec</span></span></a>'
@@ -170,7 +198,7 @@ def render_nav_inner(
         else ""
     )
     home_cls = " active" if active_nav == "home" else ""
-    top_cls = " active" if active_nav in ("topics", "predictive_control") else ""
+    top_cls = " active" if active_nav in ("topics", "predictive_control", "cal_fft_gn") else ""
     sim_cls = " active" if active_nav in ("simulations", "turbulence") else ""
     alg_cls = " active" if active_nav == "algorithms" else ""
     ref_cls = " active" if active_nav == "reference" else ""
@@ -262,6 +290,11 @@ def render_sidebar_tree_inner(
                 f'<li><a{pc_act} href="{base}/predictive-control/index.html">'
                 "<strong>Predictive Control Guide (AR / EOF / SL)</strong></a></li>"
             )
+            cf_act = ' class="active"' if active_slug == "__cal_fft_gn__" else ""
+            items.append(
+                f'<li><a{cf_act} href="{base}/cal-fft-gn/index.html">'
+                "<strong>Cal-FFT-GN Fourier PyWFS Guide</strong></a></li>"
+            )
         if did == "atmosphere-optics":
             tb_act = ' class="active"' if active_slug == "__turbulence__" else ""
             items.append(
@@ -287,9 +320,13 @@ def render_sidebar_tree_inner(
                 f" {render_default_sim_badge(tiny=True)}"
                 if is_default_simulation_meta(rm)
                 else (
-                    f" {render_stage1_sim_badge(tiny=True)}"
-                    if is_stage1_simulation_meta(rm)
-                    else ""
+                    f" {render_default_f_sim_badge(tiny=True)}"
+                    if is_default_f_simulation_meta(rm)
+                    else (
+                        f" {render_stage1_sim_badge(tiny=True)}"
+                        if is_stage1_simulation_meta(rm)
+                        else ""
+                    )
                 )
             )
             items.append(

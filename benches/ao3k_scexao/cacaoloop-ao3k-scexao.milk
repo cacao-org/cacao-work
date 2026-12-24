@@ -16,6 +16,7 @@ CALLER_PWD="${PWD}"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 MASK_SLAVE_HELPER="${SCRIPT_DIR}/calib_masks_slave.py"
 BIAS_CALIB_HELPER="${SCRIPT_DIR}/calib_wfs_bias.py"
+FFT_CALIB_HELPER="${SCRIPT_DIR}/calib_pywfs_fft.py"
 
 STAGE="1"
 if [[ "${1:-}" == "--stage" ]]; then
@@ -189,6 +190,27 @@ SELFLEARN_MAX_TWEAK="${CACAO_SELFLEARN_MAX_TWEAK:-0.25}"
 SELFLEARN_NWARMUP="${CACAO_SELFLEARN_NWARMUP:-40}"
 SELFLEARN_KEYWARMUP="${CACAO_SELFLEARN_KEYWARMUP:-200}"
 SELFLEARN_NL_MODE="${CACAO_SELFLEARN_NL_MODE:-0}"
+WFS_RECON="${CACAO_WFS_RECON:-mvm}"
+FFT_BENCH="${CACAO_FFT_BENCH:-}"
+FFT_PUP="${CACAO_FFT_PUP:-}"
+FFT_NTHREADS="${CACAO_FFT_NTHREADS:-6}"
+FFT_BASE_CPU="${CACAO_FFT_BASE_CPU:--1}"
+FFT_HOTSTART="${CACAO_FFT_HOTSTART:-2}"
+FFT_NGN_C="${CACAO_FFT_NGN_C:-3}"
+FFT_NCG_C="${CACAO_FFT_NCG_C:-3}"
+FFT_NGN_FC="${CACAO_FFT_NGN_FC:-2}"
+FFT_NCG_FC="${CACAO_FFT_NCG_FC:-3}"
+FFT_NGN_RTI="${CACAO_FFT_NGN_RTI:-1}"
+FFT_NCG_RTI="${CACAO_FFT_NCG_RTI:-2}"
+FFT_NMODE_HOT="${CACAO_FFT_NMODE_HOT:-512}"
+FFT_LAM_LAP="${CACAO_FFT_LAM_LAP:-0.50}"
+FFT_LAM_L2="${CACAO_FFT_LAM_L2:-0.01}"
+FFT_RON_E="${CACAO_FFT_RON_E:-0.50}"
+FFT_GAMMA="${CACAO_FFT_GAMMA:-0.98}"
+FFT_EOF_BETA="${CACAO_FFT_EOF_BETA:-1.00}"
+FFT_CHI2_THR="${CACAO_FFT_CHI2_THR:-3.0}"
+FFT_ALPHA_EMA="${CACAO_FFT_ALPHA_EMA:-0.04}"
+FFT_PUB_PHI="${CACAO_FFT_PUB_PHI:-0}"
 
 if [[ "${PF_MODE}" == "eof" ]]; then
     PF_MK_UNIT="mkEOFPF-${N}"
@@ -1082,6 +1104,112 @@ EOF
 
     local pf_lat
     pf_lat="$(awk -v h="${lat_fr}" -v s="${SOFT_LAT_FR}" 'BEGIN { printf "%.3f", h + s }')"
+    if [[ "${WFS_RECON}" == "fft" ]] && (( N == 1 || N == 2 )); then
+        if [[ ! -f "../conf/wfsref_full.fits" ]]; then
+            local _racc="${PFX}fftref_acc" _ri
+            @waitfor "s.${PFX}imWFS0" 2 -t 15
+            @calc "s.${_racc} = s.${PFX}imWFS0"
+            for (( _ri = 1; _ri < 16; _ri++ )); do
+                @waitfor "s.${PFX}imWFS0" 1 -t 15
+                @calc "s.${_racc} = s.${_racc} + s.${PFX}imWFS0"
+            done
+            @calc "s.${_racc} = s.${_racc} * (1.0 / 16.0)"
+            fpspipe.savefits "${_racc}" "../conf/wfsref_full.fits"
+            milk-stream-rm -q --ignore-missing "${_racc}" >/dev/null 2>&1 || true
+        fi
+        # Build external Cal-FFT-GN calibration bundle via the generic C compute unit
+        # `cacao-fpsexec-pywfsfftcal` (invoked through `pyrwfs.fftcal`), reading only
+        # instrument optical/DM constants from the bench config file.
+        # Stage-2 DM2 modal subspace (CMmodesDM.fits) already incorporates DMMASK_NULL_PETALS,
+        # so null_islands=0 keeps Stage-2 Vernier (v2) response exact.
+        local _f_lam _f_sep _f_fst _f_diam _f_ifc _f_k2 _f_k4
+        read -r _f_lam _f_sep _f_fst _f_diam _f_ifc _f_k2 _f_k4 < <(
+            "${PYTHON_BIN}" - "${FFT_BENCH}" "${N}" <<'PYEOF'
+import math, sys
+from pathlib import Path
+cfg, sec = {}, ""
+for raw in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+    line = raw.split("#", 1)[0].strip()
+    if not line: continue
+    if line.startswith("[") and line.endswith("]"):
+        sec = line[1:-1].strip(); cfg.setdefault(sec, {}); continue
+    if "=" in line and sec:
+        k, v = line.split("=", 1); cfg[sec][k.strip()] = v.strip().strip('"').strip("'")
+bf = lambda s, k, d: float(s[k]) if k in s else float(d)
+stg = int(sys.argv[2])
+if stg == 1:
+    dm, wfs = cfg.get("dm.ao3k", {}), cfg.get("pyrwfs.wfs_nir", {})
+    lam, diam, ifc = bf(wfs, "lambda_um", 1.22), bf(dm, "dm_diam", 0.984375), bf(dm, "if_coupling", 0.08)
+    if dm.get("dyn_mode", "plate") in ("plate", "3") and dm.get("plate_drive", "force") in ("force", "1"):
+        p = bf(dm, "act_pitch_mm", 1.5) * 1e-3
+        w0 = 2.0 * math.pi * bf(dm, "f0_hz", 1000.0)
+        k2 = (bf(dm, "wave_c", 14.0) / (p * w0)) ** 2
+        k4 = (bf(dm, "bend_beta", 0.0085) / (p * p * w0)) ** 2
+    else:
+        k2, k4 = 0.0, 0.0
+else:
+    dm, wfs = cfg.get("dm.scexao", {}), cfg.get("pyrwfs.wfs_vis", {})
+    lam, diam, ifc, k2, k4 = bf(wfs, "lambda_um", 0.75), bf(dm, "dm_diam", 0.9986413), bf(dm, "if_coupling", 0.15), 0.0, 0.0
+print(f"{lam:.6f} {bf(wfs, 'pup_sep', 0.50):.6f} {bf(wfs, 'fstop_frac', 0.45):.6f} {diam:.7f} {ifc:.6f} {k2:.6f} {k4:.6f}")
+PYEOF
+        )
+        local _wref_cal="../conf/wfsref_full.fits"
+        [[ -f "${_wref_cal}" ]] || _wref_cal="../conf/wfsref.fits"
+        pyrwfs.fftcal \
+            ".wfsref=${_wref_cal}" \
+            ".dmmodes=../conf/CMmodesDM.fits" \
+            ".outcaldir=../conf/pywfsfft" \
+            ".pup=${FFT_PUP}" \
+            ".wfsmask=../conf/wfsmask.fits" \
+            ".cmwfs=../conf/CMmodesWFS.fits" \
+            ".lambda_um=${_f_lam}" \
+            ".pup_sep=${_f_sep}" \
+            ".fstop_frac=${_f_fst}" \
+            ".dm_diam=${_f_diam}" \
+            ".if_coupling=${_f_ifc}" \
+            ".plate_k2=${_f_k2}" \
+            ".plate_k4=${_f_k4}" \
+            ".seg_islands=1" \
+            ".gain_cal=1" \
+            ".null_islands=0" \
+            ".fpsname=pywfsfftcal-${N}"
+        milk-fps-rm -f -q --ignore-missing "wfs2cmodeval-${N}" >/dev/null 2>&1 || true
+        milk-fps-init -q "wfs2cmodeval-${N}" cacao-fpsexec-pywfsfft >/dev/null
+        local _pub_phi_str="OFF"
+        (( FFT_PUB_PHI )) && _pub_phi_str="ON"
+        milk-fps-set -q \
+            "wfs2cmodeval-${N}.AOloopindex=${N}" \
+            "wfs2cmodeval-${N}.inwfs=${PFX}imWFS0" \
+            "wfs2cmodeval-${N}.outcoeff=${PFX}modevalWFS" \
+            "wfs2cmodeval-${N}.outphi=${PFX}fft_phi" \
+            "wfs2cmodeval-${N}.indm=${PFX}modevalDM" \
+            "wfs2cmodeval-${N}.inpf=${PFX}modevalPF" \
+            "wfs2cmodeval-${N}.inpfstat=${PFX}outPFstat" \
+            "wfs2cmodeval-${N}.caldir=../conf/pywfsfft" \
+            "wfs2cmodeval-${N}.nthreads=${FFT_NTHREADS}" \
+            "wfs2cmodeval-${N}.base_cpu=${FFT_BASE_CPU}" \
+            "wfs2cmodeval-${N}.hotstart_mode=${FFT_HOTSTART}" \
+            "wfs2cmodeval-${N}.n_gn_c=${FFT_NGN_C}" \
+            "wfs2cmodeval-${N}.n_cg_c=${FFT_NCG_C}" \
+            "wfs2cmodeval-${N}.n_gn_f_cold=${FFT_NGN_FC}" \
+            "wfs2cmodeval-${N}.n_cg_f_cold=${FFT_NCG_FC}" \
+            "wfs2cmodeval-${N}.n_gn_rti=${FFT_NGN_RTI}" \
+            "wfs2cmodeval-${N}.n_cg_rti=${FFT_NCG_RTI}" \
+            "wfs2cmodeval-${N}.n_mode_hot=${FFT_NMODE_HOT}" \
+            "wfs2cmodeval-${N}.lam_lap=${FFT_LAM_LAP}" \
+            "wfs2cmodeval-${N}.lam_l2=${FFT_LAM_L2}" \
+            "wfs2cmodeval-${N}.ron_e=${FFT_RON_E}" \
+            "wfs2cmodeval-${N}.gamma=${FFT_GAMMA}" \
+            "wfs2cmodeval-${N}.lat_fr=${pf_lat}" \
+            "wfs2cmodeval-${N}.eof_beta=${FFT_EOF_BETA}" \
+            "wfs2cmodeval-${N}.chi2_cold_thr=${FFT_CHI2_THR}" \
+            "wfs2cmodeval-${N}.alpha_ema=${FFT_ALPHA_EMA}" \
+            "wfs2cmodeval-${N}.pub_phi=${_pub_phi_str}" \
+            "wfs2cmodeval-${N}.procinfo.loopcntMax=-1" \
+            "wfs2cmodeval-${N}.procinfo.triggermode=3" \
+            "wfs2cmodeval-${N}.procinfo.triggersname=${PFX}imWFS2" \
+            "wfs2cmodeval-${N}.procinfo.MeasureTiming=ON"
+    fi
     milk-fps-runstart -q "wfs2cmodeval-${N}"
     milk-stream-wait -q -t 30 "${PFX}modevalWFS+1"
     milk-fps-set -q \
@@ -1821,7 +1949,8 @@ cmd_selfrm() {
         echo "${SCRIPT_NAME}: 'selfrm' requires <out.fits>" >&2
         return 2
     fi
-    local out_fits nbmode=2000 ampl="${POKE_AMPL}" nbiter=1 nbsettle=2 timeout=1800 fast_srm=0
+    local out_fits nbmode=2000 ampl="${POKE_AMPL}" nbiter=1 nbsettle=2 timeout=1800
+    local fast_srm=0 cold_fft=0
     out_fits="$(resolve_caller_path "$1")"
     shift
     while (( $# > 0 )); do
@@ -1832,12 +1961,30 @@ cmd_selfrm() {
             --nbsettle) nbsettle="$2"; shift 2 ;;
             --timeout)  timeout="$2"; shift 2 ;;
             --fast)     fast_srm=1; shift ;;
+            --cold-fft) cold_fft=1; shift ;;
             *) echo "${SCRIPT_NAME}: unknown selfrm option '$1'" >&2; return 2 ;;
         esac
     done
 
     enter_workdir 0
     fpspipe.commit
+
+    local fft_saved=0 fft_hs_prev=1 fft_ngnc_prev=3 fft_ngnf_prev=2 fft_ncgf_prev=3
+    if (( cold_fft )) && @exists "f.wfs2cmodeval-${N}"; then
+        if @get fft_hs_prev="f.wfs2cmodeval-${N}.hotstart_mode" \
+                fft_ngnc_prev="f.wfs2cmodeval-${N}.n_gn_c" \
+                fft_ngnf_prev="f.wfs2cmodeval-${N}.n_gn_f_cold" \
+                fft_ncgf_prev="f.wfs2cmodeval-${N}.n_cg_f_cold" 2>/dev/null; then
+            milk-fps-set -q \
+                "wfs2cmodeval-${N}.hotstart_mode=0" \
+                "wfs2cmodeval-${N}.n_gn_c=0" \
+                "wfs2cmodeval-${N}.n_gn_f_cold=2" \
+                "wfs2cmodeval-${N}.n_cg_f_cold=4" \
+                "wfs2cmodeval-${N}.use_alpha=OFF" \
+                "wfs2cmodeval-${N}.reset=ON"
+            fft_saved=1
+        fi
+    fi
 
     local armed_fast=0 srm_rc=0
     if (( fast_srm )) && @exists "f.${HTSIM_UNIT}"; then
@@ -1867,6 +2014,15 @@ cmd_selfrm() {
             "${HTSIM_UNIT}.calib_temporal=OFF" \
             "${HTSIM_UNIT}.calib_trig=none" \
             "${HTSIM_UNIT}.calib_wfs=none"
+    fi
+    if (( fft_saved )); then
+        milk-fps-set -q \
+            "wfs2cmodeval-${N}.hotstart_mode=${fft_hs_prev}" \
+            "wfs2cmodeval-${N}.n_gn_c=${fft_ngnc_prev}" \
+            "wfs2cmodeval-${N}.n_gn_f_cold=${fft_ngnf_prev}" \
+            "wfs2cmodeval-${N}.n_cg_f_cold=${fft_ncgf_prev}" \
+            "wfs2cmodeval-${N}.use_alpha=ON" \
+            "wfs2cmodeval-${N}.reset=ON"
     fi
     (( srm_rc == 0 )) || return "${srm_rc}"
 
@@ -2074,6 +2230,15 @@ cmd_pf_off() {
 
 cmd_testol() {
     local tmode="${1:-2}" tampl="${2:-0.015}" tnbspl="${3:-200}" tgain="${4:-1.0}"
+    local fft_hs_saved=0 fft_hs_prev=0
+    if @exists "f.wfs2cmodeval-${N}"; then
+        if @get fft_hs_prev="f.wfs2cmodeval-${N}.hotstart_mode" 2>/dev/null; then
+            if [[ "${fft_hs_prev}" != "0" ]]; then
+                milk-fps-set -q "wfs2cmodeval-${N}.hotstart_mode=0" "wfs2cmodeval-${N}.reset=ON"
+                fft_hs_saved=1
+            fi
+        fi
+    fi
     milk-fps-set -q \
         "mfilt-${N}.comp.OLmodes=ON" \
         "mfilt-${N}.testOL.mode=${tmode}" \
@@ -2086,6 +2251,13 @@ cmd_testol() {
     @get hlat="f.mfilt-${N}.comp.latencyhardwfr" slat="f.mfilt-${N}.comp.latencysoftwfr"
     pflat="$(awk -v h="${hlat}" -v s="${slat}" 'BEGIN { printf "%.3f", h + s }')"
     milk-fps-set -q "${PF_MK_UNIT}.PFlatency=${pflat}"
+    if @exists "f.wfs2cmodeval-${N}"; then
+        milk-fps-set -q "wfs2cmodeval-${N}.lat_fr=${pflat}" >/dev/null 2>&1 || true
+        if (( fft_hs_saved )); then
+            milk-fps-set -q "wfs2cmodeval-${N}.hotstart_mode=${fft_hs_prev}" \
+                "wfs2cmodeval-${N}.reset=ON" >/dev/null 2>&1 || true
+        fi
+    fi
 }
 
 cmd_setog() {
@@ -2126,6 +2298,9 @@ cmd_zero() {
     fi
     if @exists "s.${PFX}dmRM"; then
         @calc "s.${PFX}dmRM = s.${PFX}dmRM * 0.0"
+    fi
+    if @exists "f.wfs2cmodeval-${N}"; then
+        milk-fps-set -q "wfs2cmodeval-${N}.reset=ON" >/dev/null 2>&1 || true
     fi
 }
 
