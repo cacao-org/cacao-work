@@ -363,14 +363,89 @@ def _read_boot_time() -> float:
     return 0.0
 
 
-def _read_cpu_model() -> str:
+def _read_cpu_topology(
+    cpuinfo_path: Path = Path("/proc/cpuinfo"),
+) -> dict[str, Any]:
+    """Read CPU model name, physical socket count, and physical core count."""
+    model = ""
+    sockets: set[str] = set()
+    cores: set[tuple[str, str]] = set()
+    logical = 0
+    stanza: dict[str, str] = {}
+
+    def _flush() -> None:
+        nonlocal model, logical
+        if not stanza:
+            return
+        if "processor" in stanza:
+            logical += 1
+        if not model and stanza.get("model name"):
+            model = stanza["model name"]
+        phys = stanza.get("physical id")
+        cid = stanza.get("core id")
+        if phys is not None:
+            sockets.add(phys)
+            if cid is not None:
+                cores.add((phys, cid))
+        elif cid is not None:
+            cores.add(("0", cid))
+
     try:
-        for line in Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace").splitlines():
-            if line.lower().startswith("model name"):
-                return line.split(":", 1)[1].strip()
+        for raw_line in cpuinfo_path.read_text(
+            encoding="utf-8", errors="replace"
+        ).splitlines():
+            if not raw_line.strip():
+                _flush()
+                stanza = {}
+                continue
+            if ":" in raw_line:
+                k, v = raw_line.split(":", 1)
+                stanza[k.strip().lower()] = v.strip()
+        _flush()
     except OSError:
         pass
-    return "Linux CPU"
+
+    fallback_logical = logical or (os.cpu_count() or 1)
+    return {
+        "cpu_model": model or "Linux CPU",
+        "cpu_sockets": len(sockets) if sockets else 1,
+        "cpu_cores": len(cores) if cores else fallback_logical,
+    }
+
+
+def _read_cpu_model() -> str:
+    return str(_read_cpu_topology()["cpu_model"])
+
+
+def _read_proc_nvidia_gpus(
+    gpus_dir: Path = Path("/proc/driver/nvidia/gpus"),
+) -> list[dict[str, str]]:
+    """Read NVIDIA GPU model and firmware status from /proc/driver/nvidia/gpus."""
+    gpus: list[dict[str, str]] = []
+    try:
+        if not gpus_dir.is_dir():
+            return gpus
+        for info_path in sorted(gpus_dir.glob("*/information")):
+            try:
+                text = info_path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            name = ""
+            firmware = ""
+            for line in text.splitlines():
+                if ":" not in line:
+                    continue
+                k, v = line.split(":", 1)
+                kl = k.strip().lower()
+                if kl == "model":
+                    name = v.strip()
+                elif kl == "gpu firmware":
+                    firmware = v.strip()
+            if name:
+                gpus.append({"name": name, "firmware": firmware})
+    except OSError:
+        pass
+    return gpus
 
 
 class LiveStatusCollector:
@@ -392,7 +467,10 @@ class LiveStatusCollector:
         self._boot_time = _read_boot_time()
         self._clk_tck = float(os.sysconf("SC_CLK_TCK"))
         self._hostname = socket.gethostname()
-        self._cpu_model = _read_cpu_model()
+        topo = _read_cpu_topology()
+        self._cpu_model = str(topo["cpu_model"])
+        self._cpu_sockets = int(topo["cpu_sockets"])
+        self._cpu_cores = int(topo["cpu_cores"])
         self._cpu_count = os.cpu_count() or 1
         self._started_epoch = time.time()
         self._seq = 0
@@ -402,6 +480,8 @@ class LiveStatusCollector:
         self._history: deque[dict[str, Any]] = deque(maxlen=history_len)
         self._recent_cache: list[dict[str, Any]] = []
         self._recent_cache_ts: float = 0.0
+        self._gpu_cache: tuple[dict[str, Any] | None, str, str] = (None, "", "")
+        self._gpu_cache_ts: float = 0.0
 
     def _detect_milk_bin_dir(self) -> Path | None:
         env_root = os.environ.get("MILK_INSTALL_ROOT") or os.environ.get("MILK_ROOT")
@@ -983,7 +1063,7 @@ class LiveStatusCollector:
 
         return result
 
-    def _collect_host_telemetry(self) -> dict[str, Any]:
+    def _collect_host_telemetry(self, *, min_gpu_poll_s: float = 0.0) -> dict[str, Any]:
         """Collect host CPU%, load average, RAM, and NVIDIA GPU telemetry."""
         cpu_pct: float | None = None
         try:
@@ -1025,39 +1105,81 @@ class LiveStatusCollector:
             pass
 
         gpu: dict[str, Any] | None = None
-        try:
-            res = subprocess.run(
-                [
-                    "nvidia-smi",
-                    "--query-gpu=name,utilization.gpu,utilization.memory,"
-                    "memory.used,memory.total,temperature.gpu,power.draw,"
-                    "clocks.current.sm",
-                    "--format=csv,noheader,nounits",
-                ],
-                capture_output=True,
-                text=True,
-                timeout=1.5,
-                check=False,
-            )
-            if res.returncode == 0 and res.stdout.strip():
-                cols = [c.strip() for c in res.stdout.strip().splitlines()[0].split(",")]
-                if len(cols) >= 8:
-                    gpu = {
-                        "name": cols[0],
-                        "util_pct": _safe_float(cols[1]),
-                        "mem_util_pct": _safe_float(cols[2]),
-                        "mem_used_mib": _safe_float(cols[3]),
-                        "mem_total_mib": _safe_float(cols[4]),
-                        "temp_c": _safe_float(cols[5]),
-                        "power_w": _safe_float(cols[6]),
-                        "sm_clock_mhz": _safe_float(cols[7]),
-                    }
-        except (OSError, subprocess.SubprocessError):
-            pass
+        gpu_detected_name = ""
+        smi_err = ""
+        now_mono = time.monotonic()
+        use_gpu_cache = (
+            min_gpu_poll_s > 0.0
+            and self._gpu_cache_ts > 0.0
+            and (now_mono - self._gpu_cache_ts) < min_gpu_poll_s
+        )
+        if use_gpu_cache:
+            gpu, gpu_detected_name, smi_err = self._gpu_cache
+        else:
+            try:
+                res = subprocess.run(
+                    [
+                        "nvidia-smi",
+                        "--query-gpu=name,utilization.gpu,utilization.memory,"
+                        "memory.used,memory.total,temperature.gpu,power.draw,"
+                        "clocks.current.sm",
+                        "--format=csv,noheader,nounits",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=5.0,
+                    check=False,
+                )
+                if res.returncode == 0 and res.stdout.strip():
+                    cols = [
+                        c.strip()
+                        for c in res.stdout.strip().splitlines()[0].split(",")
+                    ]
+                    if len(cols) >= 8:
+                        gpu = {
+                            "name": cols[0],
+                            "util_pct": _safe_float(cols[1]),
+                            "mem_util_pct": _safe_float(cols[2]),
+                            "mem_used_mib": _safe_float(cols[3]),
+                            "mem_total_mib": _safe_float(cols[4]),
+                            "temp_c": _safe_float(cols[5]),
+                            "power_w": _safe_float(cols[6]),
+                            "sm_clock_mhz": _safe_float(cols[7]),
+                        }
+                if gpu is None:
+                    raw_err = (res.stderr or "").strip() or (res.stdout or "").strip()
+                    if raw_err:
+                        smi_err = raw_err.splitlines()[0].strip()[:160]
+            except subprocess.TimeoutExpired:
+                smi_err = "nvidia-smi timed out"
+            except FileNotFoundError:
+                smi_err = ""
+            except (OSError, subprocess.SubprocessError) as exc:
+                smi_err = str(exc).splitlines()[0].strip()[:160]
 
-        return {
+            if gpu is None:
+                proc_gpus = _read_proc_nvidia_gpus()
+                if proc_gpus:
+                    names = [g["name"] for g in proc_gpus]
+                    uniq = list(dict.fromkeys(names))
+                    if len(uniq) == 1 and len(names) > 1:
+                        gpu_detected_name = f"{len(names)}x {uniq[0]}"
+                    else:
+                        gpu_detected_name = ", ".join(uniq)
+                    if any(g.get("firmware", "").upper() == "N/A" for g in proc_gpus):
+                        if not smi_err:
+                            smi_err = "GPU Firmware: N/A"
+                        elif "firmware" not in smi_err.lower():
+                            smi_err = f"{smi_err} (GPU Firmware: N/A)"
+
+            self._gpu_cache = (gpu, gpu_detected_name, smi_err)
+            self._gpu_cache_ts = time.monotonic()
+
+        host_info: dict[str, Any] = {
             "hostname": self._hostname,
             "cpu_model": self._cpu_model,
+            "cpu_sockets": self._cpu_sockets,
+            "cpu_cores": self._cpu_cores,
             "cpu_count": self._cpu_count,
             "cpu_pct": cpu_pct,
             "load_avg": [load_1m, load_5m, load_15m],
@@ -1065,6 +1187,12 @@ class LiveStatusCollector:
             "mem_total_gib": mem_total_gib,
             "gpu": gpu,
         }
+        if gpu is None:
+            if gpu_detected_name:
+                host_info["gpu_detected_name"] = gpu_detected_name
+            if smi_err and (gpu_detected_name or "nvml" in smi_err.lower()):
+                host_info["gpu_error"] = smi_err
+        return host_info
 
     def _scan_recent_runs(self, now_epoch: float) -> list[dict[str, Any]]:
         """Scan _work/ for recent completed simulation runs & match published site slugs."""
@@ -1222,7 +1350,8 @@ class LiveStatusCollector:
         self._seq += 1
         procs = self._scan_processes()
         active_runs = self._discover_active_simulations(procs, now_epoch)
-        host = self._collect_host_telemetry()
+        gpu_poll_s = 0.0 if active_runs else max(0.0, idle_interval_s - 1.0)
+        host = self._collect_host_telemetry(min_gpu_poll_s=gpu_poll_s)
         recent_runs = self._scan_recent_runs(now_epoch)
 
         primary: dict[str, Any] | None = None

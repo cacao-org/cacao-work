@@ -650,13 +650,35 @@
           '  <div class="live-bar-track"><div class="live-bar-fill fill-mem" style="width:' +
           Math.max(0, Math.min(100, vPct)).toFixed(1) + '%"></div></div>' +
           "</div>";
+      } else if (host.gpu_detected_name || host.gpu_error) {
+        var detName = host.gpu_detected_name || "NVIDIA GPU";
+        var errTxt = host.gpu_error || "Telemetry unavailable";
+        gpuHtml =
+          '<div class="live-meter-row live-gpu-warn">' +
+          '  <div class="live-meter-hdr">' +
+          "    <span><strong>GPU</strong> (" + esc(detName) + ")</span>" +
+          '    <span class="live-gpu-warn-badge">Telemetry Offline</span>' +
+          "  </div>" +
+          '  <div class="live-gpu-warn-detail">' + esc(errTxt) + "</div>" +
+          "</div>";
+      }
+
+      var cpuSockets = host.cpu_sockets != null ? Number(host.cpu_sockets) : 0;
+      var cpuCores = host.cpu_cores != null ? Number(host.cpu_cores) : 0;
+      var cpuThreads = host.cpu_count != null ? Number(host.cpu_count) : 0;
+      var cpuPrefix = cpuSockets > 1 ? (cpuSockets + "\u00d7 ") : "";
+      var cpuParen = " (\u2014 threads)";
+      if (cpuCores > 0 && cpuThreads > 0 && cpuCores !== cpuThreads) {
+        cpuParen = " (" + cpuCores + " cores / " + cpuThreads + " threads)";
+      } else if (cpuThreads > 0) {
+        cpuParen = " (" + cpuThreads + " threads)";
       }
 
       elHostPanel.innerHTML =
         "<h3>Host Hardware &amp; Compute</h3>" +
         '<div class="muted" style="font-size:0.8rem;margin-bottom:0.55rem;">' +
         "<code>" + esc(host.hostname || "\u2014") + "</code> \u00b7 " +
-        esc(host.cpu_model || "") + " (" + esc(host.cpu_count || "\u2014") + " threads)</div>" +
+        esc(cpuPrefix + (host.cpu_model || "")) + esc(cpuParen) + "</div>" +
         gpuHtml +
         '<div class="live-meter-row">' +
         '  <div class="live-meter-hdr"><span><strong>CPU Utilization</strong></span><span>' +
@@ -776,9 +798,14 @@
     });
     if (hwNote) {
       var last = hist.length ? hist[hist.length - 1] : null;
-      hwNote.textContent = last && last.w != null
-        ? ("Latest GPU power: " + Number(last.w).toFixed(1) + " W")
-        : "GPU / CPU utilization (%)";
+      if (last && last.w != null) {
+        hwNote.textContent = "Latest GPU power: " + Number(last.w).toFixed(1) + " W";
+      } else if (d && d.host && !d.host.gpu && d.host.gpu_error) {
+        hwNote.textContent =
+          "CPU utilization (%) \u00b7 GPU telemetry offline (" + d.host.gpu_error + ")";
+      } else {
+        hwNote.textContent = "GPU / CPU utilization (%)";
+      }
     }
   }
 

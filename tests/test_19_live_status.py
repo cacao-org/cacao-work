@@ -293,7 +293,11 @@ def test_live_dashboard_page_and_navbar_integration(repo_root: Path, tmp_path: P
 
     assert (pub / "assets" / "css" / "live.css").is_file()
     assert (pub / "assets" / "js" / "live_badge.js").is_file()
-    assert (pub / "assets" / "js" / "live_dashboard.js").is_file()
+    dash_js_path = pub / "assets" / "js" / "live_dashboard.js"
+    assert dash_js_path.is_file()
+    dash_js_txt = dash_js_path.read_text(encoding="utf-8")
+    assert "cpu_sockets" in dash_js_txt
+    assert "gpu_detected_name" in dash_js_txt
 
     fb_cfg = json.loads((site_dir / "firebase.json").read_text(encoding="utf-8"))
     assert fb_cfg["database"]["rules"] == "database.rules.json"
@@ -385,4 +389,137 @@ def test_ansi_stream_and_fps_list_parsing(repo_root: Path, tmp_path: Path) -> No
         }
         assert res1["optical"]["vis_final_sr"] == pytest.approx(0.82)
         assert res1["loops"]["stage1"]["loop_on"] is True
+
+
+def test_cpu_topology_multisocket_parsing(repo_root: Path, tmp_path: Path) -> None:
+    _import_live_modules(repo_root)
+    from live_status.collector import _read_cpu_topology  # noqa: PLC0415
+
+    cpuinfo = tmp_path / "cpuinfo"
+    blocks: list[str] = []
+    proc_idx = 0
+    for sock in (0, 1):
+        for core in (0, 1):
+            for _thread in (0, 1):
+                blocks.append(
+                    f"processor\t: {proc_idx}\n"
+                    "model name\t: AMD EPYC 9755 128-Core Processor\n"
+                    f"physical id\t: {sock}\n"
+                    f"core id\t\t: {core}\n"
+                )
+                proc_idx += 1
+    cpuinfo.write_text("\n".join(blocks), encoding="utf-8")
+    topo = _read_cpu_topology(cpuinfo)
+    assert topo["cpu_model"] == "AMD EPYC 9755 128-Core Processor"
+    assert topo["cpu_sockets"] == 2
+    assert topo["cpu_cores"] == 4
+
+    # Single-socket fallback without physical id lines.
+    fallback = tmp_path / "cpuinfo_fallback"
+    fallback.write_text(
+        "processor\t: 0\nmodel name\t: Fallback CPU\n\n"
+        "processor\t: 1\nmodel name\t: Fallback CPU\n",
+        encoding="utf-8",
+    )
+    topo_fb = _read_cpu_topology(fallback)
+    assert topo_fb["cpu_model"] == "Fallback CPU"
+    assert topo_fb["cpu_sockets"] == 1
+    assert topo_fb["cpu_cores"] == 2
+
+
+def test_host_telemetry_gpu_fallback_and_ok(repo_root: Path, tmp_path: Path) -> None:
+    LiveStatusCollector, _, _, _, _, _ = _import_live_modules(repo_root)
+    from live_status.collector import _read_proc_nvidia_gpus  # noqa: PLC0415
+
+    gpus_dir = tmp_path / "gpus"
+    gpu_info = gpus_dir / "0000:71:00.0" / "information"
+    gpu_info.parent.mkdir(parents=True)
+    gpu_info.write_text(
+        "Model: \t\t NVIDIA RTX PRO 6000 Blackwell Server Edition\n"
+        "GPU Firmware: \t N/A\n",
+        encoding="utf-8",
+    )
+    parsed = _read_proc_nvidia_gpus(gpus_dir)
+    assert parsed == [
+        {
+            "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+            "firmware": "N/A",
+        }
+    ]
+
+    collector = LiveStatusCollector(
+        repo_root=repo_root,
+        work_dir=tmp_path,
+        site_dir=tmp_path / "site",
+    )
+
+    class FakeSmiRes:
+        def __init__(self, rc: int, stdout: str, stderr: str = "") -> None:
+            self.returncode = rc
+            self.stdout = stdout
+            self.stderr = stderr
+
+    # Case A: nvidia-smi fails with "No devices were found" while /proc has GPU info.
+    with (
+        patch(
+            "subprocess.run",
+            return_value=FakeSmiRes(6, "No devices were found\n"),
+        ),
+        patch("live_status.collector._read_proc_nvidia_gpus", return_value=parsed),
+    ):
+        host_a = collector._collect_host_telemetry()
+    assert host_a["gpu"] is None
+    assert host_a["gpu_detected_name"] == "NVIDIA RTX PRO 6000 Blackwell Server Edition"
+    assert "No devices were found" in host_a["gpu_error"]
+    assert "GPU Firmware: N/A" in host_a["gpu_error"]
+
+    # Case B: nvidia-smi succeeds with valid 8-column CSV.
+    csv_line = (
+        "NVIDIA RTX PRO 6000 Blackwell Server Edition, "
+        "42, 15, 2048, 97887, 51, 145.5, 2100\n"
+    )
+    with patch("subprocess.run", return_value=FakeSmiRes(0, csv_line)):
+        host_b = collector._collect_host_telemetry()
+    assert host_b["gpu"]["name"] == "NVIDIA RTX PRO 6000 Blackwell Server Edition"
+    assert host_b["gpu"]["util_pct"] == pytest.approx(42.0)
+    assert "gpu_error" not in host_b
+    assert "gpu_detected_name" not in host_b
+
+
+def test_host_telemetry_gpu_cache_and_timeout(repo_root: Path, tmp_path: Path) -> None:
+    LiveStatusCollector, _, _, _, _, _ = _import_live_modules(repo_root)
+    collector = LiveStatusCollector(
+        repo_root=repo_root,
+        work_dir=tmp_path,
+        site_dir=tmp_path / "site",
+    )
+
+    class FakeSmiRes:
+        def __init__(self, stdout: str) -> None:
+            self.returncode = 0
+            self.stdout = stdout
+            self.stderr = ""
+
+    csv_line = (
+        "NVIDIA RTX PRO 6000 Blackwell Server Edition, "
+        "12, 3, 512, 97887, 30, 61.5, 997\n"
+    )
+    timeouts: list[float] = []
+
+    def fake_run(_cmd, **kwargs):
+        timeouts.append(float(kwargs.get("timeout", 0.0)))
+        return FakeSmiRes(csv_line)
+
+    with patch("subprocess.run", side_effect=fake_run) as mock_run:
+        first = collector._collect_host_telemetry(min_gpu_poll_s=10.0)
+        second = collector._collect_host_telemetry(min_gpu_poll_s=10.0)
+        assert mock_run.call_count == 1
+        assert len(timeouts) == 1
+        assert timeouts[0] >= 5.0
+        assert first["gpu"]["name"] == "NVIDIA RTX PRO 6000 Blackwell Server Edition"
+        assert second["gpu"] == first["gpu"]
+
+        third = collector._collect_host_telemetry(min_gpu_poll_s=0.0)
+        assert mock_run.call_count == 2
+        assert third["gpu"] == first["gpu"]
 

@@ -504,6 +504,27 @@ canvas.live-spark-canvas {
   margin-bottom: 0.25rem;
 }
 
+.live-gpu-warn {
+  padding: 0.52rem 0.7rem;
+  border-radius: 8px;
+  border: 1px solid var(--warn);
+  background: var(--warn-soft);
+}
+
+.live-gpu-warn-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--cat-calibration-text);
+}
+
+.live-gpu-warn-detail {
+  font-size: 0.78rem;
+  color: var(--cat-calibration-text);
+  font-family: var(--font-mono);
+}
+
 .live-fps-chips {
   display: flex;
   flex-wrap: wrap;

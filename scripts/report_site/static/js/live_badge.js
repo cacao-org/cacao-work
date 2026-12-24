@@ -221,6 +221,11 @@
         "<span>GPU: <strong>" + escHtml(gpu.name.replace(" Server Edition", "")) + "</strong>" +
         (gpu.util_pct != null ? " (" + Number(gpu.util_pct).toFixed(0) + "%)" : "") + "</span>"
       );
+    } else if (host.gpu_detected_name) {
+      var shortGpu = String(host.gpu_detected_name).replace(" Server Edition", "");
+      metaParts.push(
+        "<span>GPU: <strong>" + escHtml(shortGpu) + "</strong> (telemetry offline)</span>"
+      );
     }
     if (rec && rec.slug) {
       var recLink = rec.published
