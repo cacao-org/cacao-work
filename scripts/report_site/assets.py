@@ -209,6 +209,13 @@ def write_search_index_js(
             "summary": "Matrix-free Gauss-Newton CG, quadrant-isolated V-spider Laplacian & prolongation, coarse halo propagation, and RTI",
         },
         {
+            "title": "Cal-FFT-GN — Null-Space R_null Regularization & wfsRecGain/wfsRecVar PSFR Telemetry",
+            "path": "cal-fft-gn/index.html#rnull-regularization",
+            "kind": "Guide",
+            "domain": "Wavefront Control & Prediction",
+            "summary": "Null-space projected R_null = P_perp^T L_quad P_perp (DEFAULT-F-NULL, reg_mode=1), flux-invariant unity optical gain, and analytical Fisher noise covariance for mlt.psfrecon",
+        },
+        {
             "title": "Cal-FFT-GN — C11/AVX-512 Engine & pyWFSfft FPS Parameter Reference",
             "path": "cal-fft-gn/index.html#c-avx512-unit",
             "kind": "Guide",

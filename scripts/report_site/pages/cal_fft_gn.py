@@ -171,29 +171,36 @@ def _render_hero_and_toc(lk: _CalFftLinker) -> str:
         if "ao3k_scexao_2stage_fourier" in lk.staged_slugs
         else "../simulations/index.html"
     )
+    rnull_href = (
+        "../ao3k_scexao_2stage_fourier_rnull/index.html"
+        if "ao3k_scexao_2stage_fourier_rnull" in lk.staged_slugs
+        else "../simulations/index.html"
+    )
     return (
         '<section class="hero-banner">\n'
         '<div class="badge-row">'
         '<span class="domain-badge domain-wavefront-control">Wavefront Control &amp; Reconstruction</span>'
         '<span class="metric-pill metric-pill-accent">Algorithm Guide &amp; Reference</span>'
-        '<span class="metric-pill">Cal-FFT-GN &middot; cacao-fpsexec-pywfsfft &middot; DEFAULT-F</span>'
+        '<span class="metric-pill">Cal-FFT-GN &middot; cacao-fpsexec-pywfsfft &middot; DEFAULT-F &amp; DEFAULT-F-NULL</span>'
         "</div>\n"
         "<h1>Cal-FFT-GN: Calibrated 2D-FFT Gauss-Newton Pyramid WFS Reconstructor</h1>\n"
         "<p>Complete technical reference for CACAO's nonlinear Fourier-optics Pyramid Wavefront "
         "Sensor (PyWFS) reconstructor&mdash;a drop-in replacement for linear matrix-vector "
         "multiplication (<code>wfs2cmodeval</code>) that directly inverts the calibrated "
         "diffractive forward model with exact Poisson&ndash;RON Fisher weighting, joint "
-        "super-Nyquist incoherent halo estimation, quadrant-isolated Subaru V-spider "
-        "regularization, and C11/AVX-512 real-time execution.</p>\n"
+        "super-Nyquist incoherent halo estimation, quadrant-isolated Subaru V-spider &amp; "
+        "null-space (<code>R_null</code>) regularization with explicit "
+        "<code>wfsRecGain</code>/<code>wfsRecVar</code> telemetry, and C11/AVX-512 real-time execution.</p>\n"
         '<div class="kpi-grid">'
-        + kpi_card("On-Sky Optical Gain", "0.965 / 0.943", "Stg1 / Stg2 selfRM (vs 0.79 / 0.61 MVM)")
+        + kpi_card("On-Sky Optical Gain", "0.965 / 0.943", "Stg1 / Stg2 selfRM (1.000 flux-invariant with R_null)")
         + kpi_card("Vis Science Strehl", "49.75% Long-Exp", "+1.28% overall · +2.4% in R2 (62.9%)")
         + kpi_card("Coro Dark Hole", "−7.4% / −19%", "5–20 λ/D mean / 15 λ/D vs Linear MVM")
         + kpi_card("AVX-512 Solve Speed", "0.32–1.47 ms", "120×120 & 160×160 C11 zero-alloc engine")
         + "</div>\n"
         '<div class="hero-actions">'
         f'<a class="btn" href="{deff_href}">Inspect DEFAULT-F Run &rarr;</a>'
-        '<a class="btn btn-secondary" href="#forward-model">Forward Optics &amp; Halo Math</a>'
+        f'<a class="btn btn-secondary" href="{rnull_href}">Inspect DEFAULT-F-NULL (R_null) &rarr;</a>'
+        '<a class="btn btn-secondary" href="#rnull-regularization">Null-Space R_null &amp; PSFR Telemetry</a>'
         '<a class="btn btn-secondary" href="#c-avx512-unit">FPS Parameters &amp; C11 Engine</a>'
         '<a class="btn btn-secondary" href="#commissioning">Running &amp; Tuning</a>'
         '<a class="btn btn-secondary" href="../predictive-control/index.html">Predictive Control Guide</a>'
@@ -203,12 +210,12 @@ def _render_hero_and_toc(lk: _CalFftLinker) -> str:
         '<span class="toc-label">Jump to:</span>'
         '<a class="toc-chip" href="#motivation">1. Why Cal-FFT-GN?</a>'
         '<a class="toc-chip" href="#forward-model">2. Forward Model &amp; Halo &alpha;</a>'
-        '<a class="toc-chip" href="#multigrid-solver">3. Multi-Grid TURBO &amp; Spider Reg</a>'
+        '<a class="toc-chip" href="#multigrid-solver">3. Multi-Grid TURBO &amp; R_null</a>'
         '<a class="toc-chip" href="#calibration">4. Offline Calibration</a>'
         '<a class="toc-chip" href="#c-avx512-unit">5. C11/AVX-512 &amp; FPS Reference</a>'
         '<a class="toc-chip" href="#eof-petal-synergy">6. EOF &amp; Petaling Synergy</a>'
-        '<a class="toc-chip" href="#validation">7. DEFAULT vs DEFAULT-F Validation</a>'
-        '<a class="toc-chip" href="#commissioning">8. Running, Tuning &amp; Troubleshooting</a>'
+        '<a class="toc-chip" href="#validation">7. Validation</a>'
+        '<a class="toc-chip" href="#commissioning">8. Running &amp; Tuning</a>'
         '<a class="toc-chip" href="#references">9. Sources &amp; Links</a>'
         "</nav>"
     )
@@ -393,6 +400,45 @@ def _render_sec3_multigrid(lk: _CalFftLinker) -> str:
         "only active coarse corners belonging to the same quadrant as the target fine pixel, "
         "keeping V-spider step edges razor-sharp across the multi-grid handoff.</li>\n"
         "</ul>\n"
+        '<h3 id="rnull-regularization">Null-Space Projected Regularization (<code>R_null</code>, '
+        "<code>reg_mode = 1</code>) &amp; Explicit <code>wfsRecGain</code>/<code>wfsRecVar</code> Contract</h3>\n"
+        "<p>Pixel-space Laplacian regularization (<code>reg_mode = 0</code>) penalizes controlled "
+        "high-order DM modes with a spatial-frequency- and flux-dependent shrinkage "
+        "<code>H_reg(k, &Phi;) = I_F / (I_F + &lambda;_lap k&sup4;)</code>. While gentle at bright "
+        "magnitudes (<code>R = 8</code>), this hidden damping collapses optical gain at faint "
+        "magnitudes (<code>R = 9.5&ndash;11</code>), biases high-k spatial PSDs for PSF "
+        "reconstruction (PSFR), and hides noise/bandwidth trade-offs from <code>mfilt</code>.</p>\n"
+        "<p>Enabling <strong><code>reg_mode = 1</code> (<code>DEFAULT-F-NULL</code>)</strong> "
+        "replaces the pixel Laplacian with a strict <strong>null-space projected regularizer</strong> "
+        "built during calibration from the orthonormal controlled DM subspace <code>Q_dm</code> "
+        "(<code>P_perp = I &minus; Q_dm Q_dm<sup>T</sup></code>):</p>\n"
+        '<div class="pcg-eq-box">'
+        '<span class="pcg-eq-lbl">Null-Space Regularizer R_null &amp; Explicit Live Telemetry Streams</span>'
+        "Null-space operator:    R_null          = P_perp<sup>T</sup> L_quad P_perp  =  B_null<sup>T</sup> B_null   (R_null &middot; Q_dm = 0 identically)\n"
+        "Normal equations:       [ J<sup>T</sup> W J + &lambda;_null R_null + R_mod(&Phi;) + &lambda;_L2 I ] &delta;&phi;  =  &minus;g\n"
+        "Live modal gain:        aolN_wfsRecGain[m] = H_reg[m] = F_m / (F_m + &lambda;_mod,m)     (1.000 identically when faint floor = 0)\n"
+        "Live Fisher variance:   aolN_wfsRecVar[m]  = &sigma;&sup2;_m(&Phi;, &alpha;) = mode_nvar[m] / (&Phi; (1&minus;&alpha;)&sup2;) &middot; H_reg[m]&sup2;\n"
+        "Downstream contracts:   modalfilter (PSOL: modevalWFS / recgain) &middot; modalog &middot; mlt.psfrecon (exact analytical denoising)"
+        "</div>\n"
+        "<ul>\n"
+        "<li><strong>Zero in-band bias &amp; flux-invariant optical gain:</strong> Because "
+        "<code>R_null</code> acts strictly on uncontrolled super-DM null-space modes (blocking "
+        "aliasing and edge ringing), all controlled modes have exact <strong>unity optical gain "
+        "<code>H_reg = 1.000</code></strong> across seeing and star magnitudes&mdash;remaining flat "
+        "down to <code>R = 9.5&ndash;11.0</code> where legacy Laplacian gain collapses by 32&ndash;78%.</li>\n"
+        "<li><strong>Clean separation of sensing vs. temporal control:</strong> All photon-noise "
+        "roll-off lives explicitly in <code>mfilt</code> (<code>mgainfact</code> / "
+        "<code>MGAIN_ALPHA</code>), where <code>mfilt</code>, <code>EOF</code>, and "
+        "<code>mlt.aoopt</code> observe and optimize it directly.</li>\n"
+        "<li><strong>Exact analytical noise covariance for PSFR:</strong> Publishing "
+        "<code>aolN_wfsRecVar</code> lets <code>mlt.psfrecon</code> apply exact modal Wiener "
+        "shrinkage (<code>noise_src=analytical_recvar</code>) instead of empirical temporal "
+        "4th-difference (<code>d4/70</code>) estimation, which fails on EOF-whitened closed-loop "
+        "residuals.</li>\n"
+        "<li><strong>FP16-tiled AVX-512 kernel:</strong> Applying <code>R_null</code> via "
+        "FP16-packed <code>B_null</code> adds only <code>15&ndash;38 &mu;s</code> per CG iteration "
+        "and preserves exact symmetry (<code>&lt;1e-5</code>) within 1&ndash;2 kHz AO budgets.</li>\n"
+        "</ul>\n"
         "<h3>Multi-Grid Cold TURBO vs. Hot-Start RTI Modes</h3>\n"
         '<div class="table-wrap" data-sortable="1">'
         "<table><thead><tr>"
@@ -550,6 +596,8 @@ def _render_sec4_calibration(lk: _CalFftLinker) -> str:
         "<tr><td><code>mfoc_{re,im}_{f,c}.fits</code></td><td><code>N&sup2;, (N/2)&sup2;</code> (<code>160&sup2;/80&sup2;</code>, <code>120&sup2;/60&sup2;</code>)</td><td>FFT-ordered subpixel pyramid mask <code>H_pyr</code> (pre-scaled by <code>1/N&sup2;</code> in C)</td></tr>"
         "<tr><td><code>pg_{f,c}.fits</code>, <code>i_inc_{f,c}.fits</code></td><td><code>N&sup2;, (N/2)&sup2;</code></td><td>Unit-flux calibrated pixel gain <code>p_g</code> &amp; super-Nyquist incoherent halo template</td></tr>"
         "<tr><td><code>p2m.fits</code>, <code>m2p.fits</code></td><td><code>[M &times; N_pup]</code> (<code>1725&times;4084</code> / <code>1035&times;2348</code>)</td><td>Exact phase-to-mode projector (<code>&phi;_rad &rarr; modevalWFS</code>) &amp; forward basis</td></tr>"
+        "<tr><td><code>b_null.fits</code>, <code>q_dm.fits</code>, <code>rnull_diag.fits</code></td><td><code>[N_pup &times; N_null]</code>, <code>[N_pup &times; M]</code>, <code>[N_pup]</code></td><td>Orthonormal DM subspace <code>Q_dm</code> &amp; null-space regularizer factor <code>B_null</code> + diagonal for <code>reg_mode=1</code> (<code>R_null</code>)</td></tr>"
+        "<tr><td><code>mode_fish.fits</code>, <code>mode_nvar.fits</code></td><td><code>[M]</code> float32</td><td>Unit-flux modal Fisher sensitivity &amp; analytical noise variance feeding live <code>aolN_wfsRecGain</code> &amp; <code>aolN_wfsRecVar</code></td></tr>"
         "<tr><td><code>cal_meta.json</code></td><td>JSON summary</td><td><code>n_islands</code>, <code>pup_sep_{x,y}</code>, <code>flat_corr</code>, Jacobian gain stats, plate params, and wall timing</td></tr>"
         "</tbody></table></div>"
     )
@@ -559,25 +607,35 @@ def _render_sec5_c_engine(lk: _CalFftLinker) -> str:
     fps_specs = [
         (".inwfs", "aol1_imWFS0", "INIT", "Input dark-subtracted positive WFS intensity stream (<code>N&times;N</code>).", "Always feed dark-subtracted positive counts (<code>aolN_imWFS0</code>), never mean-subtracted <code>imWFS2</code>."),
         (".outcoeff", "aol1_modevalWFS", "INIT", "Output modal WFS coefficients (<code>M&times;1</code>) drop-in for <code>mfilt</code>.", "Directly replaces <code>wfs2cmodeval-&lt;N&gt;</code>; zero downstream rewiring required."),
+        (".outrecgain", "aol1_wfsRecGain", "INIT", "Output live modal reconstructor transfer <code>H_reg[m]</code> (<code>M&times;1</code>).", "Consumed by <code>modalfilter</code> (PSOL/ZPO scaling), <code>modalog</code>, and <code>mlt.psfrecon</code>; identically <code>1.000</code> in pure <code>R_null</code>."),
+        (".outrecvar", "aol1_wfsRecVar", "INIT", "Output live analytical modal Fisher noise variance <code>&sigma;&sup2;_m</code> (<code>M&times;1</code>).", "Consumed directly by <code>mlt.psfrecon</code> (<code>noise_src=analytical_recvar</code>) for unbiased PSF reconstruction."),
         (".caldir", "../conf/pywfsfft", "INIT", "External calibration directory written by <code>cacao-fpsexec-pywfsfftcal</code>.", "Generated via <code>cacao-pyrwfs-fftcal</code> / <code>pyrwfs.fftcal</code> (strictly decoupled from C source)."),
-        (".nthreads", "4", "INIT", "Worker threads in the persistent same-CCD spin-barrier pool.", "Set <code>6</code> on Stage 1 (<code>160&times;160</code>: 1.47 ms Cold / 0.61 ms RTI). On small <code>120&times;120</code> grids, <code>1</code> thread avoids barrier overhead (0.75 ms Cold / 0.32 ms RTI)."),
+        (".nthreads", "4", "INIT", "Worker threads in the persistent same-CCD spin-barrier pool.", "Set <code>6</code> on Stage 1 (<code>160&times;160</code>: 1.47 ms Cold / 0.61 ms RTI) or <code>8</code> with <code>R_null</code> FP16-tiled kernel."),
         (".base_cpu", "-1", "INIT", "Base CPU core for thread pinning (<code>-1</code> = auto per loopindex, <code>-2</code> = off).", "Keep <code>-1</code> so Stage 1 pins to CCD cores 32..37 and Stage 2 to 40..45 without cross-CCD cache bounces."),
-        (".hotstart_mode", "1", "LIVE", "<code>0</code> = Cold TURBO, <code>1</code> = PSOL DM Hot-Start RTI, <code>2</code> = EOF-Guided RTI.", "<code>DEFAULT-F</code> uses <code>0</code> (Cold TURBO) for maximum stability &amp; zero memory bias; use <code>1</code> or <code>2</code> when strict &lt;0.5 ms wall latency is required."),
-        (".n_gn_c", "3", "LIVE", "Coarse 2&times;2-binned Gauss-Newton outer iterations (Cold TURBO).", "<code>DEFAULT-F</code> uses <code>4</code> (4&times;3 coarse) for wide capture range across <code>&plusmn;2.5 rad</code> steps."),
+        (".hotstart_mode", "1", "LIVE", "<code>0</code> = Cold TURBO, <code>1</code> = PSOL DM RTI, <code>2</code> = EOF RTI, <code>3</code> = Temporal RTI.", "<code>DEFAULT-F</code> &amp; <code>DEFAULT-F-NULL</code> use <code>0</code> (Cold TURBO) for zero temporal lag bias on EOF-whitened residuals."),
+        (".reg_mode", "0", "LIVE", "Regularizer selector: <code>0</code> = legacy pixel Laplacian, <code>1</code> = null-space <code>R_null</code>.", "Set <code>1</code> (<code>DEFAULT-F-NULL</code>) for zero in-band bias, flux-invariant optical gain, and exact PSFR noise telemetry."),
+        (".lam_null", "0.35", "LIVE", "Null-space projected Laplacian weight <code>R_null = P_perp^T L_quad P_perp</code> (<code>reg_mode=1</code>).", "<code>DEFAULT-F-NULL</code> uses <code>0.35</code>; damps super-DM aliasing &amp; edge ringing with zero controlled-mode bias."),
+        (".faint_noise_max_rad", "0.0", "LIVE", "Optional faint-star modal noise floor [rad RMS] activating explicit <code>R_mod(&Phi;)</code> (<code>0</code> = off).", "Keep <code>0.0</code> for pure unity-gain <code>R_null</code>; set e.g. <code>0.35</code> on ultra-faint targets to cap per-mode noise while publishing exact <code>H_reg</code>."),
+        (".ws_jacobi", "2", "LIVE", "Branch-safe intra-quadrant Jacobi smoothing passes on warm-start <code>&phi;_init</code>.", "Used when <code>reg_mode=1</code> &amp; <code>hotstart_mode &gt; 0</code>; suppresses high-k warm-start noise without crossing spiders."),
+        (".ws_ema", "0.0", "LIVE", "Optional faint-star warm-start EMA blend weight on <code>&phi;_init</code> (<code>0</code> = off).", "Keep <code>0.0</code> in Cold TURBO; set <code>0.3&ndash;0.5</code> only for faint-star RTI warm starts."),
+        (".n_gn_c", "3", "LIVE", "Coarse 2&times;2-binned Gauss-Newton outer iterations (Cold TURBO).", "<code>DEFAULT-F</code> uses <code>4</code>; <code>DEFAULT-F-NULL</code> uses <code>2</code> (2&times;3 coarse &rarr; 2&times;3 fine)."),
         (".n_cg_c", "3", "LIVE", "Coarse preconditioned CG inner iterations per GN step.", "<code>3</code> is the Pareto sweet spot (diminishing returns beyond 4 CG steps)."),
-        (".n_gn_f_cold", "2", "LIVE", "Fine full-grid Gauss-Newton iterations after coarse prolongation.", "<code>2</code> iterations reach <code>&chi;&sup2;_&nu; &approx; 0.87&ndash;1.06</code> once coarse halo <code>&alpha;_c</code> is propagated."),
+        (".n_gn_f_cold", "2", "LIVE", "Fine full-grid Gauss-Newton iterations after coarse prolongation.", "<code>2</code> iterations reach <code>&chi;&sup2;_&nu; &approx; 0.85&ndash;1.06</code> once coarse halo <code>&alpha;_c</code> is propagated."),
         (".n_cg_f_cold", "3", "LIVE", "Fine preconditioned CG inner iterations (Cold TURBO).", "Keep at <code>3</code>; matches 4&ndash;6% noise-limited precision on 15k&ndash;22k ph/fr."),
         (".n_gn_rti", "1", "LIVE", "Fine Gauss-Newton iterations in Hot-Start RTI mode.", "<code>1</code> GN step suffices when <code>&Delta;&phi;</code> between frames is &lt;0.3 rad."),
         (".n_cg_rti", "2", "LIVE", "Fine preconditioned CG inner iterations in Hot-Start RTI mode.", "Use <code>3</code> (<code>--fft-ncg-rti 3</code>) for clean high-order convergence."),
-        (".lam_lap", "0.50", "LIVE", "Quadrant-isolated spider-aware Laplacian regularization weight.", "<code>DEFAULT-F</code> uses <code>2.20</code> on both stages (matched to 16k&ndash;22k ph/fr Fisher scale; lower to <code>0.8&ndash;1.2</code> on brighter stars &gt;100k ph/fr)."),
-        (".lam_l2", "0.01", "LIVE", "Weak L2 phase damping weight (stabilizes edge/piston nullspace).", "<code>DEFAULT-F</code> uses <code>0.015</code>; keep tiny (<code>0.01&ndash;0.03</code>) so low-order modes stay unbiased."),
+        (".lam_lap", "0.50", "LIVE", "Quadrant-isolated spider-aware Laplacian regularization weight (<code>reg_mode=0</code>).", "<code>DEFAULT-F</code> uses <code>2.20</code> on both stages (ignored in fine <code>R_null</code> mode <code>reg_mode=1</code>)."),
+        (".lam_l2", "0.01", "LIVE", "Weak L2 phase damping weight (stabilizes edge/piston nullspace).", "<code>DEFAULT-F</code> uses <code>0.015</code>; <code>DEFAULT-F-NULL</code> lowers to <code>0.002</code>."),
         (".ron_e", "0.50", "LIVE", "Detector readout noise [e&minus; RMS] in Poisson&ndash;RON Fisher variance.", "Match camera RON (<code>0.5 e&minus;</code> for OCAM2K/CRED1-class EMCCD/eAPD)."),
         (".use_alpha", "ON", "LIVE", "Jointly estimate super-Nyquist incoherent halo fraction <code>&alpha;</code>.", "<strong>Keep ON</strong> on all on-sky loops; essential for Stage-2 Vis PyWFS optical-gain immunity and coarse capture."),
+        (".flux_conserve", "ON", "LIVE", "Conserve detector flux across finite focal-mask spill (~4% aberrated loss).", "<strong>Keep ON</strong> in <code>DEFAULT-F-NULL</code>; prevents aberrated energy loss from biasing <code>&alpha;</code> and optical gain."),
         (".alpha_ema", "0.04", "LIVE", "Causal EMA smoothing rate for <code>&alpha;</code> (<code>1.0</code> = instant per-frame).", "<code>0.04</code> (~25-frame window) eliminates poke/photon jitter while tracking regime shifts in ~20 ms."),
         (".chi2_cold_thr", "3.0", "LIVE", "Reduced-<code>&chi;&sup2;_&nu;</code> threshold triggering Cold TURBO rescue in RTI mode.", "Use <code>2.0</code> in Hot-Start RTI so sudden petal wraps or gusts immediately invoke Cold TURBO."),
         (".pub_phi", "OFF", "LIVE", "Publish full 2D reconstructed pupil phase <code>&phi;̂</code> [rad] to <code>.outphi</code>.", "Enable (<code>--fft-pub-phi</code>) for live pupil diagnostics or wavefront-telemetry recording."),
-        (".out.chi2", "0.0", "OUTPUT", "Post-solve reduced Poisson&ndash;RON <code>&chi;&sup2;_&nu;</code> (EMA).", "Healthy closed-loop target: <strong>0.85&ndash;1.15</strong>. Sustained <code>&gt; 2.0</code> flags pupil shift, wrong dark, or calibration mismatch."),
-        (".out.coh_sr", "1.0", "OUTPUT", "Jointly estimated high-frequency coherent Strehl <code>1 &minus; &alpha;</code>.", "Tracks super-Nyquist halo in real time (<code>~0.95&ndash;1.00</code> Stage 1 J-band, <code>~0.66&ndash;0.88</code> Stage 2 Vis)."),
+        (".solve_amp", "OFF", "LIVE", "Jointly solve pupil log-amplitude scintillation <code>&chi;</code> alongside phase.", "Enable (<code>--fft-solve-amp</code>) with <code>.pub_amp=ON</code> when scintillation telemetry is needed for PSFR."),
+        (".out.chi2", "0.0", "OUTPUT", "Post-solve reduced Poisson&ndash;RON <code>&chi;&sup2;_&nu;</code> (EMA).", "Healthy closed-loop target: <strong>0.80&ndash;1.15</strong>. Sustained <code>&gt; 2.0</code> flags pupil shift, wrong dark, or calibration mismatch."),
+        (".out.coh_sr", "1.0", "OUTPUT", "Jointly estimated high-frequency coherent Strehl <code>1 &minus; &alpha;</code>.", "Tracks super-Nyquist halo in real time (<code>~0.95&ndash;1.00</code> Stage 1 J-band, <code>~0.66&ndash;0.92</code> Stage 2 Vis)."),
+        (".out.recgain_med", "1.0", "OUTPUT", "Median live modal reconstructor transfer <code>H_reg</code> across controlled modes.", "Reads <code>1.0000</code> in pure <code>R_null</code> (<code>DEFAULT-F-NULL</code>); drops below 1 only if faint-star <code>R_mod</code> activates."),
         (".out.dt_us", "0.0", "OUTPUT", "EMA per-frame wall solve time [&mu;s].", "Monitors real-time compute headroom directly inside <code>milk-fps-info</code> and <code>COMPUTE_REPORT.md</code>."),
     ]
     return (
@@ -707,6 +765,32 @@ def _render_sec7_validation(lk: _CalFftLinker) -> str:
         "<tr><td><strong>Stage-1 Petal-Unwrap Control (<code>3:1@3.0</code>)</strong></td><td><code>5</code> jumps (<code>1</code> rb, 2 warmup wraps)</td><td><strong><code>1</code> jump</strong> (<code>0</code> rb, <code>0</code> aborts, <code>30 ms</code>)</td><td><span class='pcg-tag-ok'>Flawless 60 s stability</span></td></tr>"
         "<tr><td>PyWFS Reduced <code>&chi;&sup2;_&nu;</code> / Coherent SR</td><td>N/A (linear MVM)</td><td>Stg1 <code>0.87 / 1.000</code> &middot; Stg2 <code>1.06 / 0.861</code></td><td>Exact Poisson noise floor</td></tr>"
         "</tbody></table></div>\n"
+        "<h3>Null-Space Regularization (<code>DEFAULT-F-NULL</code>), Faint-Star Flux Invariance &amp; Analytical PSFR</h3>\n"
+        "<p>Under the current <code>D = 170 &mu;m</code> IP-S cone FPM + closed-loop Stage-3 LLOWFS "
+        "configuration, "
+        f"{lk.report('ao3k_scexao_2stage_fourier_rnull', 'DEFAULT-F-NULL (ao3k_scexao_2stage_fourier_rnull)')} "
+        "enables <code>reg_mode = 1</code> (<code>R_null</code>, <code>lam_null = 0.35</code>, "
+        "<code>flux_conserve = ON</code>), moving high-order photon-noise damping out of the "
+        "reconstructor into explicit <code>mfilt</code> modal gains (<code>MGAIN_ALPHA = 3.80</code>) "
+        "and publishing exact live <code>aolN_wfsRecGain</code> and <code>aolN_wfsRecVar</code> "
+        "telemetry:</p>\n"
+        '<div class="table-wrap" data-sortable="1">'
+        "<table><thead><tr>"
+        "<th>30 s Closed-Loop Metric (170 &mu;m Cone FPM)</th>"
+        "<th><code>DEFAULT</code> (MVM)</th>"
+        "<th><code>DEFAULT-F</code> (Laplacian)</th>"
+        "<th><code>DEFAULT-F-NULL</code> (<code>R_null</code>)</th>"
+        "</tr></thead><tbody>"
+        "<tr><td><strong>Post-SCExAO Total WF RMS (30 s)</strong></td><td><code>159.4 nm</code></td><td><code>114.5 nm</code></td><td><strong><code>108.5 nm</code></strong> (<span class='pcg-tag-ok'>&minus;6.0 nm vs F</span>)</td></tr>"
+        "<tr><td><strong>R1 (0.92&quot;, 1.35&times; Wind) Final WFE</strong></td><td><code>237.7 nm</code></td><td><code>145.2 nm</code></td><td><strong><code>122.4 nm</code></strong> (<span class='pcg-tag-ok'>&minus;22.8 nm vs F</span>)</td></tr>"
+        "<tr><td>Stage-1 Petal-Unwrap (<code>3:1@3.0</code>)</td><td><code>4</code> jumps (<code>0</code> rb)</td><td><code>3</code> jumps (<code>0</code> rb)</td><td><strong><code>1</code> jump</strong> (<code>70 ms</code>, <code>0</code> rb)</td></tr>"
+        "<tr><td>Stage-1 / Stage-2 <code>selfRM</code> On-Sky <code>g_opt</code></td><td><code>0.79 / 0.61</code></td><td><code>0.965 / 0.943</code></td><td><strong><code>1.008 / 0.948</code></strong> (High <code>0.947 / 0.956</code>)</td></tr>"
+        "<tr><td>Live Reconstructor Gain <code>recgain_med</code></td><td>N/A</td><td><code>&lt; 1</code> (flux-dependent)</td><td><strong><code>1.0000</code></strong> (both stages, exact)</td></tr>"
+        "<tr><td>Coro 5&sigma; Speckle @ 3 / 5 / 10 &lambda;/D</td><td><code>4.33e-4</code> / <code>3.33e-4</code> / <code>8.01e-5</code></td><td><code>4.15e-4</code> / <code>2.81e-4</code> / <code>6.70e-5</code></td><td><strong><code>4.10e-4</code></strong> / <strong><code>2.56e-4</code></strong> / <code>6.75e-5</code></td></tr>"
+        "<tr><td>Stage-2 <code>modalwhite</code> Recov WFE</td><td><code>1.9 nm (2.0%)</code></td><td><code>1.9 nm (1.6%)</code></td><td><strong><code>1.7 nm (0.9%)</code></strong></td></tr>"
+        "<tr><td>Faint-Star <code>selfRM</code> High-Order <code>g_opt</code> (<code>R = 9.5 / 11.0</code>)</td><td>Collapses</td><td><code>0.68 / 0.22</code> (Laplacian shrinkage)</td><td><strong><code>0.98 / 0.76</code></strong> (<span class='pcg-tag-ok'>+44% / 3.4&times;</span>)</td></tr>"
+        "<tr><td>Analytical PSFR (<code>mlt.psfrecon</code>, <code>noise_src=analytical_recvar</code>)</td><td>Temporal <code>d4/70</code></td><td>Temporal <code>d4/70</code> (<code>56 nm</code> fake noise)</td><td><strong>Exact <code>31.0 nm</code> Fisher noise</strong> (<span class='pcg-tag-ok'>&minus;13% Vis / &minus;5% NIR halo err</span>)</td></tr>"
+        "</tbody></table></div>\n"
         + _render_figure(
             "cal_fft_gn_optical_gain_vs_mvm.png",
             "Head-to-head 30 s closed-loop comparison of DEFAULT (Linear MVM) vs. DEFAULT-F "
@@ -731,25 +815,34 @@ def _render_sec8_commissioning(lk: _CalFftLinker) -> str:
         '<h2 id="commissioning">8. Running <code>DEFAULT-F</code>, Tuning &amp; Troubleshooting '
         f'{render_section_badges(["loop_operation", "calibration"])}</h2>\n'
         "<h3>One-Command End-to-End Reproduction</h3>\n"
-        "<p>Run the exact published <code>DEFAULT-F</code> simulation (reusing existing response "
+        "<p>Run either the baseline <code>DEFAULT-F</code> (pixel Laplacian) or the unbiased "
+        "<code>DEFAULT-F-NULL</code> (null-space <code>R_null</code> + explicit "
+        "<code>wfsRecGain</code>/<code>wfsRecVar</code>) simulation (reusing existing response "
         "matrices from <code>_work/ao3k_scexao_rm</code>, or omit <code>--load-rm</code> to "
         "calibrate from scratch):</p>\n"
         "<pre><code>cd /home/guyon/src/cacao-work &amp;&amp; source env.sh\n"
-        "./scripts/run-ao3k-scexao.sh --preset DEFAULT-F --load-rm _work/ao3k_scexao_rm</code></pre>\n"
+        "# Baseline Cal-FFT-GN (pixel Laplacian):\n"
+        "./scripts/run-ao3k-scexao.sh --preset DEFAULT-F --load-rm _work/ao3k_scexao_rm\n\n"
+        "# Null-space regularized Cal-FFT-GN (R_null + analytical PSFR noise covariance):\n"
+        "./scripts/run-ao3k-scexao.sh --preset DEFAULT-F-NULL --load-rm _work/ao3k_scexao_rm</code></pre>\n"
         "<p>Key runner CLI overrides (all indexed in the "
         "<a href='../reference/index.html'>Options Reference</a>):</p>\n"
         "<ul>\n"
         f"<li>{lk.flag('--wfs-recon')} <code>fft|mvm</code> (or per-stage <code>--wfs1-recon</code> / "
         "<code>--wfs2-recon</code>): select Cal-FFT-GN or linear MVM independently per stage.</li>\n"
-        f"<li>{lk.flag('--fft-hotstart')} <code>0|1|2</code>, {lk.flag('--fft-ngn-rti')}, "
+        f"<li>{lk.flag('--fft-reg-mode')} <code>0|1</code>, {lk.flag('--fft-lam-null')} <code>0.35</code>, "
+        f"{lk.flag('--fft-faint-max')} <code>0.0</code>, {lk.flag('--fft-no-flux-cons')}: toggle "
+        "null-space <code>R_null</code> regularization, optional faint-star modal safety floor, and "
+        "flux-conserving Fisher weights.</li>\n"
+        f"<li>{lk.flag('--fft-hotstart')} <code>0|1|2|3</code>, {lk.flag('--fft-ngn-rti')}, "
         f"{lk.flag('--fft-ncg-rti')}, {lk.flag('--fft-gamma')}, {lk.flag('--fft-eof-beta')}, "
-        f"{lk.flag('--fft-chi2-thr')}: switch between Cold TURBO (<code>0</code>), PSOL DM "
-        "Hot-Start RTI (<code>1</code>), and EOF-Guided RTI (<code>2</code>).</li>\n"
+        f"{lk.flag('--fft-chi2-thr')}, {lk.flag('--fft-ws-jacobi')}, {lk.flag('--fft-ws-ema')}: "
+        "switch between Cold TURBO (<code>0</code>) and RTI modes (<code>1&ndash;3</code>).</li>\n"
         f"<li>{lk.flag('--fft-lap1')}, {lk.flag('--fft-lap2')}, {lk.flag('--fft-l2')}: adjust "
-        "spider-aware Laplacian &amp; L2 regularization for brighter or fainter guide stars.</li>\n"
-        f"<li>{lk.flag('--fft-alpha-ema')} <code>0.04</code>, {lk.flag('--fft-threads')} <code>6</code>, "
-        f"{lk.flag('--fft-pub-phi')}: control causal halo smoothing, AVX-512 thread count, and "
-        "optional 2D phase stream output.</li>\n"
+        "legacy spider-aware Laplacian (<code>reg_mode=0</code>) &amp; weak L2 weights.</li>\n"
+        f"<li>{lk.flag('--fft-alpha-ema')} <code>0.04</code>, {lk.flag('--fft-threads')} <code>8</code>, "
+        f"{lk.flag('--fft-pub-phi')}, {lk.flag('--fft-solve-amp')}: control causal halo smoothing, "
+        "AVX-512 thread count, 2D phase stream output, and joint scintillation amplitude solving.</li>\n"
         "</ul>\n"
         "<h3>Observing-Regime Tuning Presets</h3>\n"
         '<div class="table-wrap"><table><thead><tr>'
@@ -782,6 +875,11 @@ def _render_sec9_references(lk: _CalFftLinker) -> str:
         if "ao3k_scexao_2stage_fourier" in lk.staged_slugs
         else "../simulations/index.html"
     )
+    rnull_href = (
+        "../ao3k_scexao_2stage_fourier_rnull/index.html"
+        if "ao3k_scexao_2stage_fourier_rnull" in lk.staged_slugs
+        else "../simulations/index.html"
+    )
     def_href = (
         "../ao3k_scexao_2stage_opt_ttm1hz/index.html"
         if "ao3k_scexao_2stage_opt_ttm1hz" in lk.staged_slugs
@@ -795,6 +893,11 @@ def _render_sec9_references(lk: _CalFftLinker) -> str:
         "<p>Complete 30 s + 30 s AO3k + SCExAO closed-loop results with Cal-FFT-GN on both "
         "stages, interactive optical/runtime/EOF explorers, movies, and PyWFS telemetry.</p></div>"
         '<span class="subpage-cta">Open DEFAULT-F Report &rarr;</span></a>\n'
+        f'<a class="subpage-card" href="{rnull_href}">'
+        "<div><h3>DEFAULT-F-NULL (R_null) Full Simulation Report</h3>"
+        "<p>Null-space regularized Cal-FFT-GN (<code>reg_mode=1</code>, zero in-band bias, "
+        "flux-invariant unity optical gain, and analytical <code>wfsRecVar</code> PSFR denoising).</p></div>"
+        '<span class="subpage-cta">Open DEFAULT-F-NULL Report &rarr;</span></a>\n'
         f'<a class="subpage-card" href="{def_href}">'
         "<div><h3>DEFAULT Baseline Report (Linear MVM)</h3>"
         "<p>Exact matched 30 s + 30 s linear-reconstructor baseline under identical turbulence, "

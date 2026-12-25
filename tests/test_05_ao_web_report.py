@@ -5491,6 +5491,7 @@ def test_cal_fft_gn_guide_page_and_fps_reference(
         "motivation",
         "forward-model",
         "multigrid-solver",
+        "rnull-regularization",
         "calibration",
         "c-avx512-unit",
         "eof-petal-synergy",
@@ -5512,11 +5513,17 @@ def test_cal_fft_gn_guide_page_and_fps_reference(
     ref_html = (pub / "reference" / "index.html").read_text(encoding="utf-8")
     for anchor in (
         "opt-fps-cacao-pywfsfft-lam_lap",
+        "opt-fps-cacao-pywfsfft-reg_mode",
+        "opt-fps-cacao-pywfsfft-lam_null",
+        "opt-fps-cacao-pywfsfft-outrecgain",
+        "opt-fps-cacao-pywfsfft-outrecvar",
+        "opt-fps-cacao-pywfsfft-flux_conserve",
         "opt-fps-cacao-pywfsfft-use_alpha",
         "opt-fps-cacao-pywfsfft-alpha_ema",
         "opt-fps-cacao-pywfsfft-hotstart_mode",
         "opt-fps-cacao-pywfsfft-out-chi2",
         "opt-fps-cacao-pywfsfft-out-coh_sr",
+        "opt-fps-cacao-pywfsfft-out-recgain_med",
         "opt-fps-cacao-pywfsfftcal-inwfsref",
         "opt-fps-cacao-pywfsfftcal-indmmodes",
         "opt-fps-cacao-pywfsfftcal-seg_islands",
@@ -5535,6 +5542,7 @@ def test_cal_fft_gn_guide_page_and_fps_reference(
     search_js = (pub / "assets" / "js" / "search-index.js").read_text(encoding="utf-8")
     assert "cal-fft-gn/index.html" in search_js
     assert "cal-fft-gn/index.html#forward-model" in search_js
+    assert "cal-fft-gn/index.html#rnull-regularization" in search_js
     assert "cal-fft-gn/index.html#c-avx512-unit" in search_js
 
 

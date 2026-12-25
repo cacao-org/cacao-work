@@ -924,8 +924,10 @@ def build_sim_pyrwfs_html(
             "Read Cal-FFT-GN Documentation &rarr;</a>"
             "</div>"
             '<p class="muted" style="margin:0.4rem 0 0;">Full optical forward model, super-Nyquist '
-            "incoherent halo estimation, quadrant-isolated V-spider regularization, C11/AVX-512 "
-            "FPS reference, and <code>DEFAULT</code> vs. <code>DEFAULT-F</code> validation.</p>"
+            "incoherent halo estimation, quadrant-isolated V-spider &amp; null-space (<code>R_null</code>) "
+            "regularization, explicit <code>wfsRecGain</code>/<code>wfsRecVar</code> telemetry, "
+            "C11/AVX-512 FPS reference, and <code>DEFAULT</code> vs. <code>DEFAULT-F</code> / "
+            "<code>DEFAULT-F-NULL</code> validation.</p>"
             "</div>"
         )
 

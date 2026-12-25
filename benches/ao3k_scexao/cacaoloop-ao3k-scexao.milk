@@ -197,6 +197,13 @@ FFT_PUP="${CACAO_FFT_PUP:-}"
 FFT_NTHREADS="${CACAO_FFT_NTHREADS:-6}"
 FFT_BASE_CPU="${CACAO_FFT_BASE_CPU:--1}"
 FFT_HOTSTART="${CACAO_FFT_HOTSTART:-2}"
+FFT_REG_MODE="${CACAO_FFT_REG_MODE:-0}"
+FFT_LAM_NULL="${CACAO_FFT_LAM_NULL:-0.35}"
+FFT_FAINT_NOISE_MAX="${CACAO_FFT_FAINT_NOISE_MAX:-0.0}"
+FFT_WS_JACOBI="${CACAO_FFT_WS_JACOBI:-2}"
+FFT_WS_EMA="${CACAO_FFT_WS_EMA:-0.0}"
+FFT_FLUX_CONSERVE="${CACAO_FFT_FLUX_CONSERVE:-1}"
+FFT_SOLVE_AMP="${CACAO_FFT_SOLVE_AMP:-0}"
 FFT_NGN_C="${CACAO_FFT_NGN_C:-3}"
 FFT_NCG_C="${CACAO_FFT_NCG_C:-3}"
 FFT_NGN_FC="${CACAO_FFT_NGN_FC:-2}"
@@ -1200,8 +1207,10 @@ PYEOF
             ".fpsname=pywfsfftcal-${N}"
         milk-fps-rm -f -q --ignore-missing "wfs2cmodeval-${N}" >/dev/null 2>&1 || true
         milk-fps-init -q "wfs2cmodeval-${N}" cacao-fpsexec-pywfsfft >/dev/null
-        local _pub_phi_str="OFF"
-        (( FFT_PUB_PHI )) && _pub_phi_str="ON"
+        local _pub_phi_str="OFF" _fc_str="OFF" _sa_str="OFF"
+        (( FFT_PUB_PHI ))       && _pub_phi_str="ON"
+        (( FFT_FLUX_CONSERVE )) && _fc_str="ON"
+        (( FFT_SOLVE_AMP ))     && _sa_str="ON"
         local _fft_mzpo_args=()
         if (( USE_ZPO_MVM )) && [[ -f "../conf/pywfsfft/dm2m.fits" ]]; then
             local _nm_zpo=1
@@ -1233,6 +1242,8 @@ PYEOF
             "wfs2cmodeval-${N}.AOloopindex=${N}" \
             "wfs2cmodeval-${N}.inwfs=${PFX}imWFS0" \
             "wfs2cmodeval-${N}.outcoeff=${PFX}modevalWFS" \
+            "wfs2cmodeval-${N}.outrecgain=${PFX}wfsRecGain" \
+            "wfs2cmodeval-${N}.outrecvar=${PFX}wfsRecVar" \
             "wfs2cmodeval-${N}.outphi=${PFX}fft_phi" \
             "wfs2cmodeval-${N}.indm=${PFX}modevalDM" \
             "wfs2cmodeval-${N}.inpf=${PFX}modevalPF" \
@@ -1242,6 +1253,13 @@ PYEOF
             "wfs2cmodeval-${N}.nthreads=${FFT_NTHREADS}" \
             "wfs2cmodeval-${N}.base_cpu=${FFT_BASE_CPU}" \
             "wfs2cmodeval-${N}.hotstart_mode=${FFT_HOTSTART}" \
+            "wfs2cmodeval-${N}.reg_mode=${FFT_REG_MODE}" \
+            "wfs2cmodeval-${N}.lam_null=${FFT_LAM_NULL}" \
+            "wfs2cmodeval-${N}.faint_noise_max_rad=${FFT_FAINT_NOISE_MAX}" \
+            "wfs2cmodeval-${N}.ws_jacobi=${FFT_WS_JACOBI}" \
+            "wfs2cmodeval-${N}.ws_ema=${FFT_WS_EMA}" \
+            "wfs2cmodeval-${N}.flux_conserve=${_fc_str}" \
+            "wfs2cmodeval-${N}.solve_amp=${_sa_str}" \
             "wfs2cmodeval-${N}.n_gn_c=${FFT_NGN_C}" \
             "wfs2cmodeval-${N}.n_cg_c=${FFT_NCG_C}" \
             "wfs2cmodeval-${N}.n_gn_f_cold=${FFT_NGN_FC}" \

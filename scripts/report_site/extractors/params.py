@@ -103,7 +103,10 @@ def extract_run_parameters(
         or ""
     ).strip().lower()
     if w1_r == "fft" and w2_r == "fft":
-        params["wfs_recon"] = "Fourier (Cal-FFT-GN)"
+        _reg_m = int(fft_sec.get("fft_reg_mode", 0)) if isinstance(fft_sec, dict) else 0
+        params["wfs_recon"] = (
+            "Fourier (Cal-FFT-GN R_null)" if _reg_m == 1 else "Fourier (Cal-FFT-GN)"
+        )
     elif w1_r == "fft" or w2_r == "fft":
         params["wfs_recon"] = f"Hybrid ({w1_r.upper()}/{w2_r.upper()})"
     elif has_ao_cfg:
