@@ -518,11 +518,14 @@ milk-fps-rm -f -q sl_{tag}
     assert results["two_reg"][".out.oos_vr_tot_pct"] > 5.0, results["two_reg"]
 
 
-def test_21_3_mkeofpf_act_scale_merge_bw(shm_sandbox):
+@pytest.mark.parametrize("diff_basis", ["OFF", "ON"])
+def test_21_3_mkeofpf_act_scale_merge_bw(shm_sandbox, diff_basis):
     """Test mkEOFPF actuator-crossing shift, orphan eviction, <outPF>_xfer, and bw_adapt."""
     _shm_dir, work_dir, env = shm_sandbox
     if not _bin_has_flag("cacao-fpsexec-cacaopc-mkEOFPF", "regime_act_scale", env):
         pytest.skip("Installed mkEOFPF binary does not include regime_act_scale yet")
+    if diff_basis == "ON" and not _bin_has_flag("cacao-fpsexec-cacaopc-mkEOFPF", "diff_basis", env):
+        pytest.skip("Installed mkEOFPF binary does not include diff_basis yet")
 
     feeder = _compile_helper(_MK_FEEDER_C, "mk_feeder", work_dir, env)
     rng = np.random.default_rng(123)
@@ -589,6 +592,7 @@ milk-fps-set -q \\
     mk_v.diagminsamples=128 \\
     mk_v.updateperiod=1 \\
     mk_v.gram_halflife=8000 \\
+    mk_v.diff_basis={diff_basis} \\
     mk_v.regime_kmax=6 \\
     mk_v.regime_rlim=0.15 \\
     mk_v.regime_bw=0.15 \\
@@ -627,9 +631,10 @@ milk-fps-rm -f -q mk_v
     assert info[".out.regime_eff_bw"] < 0.145, info
     xfer_max = float(np.max(xfer[:k_used, :k_used]))
     print(
-        f"[21.3] K={k_used} k5={int(info['.out.regime_k5'])} "
+        f"[21.3 diff_basis={diff_basis}] K={k_used} k5={int(info['.out.regime_k5'])} "
         f"merges={int(info['.out.regime_merges'])} eff_bw={info['.out.regime_eff_bw']:.3f} "
-        f"best_mr={info['.out.regime_best_mr']:.1f} xfer_max={xfer_max:.2f}"
+        f"best_mr={info['.out.regime_best_mr']:.1f} oos_vr={info.get('.out.var_red_oos_pct',0):.1f}% "
+        f"xfer_max={xfer_max:.2f}"
     )
 
 
