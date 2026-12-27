@@ -69,6 +69,11 @@ def extract_eof_regime_data(
     if not isinstance(wl, dict):
         wl = None
 
+    sl_p = out_slug_dir / "selflearn_stats.json"
+    sl_stats = load_json_safe(sl_p) if sl_p.is_file() else None
+    if not isinstance(sl_stats, dict):
+        sl_stats = None
+
     has_telemetry = bool(
         isinstance(reg_summary, dict)
         and isinstance(reg_summary.get("stages"), dict)
@@ -102,6 +107,11 @@ def extract_eof_regime_data(
         "pf_regime_kappa",
         "pf_regime_bw",
         "pf_regime_rlim",
+        "pf_regime_act_scale",
+        "pf_regime_merge",
+        "pf_regime_bw_adapt",
+        "pf_regime_metric_adapt",
+        "pf_regime_merge_thresh",
         "pf_n_prior",
         "pf_wl_switch_decay",
         "pf_diff_nmode",
@@ -148,4 +158,5 @@ def extract_eof_regime_data(
         "regime_schedule": reg_sched,
         "modalwhite": mw if isinstance(mw, dict) else None,
         "windlayers": wl,
+        "selflearn": sl_stats,
     }

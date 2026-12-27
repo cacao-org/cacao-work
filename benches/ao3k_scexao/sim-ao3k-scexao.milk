@@ -162,6 +162,12 @@ PF_REGIME_KMAX="0"
 PF_REGIME_KAPPA="0.03"
 PF_REGIME_BW="3.5"
 PF_REGIME_RLIM="4.5"
+PF_REGIME_ACT_SCALE="0"
+PF_REGIME_MERGE="0"
+PF_REGIME_METRIC_ADAPT="0"
+PF_REGIME_BW_ADAPT="0"
+PF_REGIME_MERGE_THRESH="1.25"
+PF_REGIME_MERGE_TAU="2.5"
 PF_FX1=""
 PF_FX2=""
 PF_DMMODES1=""
@@ -188,6 +194,9 @@ SELFLEARN="0"
 SELFLEARN_MODES="128"
 SELFLEARN_KMAX="16"
 SELFLEARN_NL_MODE="0"
+SELFLEARN_BW_ADAPT="0"
+SELFLEARN_MERGE_ON="0"
+SELFLEARN_METRIC_ADAPT="0"
 PYRWFS_TLM="1"
 PYRWFS_STRIDE=""
 PETAL_CTRL="0"
@@ -394,6 +403,11 @@ Options:
   --pf-regime-kappa <f> Regime weight floor kappa for dissimilar anchors (def: ${PF_REGIME_KAPPA})
   --pf-regime-bw <f>  Regime Gaussian kernel bandwidth h (def: ${PF_REGIME_BW})
   --pf-regime-rlim <f> Regime anchor spawn radius (def: ${PF_REGIME_RLIM})
+  --pf-regime-act-scale / --no-pf-regime-act-scale Scale wind descriptor by actuator-crossing shift v*tau_lat/d_act
+  --pf-regime-merge / --no-pf-regime-merge Enable closed-form Gram merge & bootstrap orphan eviction
+  --pf-regime-bw-adapt / --no-pf-regime-bw-adapt Enable 4-bandwidth causal OOS ladder for regime blending
+  --pf-regime-metric-adapt / --no-pf-regime-metric-adapt Enable online NNLS regime metric refinement
+  --pf-regime-merge-thresh <f> Gram merge ratio threshold (<thresh => merge, def: ${PF_REGIME_MERGE_THRESH})
   --pf-fx1 <fits>     Stage-1 Pass-2 Filtered-X EOF DM kernel FITS
   --pf-fx2 <fits>     Stage-2 Pass-2 Filtered-X EOF DM kernel FITS
   --pf-dmmodes1 <f>   Stage-1 DM modal basis cube FITS for windlayers physics Gram
@@ -420,6 +434,9 @@ Options:
   --selflearn-modes <n> Max controlled modes tweaked by selflearn (default: ${SELFLEARN_MODES})
   --selflearn-kmax <n>  Max libgric cluster anchors for selflearn (default: ${SELFLEARN_KMAX})
   --selflearn-nl-mode <n> Self-learning PyWFS nonlinear feature mode: 0=linear, 1=odd, 2=odd+even (def: ${SELFLEARN_NL_MODE})
+  --selflearn-bw-adapt / --no-selflearn-bw-adapt Enable 4-bandwidth causal OOS ladder in selflearn
+  --selflearn-merge / --no-selflearn-merge Enable closed-form Gram merge of redundant GRIC clusters
+  --selflearn-metric-adapt / --no-selflearn-metric-adapt Enable online NNLS key-metric refinement in selflearn
   --no-pyrwfs-tlm     Disable live Pyramid WFS telemetry monitoring (default: ON)
   --pyrwfs-stride <n> Override Stage-1 PyWFS telemetry frame decimation stride (default: auto ~200 Hz)
   --petal-ctrl        Enable Stage-1 passive petal-unwrap JIT controller (petal-1 -> dm01disp06)
@@ -557,9 +574,15 @@ apply_sim_preset() {
             PF_GRAM_HALFLIFE="60000"
             PF_GRAM_HALFLIFE2="120000"
             PF_REGIME_KMAX="8"
-            PF_REGIME_KAPPA="0.03"
-            PF_REGIME_BW="3.5"
-            PF_REGIME_RLIM="4.5"
+            PF_REGIME_KAPPA="0.05"
+            PF_REGIME_ACT_SCALE="1"
+            PF_REGIME_MERGE="1"
+            PF_REGIME_BW_ADAPT="1"
+            PF_REGIME_METRIC_ADAPT="1"
+            PF_REGIME_MERGE_THRESH="1.25"
+            PF_REGIME_MERGE_TAU="2.5"
+            PF_REGIME_BW="0.09"
+            PF_REGIME_RLIM="0.10"
             ONLINE_OG1="1"
             RUN_SELFRM="1"
             SELFRM_MODES="128"
@@ -567,6 +590,9 @@ apply_sim_preset() {
             SELFLEARN_MODES="128"
             SELFLEARN_KMAX="16"
             SELFLEARN_NL_MODE="1"
+            SELFLEARN_BW_ADAPT="1"
+            SELFLEARN_MERGE_ON="1"
+            SELFLEARN_METRIC_ADAPT="1"
             WINDLAYERS1="1"
             RUN_MODALWHITE="1"
             PYRWFS_TLM="1"
@@ -943,6 +969,15 @@ while (( $# > 0 )); do
         --pf-regime-kappa)    PF_REGIME_KAPPA="$2"; shift 2 ;;
         --pf-regime-bw)       PF_REGIME_BW="$2"; shift 2 ;;
         --pf-regime-rlim)     PF_REGIME_RLIM="$2"; shift 2 ;;
+        --pf-regime-act-scale)    PF_REGIME_ACT_SCALE="1"; shift ;;
+        --no-pf-regime-act-scale) PF_REGIME_ACT_SCALE="0"; shift ;;
+        --pf-regime-merge)        PF_REGIME_MERGE="1"; shift ;;
+        --no-pf-regime-merge)     PF_REGIME_MERGE="0"; shift ;;
+        --pf-regime-bw-adapt)     PF_REGIME_BW_ADAPT="1"; shift ;;
+        --no-pf-regime-bw-adapt)  PF_REGIME_BW_ADAPT="0"; shift ;;
+        --pf-regime-metric-adapt)    PF_REGIME_METRIC_ADAPT="1"; shift ;;
+        --no-pf-regime-metric-adapt) PF_REGIME_METRIC_ADAPT="0"; shift ;;
+        --pf-regime-merge-thresh) PF_REGIME_MERGE_THRESH="$2"; shift 2 ;;
         --pf-fx1)             PF_FX1="$2"; shift 2 ;;
         --pf-fx2)             PF_FX2="$2"; shift 2 ;;
         --pf-dmmodes1)        PF_DMMODES1="$2"; shift 2 ;;
@@ -970,6 +1005,12 @@ while (( $# > 0 )); do
         --selflearn-modes)    SELFLEARN_MODES="$2"; shift 2 ;;
         --selflearn-kmax)     SELFLEARN_KMAX="$2"; shift 2 ;;
         --selflearn-nl-mode)  SELFLEARN_NL_MODE="$2"; shift 2 ;;
+        --selflearn-bw-adapt)     SELFLEARN_BW_ADAPT="1"; shift ;;
+        --no-selflearn-bw-adapt)  SELFLEARN_BW_ADAPT="0"; shift ;;
+        --selflearn-merge)        SELFLEARN_MERGE_ON="1"; shift ;;
+        --no-selflearn-merge)     SELFLEARN_MERGE_ON="0"; shift ;;
+        --selflearn-metric-adapt)    SELFLEARN_METRIC_ADAPT="1"; shift ;;
+        --no-selflearn-metric-adapt) SELFLEARN_METRIC_ADAPT="0"; shift ;;
         --no-pyrwfs-tlm)      PYRWFS_TLM="0"; shift ;;
         --pyrwfs-stride)      PYRWFS_STRIDE="$2"; shift 2 ;;
         --petal-ctrl)         PETAL_CTRL="1"; shift ;;
@@ -1913,6 +1954,10 @@ export CACAO_WFS_NORMFLOOR="${WFS_NORMFLOOR_EFF}"
 export CACAO_SELFLEARN_ENABLE="${SELFLEARN}"
 export CACAO_SELFLEARN_MODES="${SELFLEARN_MODES}"
 export CACAO_SELFLEARN_KMAX="${SELFLEARN_KMAX}"
+export CACAO_SELFLEARN_NL_MODE="${SELFLEARN_NL_MODE}"
+export CACAO_SELFLEARN_BW_ADAPT="${SELFLEARN_BW_ADAPT}"
+export CACAO_SELFLEARN_MERGE_ON="${SELFLEARN_MERGE_ON}"
+export CACAO_SELFLEARN_METRIC_ADAPT="${SELFLEARN_METRIC_ADAPT}"
 
 DM1_HAS_SSTAT=0
 if [[ -n "${DM1_PRESHAPER}" && -f "${DM1_PRESHAPER}" ]]; then
@@ -2144,6 +2189,10 @@ export CACAO_WFS_NORMFLOOR="${WFS_NORMFLOOR_EFF}"
 export CACAO_SELFLEARN_ENABLE="${SELFLEARN}"
 export CACAO_SELFLEARN_MODES="${SELFLEARN_MODES}"
 export CACAO_SELFLEARN_KMAX="${SELFLEARN_KMAX}"
+export CACAO_SELFLEARN_NL_MODE="${SELFLEARN_NL_MODE}"
+export CACAO_SELFLEARN_BW_ADAPT="${SELFLEARN_BW_ADAPT}"
+export CACAO_SELFLEARN_MERGE_ON="${SELFLEARN_MERGE_ON}"
+export CACAO_SELFLEARN_METRIC_ADAPT="${SELFLEARN_METRIC_ADAPT}"
 
 USE_FAST_CALIB1="${USE_FAST_CALIB}"
 CALIB_TRIG1="dm01disp"
@@ -3542,6 +3591,9 @@ export CACAO_SELFLEARN_ENABLE="${SELFLEARN}"
 export CACAO_SELFLEARN_MODES="${SELFLEARN_MODES}"
 export CACAO_SELFLEARN_KMAX="${SELFLEARN_KMAX}"
 export CACAO_SELFLEARN_NL_MODE="${SELFLEARN_NL_MODE}"
+export CACAO_SELFLEARN_BW_ADAPT="${SELFLEARN_BW_ADAPT}"
+export CACAO_SELFLEARN_MERGE_ON="${SELFLEARN_MERGE_ON}"
+export CACAO_SELFLEARN_METRIC_ADAPT="${SELFLEARN_METRIC_ADAPT}"
 
 CACAO_LOOPROOTDIR="${STG1_ROOT}" \
     CACAO_LOOPMULT="${MULT1}" \
@@ -3572,6 +3624,12 @@ CACAO_LOOPROOTDIR="${STG1_ROOT}" \
     CACAO_PF_REGIME_KAPPA="${PF_REGIME_KAPPA}" \
     CACAO_PF_REGIME_BW="${PF_REGIME_BW}" \
     CACAO_PF_REGIME_RLIM="${PF_REGIME_RLIM}" \
+    CACAO_PF_REGIME_ACT_SCALE="${PF_REGIME_ACT_SCALE}" \
+    CACAO_PF_REGIME_MERGE="${PF_REGIME_MERGE}" \
+    CACAO_PF_REGIME_METRIC_ADAPT="${PF_REGIME_METRIC_ADAPT}" \
+    CACAO_PF_REGIME_BW_ADAPT="${PF_REGIME_BW_ADAPT}" \
+    CACAO_PF_REGIME_MERGE_THRESH="${PF_REGIME_MERGE_THRESH}" \
+    CACAO_PF_REGIME_MERGE_TAU="${PF_REGIME_MERGE_TAU}" \
     CACAO_PF_DM_KERNEL="${PF_FX1_EFF}" \
     CACAO_PF_WL_LAYERS="${WL1_STREAM}" \
     CACAO_PF_DMMODES="${PF1_DMM}" \
@@ -3681,9 +3739,17 @@ if (( PREDICTIVE )); then
         CACAO_PF_REGIME_KAPPA="${PF_REGIME_KAPPA}" \
         CACAO_PF_REGIME_BW="${PF_REGIME_BW}" \
         CACAO_PF_REGIME_RLIM="${PF_REGIME_RLIM}" \
+        CACAO_PF_REGIME_ACT_SCALE="${PF_REGIME_ACT_SCALE}" \
+        CACAO_PF_REGIME_MERGE="${PF_REGIME_MERGE}" \
+        CACAO_PF_REGIME_METRIC_ADAPT="${PF_REGIME_METRIC_ADAPT}" \
+        CACAO_PF_REGIME_BW_ADAPT="${PF_REGIME_BW_ADAPT}" \
+        CACAO_PF_REGIME_MERGE_THRESH="${PF_REGIME_MERGE_THRESH}" \
+        CACAO_PF_REGIME_MERGE_TAU="${PF_REGIME_MERGE_TAU}" \
         CACAO_PF_DM_KERNEL="${PF_FX2_EFF}" \
         CACAO_PF_WL_LAYERS="${WL1_STREAM}" \
         CACAO_PF_WL_SWITCH_DECAY="${PF_WL_SWITCH_DECAY}" \
+        CACAO_PF_PUP_DIAM="7.95" \
+        CACAO_PF_DM_DX="0.1656" \
         CACAO_PF_FRATE_HZ="2000.0" \
         CACAO_PF_N_PRIOR="0.0" \
         CACAO_PF_BLEND_MODE="${PF_BLEND_MODE}" \
@@ -4973,7 +5039,7 @@ fi
 
 if (( PREDICTIVE )); then
     for n in 1 2; do
-        for sfx in arPFmat eofPFmat eofPFmat_regtbl eofPFmat_reghist modevalPF mPFmix mPFmixfact outPFstat mvalPFresrms; do
+        for sfx in arPFmat eofPFmat eofPFmat_regtbl eofPFmat_reghist eofPFmat_xfer modevalPF mPFmix mPFmixfact outPFstat mvalPFresrms; do
             if @exists "s.aol${n}_${sfx}"; then
                 fpspipe.savefits "aol${n}_${sfx}" "${OUT_DIR}/aol${n}_${sfx}.fits"
             fi
@@ -4994,8 +5060,10 @@ if (( PREDICTIVE )); then
          pf2_af="f.${PF_APP_PFX}-2.out.active_frames" pf2_to="f.mfilt-2.PF.timeout_cnt"
     if [[ "${PF_MODE}" == "eof" ]]; then
         pf1_eff=0 pf1_phy=0 pf1_fx=0 pf1_rk=0 pf1_rck=-1 pf1_sw=0
+        pf1_rmrg=0 pf1_rebw=0 pf1_rbmr=-1 pf1_rk5=0
         pf1_rzo=0 pf1_rpo=0 pf1_vro=0 pf1_ovr=0 pf1_rhod=0 pf1_tfr=0 pf1_rhr=0
         pf2_eff=0 pf2_phy=0 pf2_fx=0 pf2_rk=0 pf2_rck=-1 pf2_sw=0
+        pf2_rmrg=0 pf2_rebw=0 pf2_rbmr=-1 pf2_rk5=0
         pf2_rzo=0 pf2_rpo=0 pf2_vro=0 pf2_ovr=0 pf2_rhod=0 pf2_tfr=0 pf2_rhr=0
         @get pf1_ea="f.${PF_MK_PFX}-1.out.eof_active" \
              pf1_neu="f.${PF_MK_PFX}-1.out.n_eof_updates" \
@@ -5006,6 +5074,10 @@ if (( PREDICTIVE )); then
              pf1_fx="f.${PF_MK_PFX}-1.out.fx_active" \
              pf1_rk="f.${PF_MK_PFX}-1.out.regime_k" \
              pf1_rck="f.${PF_MK_PFX}-1.out.regime_cur_k" \
+             pf1_rmrg="f.${PF_MK_PFX}-1.out.regime_merges" \
+             pf1_rebw="f.${PF_MK_PFX}-1.out.regime_eff_bw" \
+             pf1_rbmr="f.${PF_MK_PFX}-1.out.regime_best_mr" \
+             pf1_rk5="f.${PF_MK_PFX}-1.out.regime_k5" \
              pf1_sw="f.${PF_MK_PFX}-1.out.wl_switches" \
              pf1_rzo="f.${PF_MK_PFX}-1.out.rms_zoh_oos" \
              pf1_rpo="f.${PF_MK_PFX}-1.out.rms_pred_oos" \
@@ -5023,6 +5095,10 @@ if (( PREDICTIVE )); then
              pf2_fx="f.${PF_MK_PFX}-2.out.fx_active" \
              pf2_rk="f.${PF_MK_PFX}-2.out.regime_k" \
              pf2_rck="f.${PF_MK_PFX}-2.out.regime_cur_k" \
+             pf2_rmrg="f.${PF_MK_PFX}-2.out.regime_merges" \
+             pf2_rebw="f.${PF_MK_PFX}-2.out.regime_eff_bw" \
+             pf2_rbmr="f.${PF_MK_PFX}-2.out.regime_best_mr" \
+             pf2_rk5="f.${PF_MK_PFX}-2.out.regime_k5" \
              pf2_sw="f.${PF_MK_PFX}-2.out.wl_switches" \
              pf2_rzo="f.${PF_MK_PFX}-2.out.rms_zoh_oos" \
              pf2_rpo="f.${PF_MK_PFX}-2.out.rms_pred_oos" \
@@ -5052,6 +5128,12 @@ if (( PREDICTIVE )); then
   "pf_regime_kappa": ${PF_REGIME_KAPPA:-0.03},
   "pf_regime_bw": ${PF_REGIME_BW:-3.5},
   "pf_regime_rlim": ${PF_REGIME_RLIM:-4.5},
+  "pf_regime_act_scale": ${PF_REGIME_ACT_SCALE:-0},
+  "pf_regime_merge": ${PF_REGIME_MERGE:-0},
+  "pf_regime_bw_adapt": ${PF_REGIME_BW_ADAPT:-0},
+  "pf_regime_metric_adapt": ${PF_REGIME_METRIC_ADAPT:-0},
+  "pf_regime_merge_thresh": ${PF_REGIME_MERGE_THRESH:-1.25},
+  "pf_regime_merge_tau": ${PF_REGIME_MERGE_TAU:-2.5},
   "pf_n_prior": ${PF_N_PRIOR:-0},
   "pf_wl_switch_decay": ${PF_WL_SWITCH_DECAY:-0.20},
   "pf_diff_basis": ${PF_DIFF_BASIS:-0},
@@ -5059,6 +5141,7 @@ if (( PREDICTIVE )); then
   "pf_diff_order": ${PF_DIFF_ORDER:-0},
   "stage1": {
     "frate_hz": ${WFS1_RATE:-1000},
+    "dm_dx_m": 0.1325,
     "nbtrain": ${PF_NBTRAIN1:-12000},
     "pflatency_fr": ${pf1_lat:-0},
     "wfsfact": ${pf1_wf:-1},
@@ -5074,6 +5157,10 @@ if (( PREDICTIVE )); then
     "fx_active": ${pf1_fx:-0},
     "regime_k": ${pf1_rk:-0},
     "regime_cur_k": ${pf1_rck:--1},
+    "regime_merges": ${pf1_rmrg:-0},
+    "regime_eff_bw": ${pf1_rebw:-0},
+    "regime_best_mr": ${pf1_rbmr:--1},
+    "regime_k5": ${pf1_rk5:-0},
     "wl_switches": ${pf1_sw:-0},
     "rms_ol": ${pf1_rol:-0},
     "rms_zoh": ${pf1_rz:-0},
@@ -5091,6 +5178,7 @@ if (( PREDICTIVE )); then
   },
   "stage2": {
     "frate_hz": 2000,
+    "dm_dx_m": 0.1656,
     "nbtrain": ${PF_NBTRAIN2:-24000},
     "pflatency_fr": ${pf2_lat:-0},
     "wfsfact": ${pf2_wf:-1},
@@ -5106,6 +5194,10 @@ if (( PREDICTIVE )); then
     "fx_active": ${pf2_fx:-0},
     "regime_k": ${pf2_rk:-0},
     "regime_cur_k": ${pf2_rck:--1},
+    "regime_merges": ${pf2_rmrg:-0},
+    "regime_eff_bw": ${pf2_rebw:-0},
+    "regime_best_mr": ${pf2_rbmr:--1},
+    "regime_k5": ${pf2_rk5:-0},
     "wl_switches": ${pf2_sw:-0},
     "rms_ol": ${pf2_rol:-0},
     "rms_zoh": ${pf2_rz:-0},
@@ -5185,26 +5277,37 @@ EOF
          "pk_def=${ps1_def}um"
     if (( SELFLEARN )); then
         sl1_fr=0 sl1_up=0 sl1_gr=0 sl1_nc=0 sl1_a0=0 sl1_a1=0 sl1_v0=0 sl1_vt=0 sl1_tr=0 sl1_l1=0
+        sl1_ebw=0 sl1_spl=0 sl1_bmr=-1 sl1_mrg=0 sl1_k5=0
         sl2_fr=0 sl2_up=0 sl2_gr=0 sl2_nc=0 sl2_a0=0 sl2_a1=0 sl2_v0=0 sl2_vt=0 sl2_tr=0 sl2_l1=0
+        sl2_ebw=0 sl2_spl=0 sl2_bmr=-1 sl2_mrg=0 sl2_k5=0
         if @exists "f.selflearn-1"; then
             @get sl1_fr="f.selflearn-1.out.frames" sl1_up="f.selflearn-1.out.updates" \
                  sl1_gr="f.selflearn-1.out.gric_active" sl1_nc="f.selflearn-1.out.n_clusters" \
                  sl1_a0="f.selflearn-1.out.alpha_l0" sl1_a1="f.selflearn-1.out.alpha_l1" \
                  sl1_v0="f.selflearn-1.out.oos_vr_l0_pct" sl1_vt="f.selflearn-1.out.oos_vr_tot_pct" \
-                 sl1_tr="f.selflearn-1.out.tweak_rms" sl1_l1="f.selflearn-1.out.l1_rms" 2>/dev/null || true
+                 sl1_tr="f.selflearn-1.out.tweak_rms" sl1_l1="f.selflearn-1.out.l1_rms" \
+                 sl1_ebw="f.selflearn-1.out.eff_bw" sl1_spl="f.selflearn-1.out.split_score" \
+                 sl1_bmr="f.selflearn-1.out.best_merge_ratio" sl1_mrg="f.selflearn-1.out.merges_done" \
+                 sl1_k5="f.selflearn-1.out.intrinsic_k5" 2>/dev/null || true
         fi
         if @exists "f.selflearn-2"; then
             @get sl2_fr="f.selflearn-2.out.frames" sl2_up="f.selflearn-2.out.updates" \
                  sl2_gr="f.selflearn-2.out.gric_active" sl2_nc="f.selflearn-2.out.n_clusters" \
                  sl2_a0="f.selflearn-2.out.alpha_l0" sl2_a1="f.selflearn-2.out.alpha_l1" \
                  sl2_v0="f.selflearn-2.out.oos_vr_l0_pct" sl2_vt="f.selflearn-2.out.oos_vr_tot_pct" \
-                 sl2_tr="f.selflearn-2.out.tweak_rms" sl2_l1="f.selflearn-2.out.l1_rms" 2>/dev/null || true
+                 sl2_tr="f.selflearn-2.out.tweak_rms" sl2_l1="f.selflearn-2.out.l1_rms" \
+                 sl2_ebw="f.selflearn-2.out.eff_bw" sl2_spl="f.selflearn-2.out.split_score" \
+                 sl2_bmr="f.selflearn-2.out.best_merge_ratio" sl2_mrg="f.selflearn-2.out.merges_done" \
+                 sl2_k5="f.selflearn-2.out.intrinsic_k5" 2>/dev/null || true
         fi
         cat > "${OUT_DIR}/selflearn_stats.json" <<EOF
 {
   "enabled": true,
   "nbmodemax": ${SELFLEARN_MODES},
   "kmax": ${SELFLEARN_KMAX},
+  "bw_adapt": ${SELFLEARN_BW_ADAPT:-0},
+  "merge_on": ${SELFLEARN_MERGE_ON:-0},
+  "metric_adapt": ${SELFLEARN_METRIC_ADAPT:-0},
   "stage1": {
     "frames": ${sl1_fr:-0},
     "updates": ${sl1_up:-0},
@@ -5215,7 +5318,12 @@ EOF
     "oos_vr_l0_pct": ${sl1_v0:-0},
     "oos_vr_tot_pct": ${sl1_vt:-0},
     "tweak_rms": ${sl1_tr:-0},
-    "l1_rms": ${sl1_l1:-0}
+    "l1_rms": ${sl1_l1:-0},
+    "eff_bw": ${sl1_ebw:-0},
+    "split_score": ${sl1_spl:-0},
+    "best_merge_ratio": ${sl1_bmr:--1},
+    "merges_done": ${sl1_mrg:-0},
+    "intrinsic_k5": ${sl1_k5:-0}
   },
   "stage2": {
     "frames": ${sl2_fr:-0},
@@ -5227,11 +5335,16 @@ EOF
     "oos_vr_l0_pct": ${sl2_v0:-0},
     "oos_vr_tot_pct": ${sl2_vt:-0},
     "tweak_rms": ${sl2_tr:-0},
-    "l1_rms": ${sl2_l1:-0}
+    "l1_rms": ${sl2_l1:-0},
+    "eff_bw": ${sl2_ebw:-0},
+    "split_score": ${sl2_spl:-0},
+    "best_merge_ratio": ${sl2_bmr:--1},
+    "merges_done": ${sl2_mrg:-0},
+    "intrinsic_k5": ${sl2_k5:-0}
   }
 }
 EOF
-        echo "[ao3k-scexao]      Cascaded Self-Learning (libgric): Stg1[K=${sl1_nc}, a0=${sl1_a0}, a1=${sl1_a1}, vr=${sl1_vt}%] | Stg2[K=${sl2_nc}, a0=${sl2_a0}, a1=${sl2_a1}, vr=${sl2_vt}%]"
+        echo "[ao3k-scexao]      Cascaded Self-Learning (libgric): Stg1[K=${sl1_nc}, mrg=${sl1_mrg}, k5=${sl1_k5}, bw=${sl1_ebw}, a0=${sl1_a0}, a1=${sl1_a1}, vr=${sl1_vt}%] | Stg2[K=${sl2_nc}, mrg=${sl2_mrg}, k5=${sl2_k5}, bw=${sl2_ebw}, a0=${sl2_a0}, a1=${sl2_a1}, vr=${sl2_vt}%]"
     fi
 fi
 
@@ -5550,6 +5663,9 @@ export CACAO_SELFLEARN_ENABLE="${SELFLEARN}"
 export CACAO_SELFLEARN_MODES="${SELFLEARN_MODES}"
 export CACAO_SELFLEARN_KMAX="${SELFLEARN_KMAX}"
 export CACAO_SELFLEARN_NL_MODE="${SELFLEARN_NL_MODE}"
+export CACAO_SELFLEARN_BW_ADAPT="${SELFLEARN_BW_ADAPT}"
+export CACAO_SELFLEARN_MERGE_ON="${SELFLEARN_MERGE_ON}"
+export CACAO_SELFLEARN_METRIC_ADAPT="${SELFLEARN_METRIC_ADAPT}"
 
 CACAO_LOOPROOTDIR="${STG1_ROOT}" \
         CACAO_PF_MODE="${PF_MODE}" \
@@ -5753,6 +5869,14 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "pf_regime_kappa=${PF_REGIME_KAPPA}" \
     "pf_regime_bw=${PF_REGIME_BW}" \
     "pf_regime_rlim=${PF_REGIME_RLIM}" \
+    "pf_regime_act_scale=${PF_REGIME_ACT_SCALE}" \
+    "pf_regime_merge=${PF_REGIME_MERGE}" \
+    "pf_regime_bw_adapt=${PF_REGIME_BW_ADAPT}" \
+    "pf_regime_metric_adapt=${PF_REGIME_METRIC_ADAPT}" \
+    "pf_regime_merge_thresh=${PF_REGIME_MERGE_THRESH}" \
+    "selflearn_bw_adapt=${SELFLEARN_BW_ADAPT}" \
+    "selflearn_merge_on=${SELFLEARN_MERGE_ON}" \
+    "selflearn_metric_adapt=${SELFLEARN_METRIC_ADAPT}" \
     "pf_n_prior=${PF_N_PRIOR}" \
     "pf_wl_switch_decay=${PF_WL_SWITCH_DECAY}" \
     "nbloop=${NBLOOP}" \

@@ -193,6 +193,12 @@ PF_REGIME_KMAX="${CACAO_PF_REGIME_KMAX:-0}"
 PF_REGIME_KAPPA="${CACAO_PF_REGIME_KAPPA:-0.10}"
 PF_REGIME_BW="${CACAO_PF_REGIME_BW:-3.0}"
 PF_REGIME_RLIM="${CACAO_PF_REGIME_RLIM:-4.0}"
+PF_REGIME_ACT_SCALE="${CACAO_PF_REGIME_ACT_SCALE:-0}"
+PF_REGIME_MERGE="${CACAO_PF_REGIME_MERGE:-0}"
+PF_REGIME_METRIC_ADAPT="${CACAO_PF_REGIME_METRIC_ADAPT:-0}"
+PF_REGIME_BW_ADAPT="${CACAO_PF_REGIME_BW_ADAPT:-0}"
+PF_REGIME_MERGE_THRESH="${CACAO_PF_REGIME_MERGE_THRESH:-1.25}"
+PF_REGIME_MERGE_TAU="${CACAO_PF_REGIME_MERGE_TAU:-2.5}"
 PF_MR_ENABLE="${CACAO_PF_MR_ENABLE:-OFF}"
 PF_MR_SUBSTEPS="${CACAO_PF_MR_SUBSTEPS:-1}"
 PF_MR_VELGAIN="${CACAO_PF_MR_VELGAIN:-1.0}"
@@ -214,6 +220,9 @@ SELFLEARN_MAX_TWEAK="${CACAO_SELFLEARN_MAX_TWEAK:-0.25}"
 SELFLEARN_NWARMUP="${CACAO_SELFLEARN_NWARMUP:-40}"
 SELFLEARN_KEYWARMUP="${CACAO_SELFLEARN_KEYWARMUP:-200}"
 SELFLEARN_NL_MODE="${CACAO_SELFLEARN_NL_MODE:-0}"
+SELFLEARN_BW_ADAPT="${CACAO_SELFLEARN_BW_ADAPT:-0}"
+SELFLEARN_MERGE_ON="${CACAO_SELFLEARN_MERGE_ON:-0}"
+SELFLEARN_METRIC_ADAPT="${CACAO_SELFLEARN_METRIC_ADAPT:-0}"
 WFS_RECON="${CACAO_WFS_RECON:-mvm}"
 FFT_BENCH="${CACAO_FFT_BENCH:-}"
 FFT_PUP="${CACAO_FFT_PUP:-}"
@@ -810,6 +819,10 @@ EOF
         fi
     fi
     if (( SELFLEARN_ENABLE )); then
+        local sl_bwa="OFF" sl_mrg="OFF" sl_met="OFF"
+        (( SELFLEARN_BW_ADAPT )) && sl_bwa="ON"
+        (( SELFLEARN_MERGE_ON )) && sl_mrg="ON"
+        (( SELFLEARN_METRIC_ADAPT )) && sl_met="ON"
         milk-fps-set -q \
             "${PF_APP_UNIT}.outdata=${PFX}modevalPF_eof" \
             "${PF_APP_UNIT}.outPFstat=${PFX}outPFstat_eof" \
@@ -833,6 +846,9 @@ EOF
             "selflearn-${N}.rampsteps=32" \
             "selflearn-${N}.blend_soft=ON" \
             "selflearn-${N}.rlim=${SELFLEARN_RLIM}" \
+            "selflearn-${N}.bw_adapt=${sl_bwa}" \
+            "selflearn-${N}.merge_on=${sl_mrg}" \
+            "selflearn-${N}.metric_adapt=${sl_met}" \
             "selflearn-${N}.latency=${pf_lat}" \
             "selflearn-${N}.dc_leak=0.985" \
             "selflearn-${N}.max_wfs_gain=${SELFLEARN_MAX_WFS_GAIN}" \
@@ -2312,6 +2328,11 @@ EOF
         local eff_diagorder="${PF_DIAGORDER}"
         local diff_basis_str="OFF"
         (( PF_DIFF_BASIS )) && diff_basis_str="ON"
+        local reg_act_str="OFF" reg_mrg_str="OFF" reg_met_str="OFF" reg_bwa_str="OFF"
+        (( PF_REGIME_ACT_SCALE )) && reg_act_str="ON"
+        (( PF_REGIME_MERGE )) && reg_mrg_str="ON"
+        (( PF_REGIME_METRIC_ADAPT )) && reg_met_str="ON"
+        (( PF_REGIME_BW_ADAPT )) && reg_bwa_str="ON"
         if (( (PF_DIFF_NMODE > 0 || PF_DIFF_BASIS > 0) && PF_DIFF_ORDER > eff_diagorder )); then
             eff_diagorder="${PF_DIFF_ORDER}"
         fi
@@ -2326,6 +2347,12 @@ EOF
             "${PF_MK_UNIT}.regime_kappa=${PF_REGIME_KAPPA}" \
             "${PF_MK_UNIT}.regime_bw=${PF_REGIME_BW}" \
             "${PF_MK_UNIT}.regime_rlim=${PF_REGIME_RLIM}" \
+            "${PF_MK_UNIT}.regime_act_scale=${reg_act_str}" \
+            "${PF_MK_UNIT}.regime_merge=${reg_mrg_str}" \
+            "${PF_MK_UNIT}.regime_metric_adapt=${reg_met_str}" \
+            "${PF_MK_UNIT}.regime_bw_adapt=${reg_bwa_str}" \
+            "${PF_MK_UNIT}.regime_merge_thresh=${PF_REGIME_MERGE_THRESH}" \
+            "${PF_MK_UNIT}.regime_merge_tau=${PF_REGIME_MERGE_TAU}" \
             "${PF_MK_UNIT}.pup_diam=${PF_PUP_DIAM}" \
             "${PF_MK_UNIT}.dm_dx=${PF_DM_DX}" \
             "${PF_MK_UNIT}.frate_hz=${PF_FRATE_HZ}" \
@@ -2402,9 +2429,16 @@ EOF
             if [[ -z "${sl_lat}" ]]; then
                 @get sl_lat="f.${PF_MK_UNIT}.PFlatency" 2>/dev/null || sl_lat="2.1"
             fi
+            local sl_bwa="OFF" sl_mrg="OFF" sl_met="OFF"
+            (( SELFLEARN_BW_ADAPT )) && sl_bwa="ON"
+            (( SELFLEARN_MERGE_ON )) && sl_mrg="ON"
+            (( SELFLEARN_METRIC_ADAPT )) && sl_met="ON"
             milk-fps-set -q \
                 "selflearn-${N}.NBmodeMax=${SELFLEARN_MODES}" \
                 "selflearn-${N}.kmax=${SELFLEARN_KMAX}" \
+                "selflearn-${N}.bw_adapt=${sl_bwa}" \
+                "selflearn-${N}.merge_on=${sl_mrg}" \
+                "selflearn-${N}.metric_adapt=${sl_met}" \
                 "selflearn-${N}.latency=${sl_lat}" \
                 "selflearn-${N}.learnON=ON" \
                 "selflearn-${N}.shadow=OFF" \

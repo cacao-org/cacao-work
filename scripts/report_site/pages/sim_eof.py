@@ -429,6 +429,115 @@ def _build_per_regime_recall_section(eof_data: dict[str, object]) -> str:
     return "\n".join(blocks)
 
 
+def _build_validity_and_xfer_section(eof_data: dict[str, object]) -> str:
+    """Render Filter-Validity & KxK Gram Transfer-Loss section when validity telemetry is present."""
+    stages = eof_data.get("stages")
+    stages = stages if isinstance(stages, dict) else {}
+    sl = eof_data.get("selflearn")
+    sl = sl if isinstance(sl, dict) else None
+
+    blocks: list[str] = []
+    has_any = False
+
+    for skey, title in (
+        ("stage1", "Stage 1 (AO3k 1 kHz)"),
+        ("stage2", "Stage 2 (SCExAO 2 kHz)"),
+    ):
+        st = stages.get(skey)
+        if not isinstance(st, dict):
+            continue
+        val = st.get("validity")
+        if not isinstance(val, dict):
+            continue
+        xmat = val.get("xfer_asym_pct")
+        has_flags = any(
+            bool(val.get(k)) for k in ("act_scale", "merge_on", "bw_adapt", "metric_adapt")
+        )
+        has_mat = isinstance(xmat, list) and len(xmat) >= 2
+        if not has_flags and not has_mat:
+            continue
+        has_any = True
+
+        bmr = val.get("best_merge_ratio", -1.0)
+        bmr_s = f"{float(bmr):.2f}" if isinstance(bmr, (int, float)) and float(bmr) >= 0 else "&mdash;"
+        summary = (
+            f"<h3>{title} &middot; Online Filter Validity</h3>\n"
+            f'<p class="muted">'
+            f"Actuator-shift scaling: <code>{'ON' if val.get('act_scale') else 'OFF'}</code> &middot; "
+            f"Gram merge: <code>{'ON' if val.get('merge_on') else 'OFF'}</code> "
+            f"(<code>{int(val.get('merges_done', 0) or 0)}</code> merged) &middot; "
+            f"BW ladder: <code>{'ON' if val.get('bw_adapt') else 'OFF'}</code> "
+            f"(<code>eff_bw={float(val.get('eff_bw', 0.0) or 0.0):.3f}</code>) &middot; "
+            f"NNLS metric: <code>{'ON' if val.get('metric_adapt') else 'OFF'}</code> &middot; "
+            f"Intrinsic <code>K*(5%)={int(val.get('intrinsic_k5', 0) or 0)}</code> &middot; "
+            f"Best pair merge ratio: <code>{bmr_s}</code>"
+            f"</p>"
+        )
+        blocks.append(summary)
+
+        if has_mat:
+            k_n = len(xmat)
+            hdr = "".join(f'<th style="text-align:right;">Eval k={j}</th>' for j in range(k_n))
+            trows: list[str] = []
+            for i, row in enumerate(xmat):
+                cells: list[str] = []
+                for j, v_raw in enumerate(row):
+                    v = float(v_raw)
+                    if i == j:
+                        cells.append('<td style="text-align:right;color:#94a3b8;">0.0%</td>')
+                    else:
+                        alpha = min(0.55, max(0.0, v / 40.0))
+                        bg = f"rgba(234,88,12,{alpha:.2f})" if v >= 5.0 else f"rgba(34,197,94,{min(0.25, v / 20.0):.2f})"
+                        cells.append(
+                            f'<td style="text-align:right;background:{bg};"><code>+{v:.1f}%</code></td>'
+                        )
+                trows.append(f"<tr><td><strong>Train k={i}</strong></td>{''.join(cells)}</tr>")
+            blocks.append(
+                '<div class="table-wrap"><table><thead><tr>'
+                f"<th>Gram Transfer Loss &Delta;L(i&rarr;j) [% ZOH var]</th>{hdr}"
+                f"</tr></thead><tbody>{''.join(trows)}</tbody></table></div>"
+            )
+
+    if sl and sl.get("enabled"):
+        kmax_sl = int(sl.get("kmax", 16) or 16)
+        sl_rows: list[str] = []
+        for s_lbl, s_key in (("Stage 1 (AO3k)", "stage1"), ("Stage 2 (SCExAO)", "stage2")):
+            slx = sl.get(s_key) if isinstance(sl.get(s_key), dict) else {}
+            if slx and any(k in slx for k in ("merges_done", "eff_bw", "intrinsic_k5")):
+                bmrx = slx.get("best_merge_ratio", -1.0)
+                bmrx_s = (
+                    f"{float(bmrx):.2f}"
+                    if isinstance(bmrx, (int, float)) and float(bmrx) >= 0
+                    else "&mdash;"
+                )
+                sl_rows.append(
+                    f'<p class="muted"><strong>{s_lbl}</strong>: '
+                    f"Clusters <code>K={int(slx.get('n_clusters', 0) or 0)}/{kmax_sl}</code> &middot; "
+                    f"Intrinsic <code>K*(5%)={int(slx.get('intrinsic_k5', 0) or 0)}</code> &middot; "
+                    f"Merges: <code>{int(slx.get('merges_done', 0) or 0)}</code> &middot; "
+                    f"Effective BW: <code>{float(slx.get('eff_bw', 0.0) or 0.0):.3f}</code> &middot; "
+                    f"Split score: <code>{float(slx.get('split_score', 0.0) or 0.0):.3f}</code> &middot; "
+                    f"Best merge ratio: <code>{bmrx_s}</code> &middot; "
+                    f"OOS &Delta;Var: <code>L0={float(slx.get('oos_vr_l0_pct', 0.0) or 0.0):+.2f}%</code>, "
+                    f"<code>Tot={float(slx.get('oos_vr_tot_pct', 0.0) or 0.0):+.2f}%</code>"
+                    "</p>"
+                )
+        if sl_rows:
+            has_any = True
+            blocks.append(
+                "<h3>Cascaded Self-Learning (<code>libgric</code>) Validity</h3>\n"
+                + "\n".join(sl_rows)
+            )
+
+    if not has_any:
+        return ""
+    return (
+        '<h2 id="eof-validity-xfer">Filter Validity Range &amp; Gram Transfer-Loss Matrix '
+        f'{render_section_badges(["analysis", "loop_operation"])}</h2>\n'
+        + "\n".join(blocks)
+    )
+
+
 def _build_config_and_core_metrics_table(eof_data: dict[str, object]) -> str:
     pc = eof_data.get("predictive_control")
     pc = pc if isinstance(pc, dict) else {}
@@ -488,9 +597,28 @@ def _build_config_and_core_metrics_table(eof_data: dict[str, object]) -> str:
         ),
         _row(
             "EOF/REG (K_max, κ, bw, rlim)",
-            f"<code>K_max={cfg.get('pf_regime_kmax', 0)}, κ={cfg.get('pf_regime_kappa', 0.03)}, bw={cfg.get('pf_regime_bw', 3.5)}, rlim={cfg.get('pf_regime_rlim', 4.5)}</code>",
+            f"<code>K_max={cfg.get('pf_regime_kmax', 0)}, κ={cfg.get('pf_regime_kappa', 0.03)}, bw={cfg.get('pf_regime_bw', 3.5)}, rlim={cfg.get('pf_regime_rlim', 4.5)}</code>"
+            + (" (<code>act</code>)" if cfg.get("pf_regime_act_scale") else " (<code>m/s</code>)"),
             f"<code>K={s2.get('regime_k', 0)} used, cur_k={s2.get('regime_cur_k', -1)}</code>" if s2 else "&mdash;",
             "Gaussian blend kernel & new-cluster spawn distance",
+        ),
+        _row(
+            "Validity Control (Merge / BW / K*5%)",
+            (
+                f"<code>mrg={s1.get('regime_merges', 0)}</code>, <code>eff_bw={float(s1.get('regime_eff_bw', 0) or 0):.3f}</code>, <code>K*5={s1.get('regime_k5', 0)}</code>"
+                if (cfg.get("pf_regime_merge") or cfg.get("pf_regime_bw_adapt") or s1.get("regime_k5"))
+                else "<code>legacy static</code>"
+            ),
+            (
+                (
+                    f"<code>mrg={s2.get('regime_merges', 0)}</code>, <code>eff_bw={float(s2.get('regime_eff_bw', 0) or 0):.3f}</code>, <code>K*5={s2.get('regime_k5', 0)}</code>"
+                    if (cfg.get("pf_regime_merge") or cfg.get("pf_regime_bw_adapt") or s2.get("regime_k5"))
+                    else "<code>legacy static</code>"
+                )
+                if s2
+                else "&mdash;"
+            ),
+            "Closed-form Gram merge, 4-BW causal OOS ladder, & complete-linkage K*(5%)",
         ),
         _row(
             "Physics Prior & WL Switches",
@@ -652,6 +780,15 @@ def _build_metric_reference() -> str:
         "evaluates the newly solved filter on unseen incoming frames before folding them into the "
         "Gram matrices; an overfit ratio <code>RMS<sub>OOS</sub> / RMS<sub>in</sub> &approx; 1.0</code> "
         "confirms well-regularized generalization.</li>\n"
+        "<li><strong>Filter Validity &amp; Actuator-Crossing Shift Scaling</strong>: When "
+        "<code>regime_act_scale=ON</code>, wind descriptors are normalized to dimensionless "
+        "actuator-crossing shifts <code>v&middot;&tau;<sub>lat</sub>/d<sub>act</sub></code> "
+        "paired with <code>ln(RMS<sub>mid</sub>)</code>. From stored Gram matrices alone, "
+        "<code>mkEOFPF</code> computes the exact <code>K&times;K</code> asymmetric transfer-loss "
+        "matrix <code>&Delta;L(i&rarr;j) = tr((W<sub>i</sub>&minus;W<sub>j</sub>)<sup>T</sup> G<sub>j</sub> (W<sub>i</sub>&minus;W<sub>j</sub>)) / ZOH<sub>j</sub></code>, "
+        "evicts modal-bootstrap orphans, merges statistically redundant cluster pairs via exact "
+        "sub-block Cholesky verification, refines per-axis metric scales via active-set NNLS, and "
+        "adapts blending bandwidth continuously via a 4-bandwidth causal OOS Hedge ladder.</li>\n"
         "</ul>"
     )
 
@@ -675,6 +812,7 @@ def build_sim_eof_html(
     kpi_html = _build_kpi_row(eof_data)
     explorer_html = _build_explorer_panel(eof_data)
     clusters_html = _build_cluster_tables(eof_data)
+    validity_html = _build_validity_and_xfer_section(eof_data)
     recall_html = _build_per_regime_recall_section(eof_data)
     config_html = _build_config_and_core_metrics_table(eof_data)
     mw_md = extract_modalwhite_markdown(eof_md)
@@ -718,6 +856,7 @@ def build_sim_eof_html(
             kpi_html,
             explorer_html,
             clusters_html,
+            validity_html,
             recall_html,
             config_html,
             modalwhite_html,
