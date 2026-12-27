@@ -1359,6 +1359,7 @@ PYEOF
             "wfs2cmodeval-${N}.outrecgain=${PFX}wfsRecGain" \
             "wfs2cmodeval-${N}.outrecvar=${PFX}wfsRecVar" \
             "wfs2cmodeval-${N}.outphi=${PFX}fft_phi" \
+            "wfs2cmodeval-${N}.outamp=${PFX}fft_amp" \
             "wfs2cmodeval-${N}.indm=${PFX}modevalDM" \
             "wfs2cmodeval-${N}.inpf=${PFX}modevalPF" \
             "wfs2cmodeval-${N}.inpfstat=${PFX}outPFstat" \
@@ -1390,6 +1391,7 @@ PYEOF
             "wfs2cmodeval-${N}.chi2_cold_thr=${FFT_CHI2_THR}" \
             "wfs2cmodeval-${N}.alpha_ema=${FFT_ALPHA_EMA}" \
             "wfs2cmodeval-${N}.pub_phi=${_pub_phi_str}" \
+            "wfs2cmodeval-${N}.pub_amp=${_sa_str}" \
             "wfs2cmodeval-${N}.procinfo.loopcntMax=-1" \
             "wfs2cmodeval-${N}.procinfo.triggermode=3" \
             "wfs2cmodeval-${N}.procinfo.triggersname=${PFX}imWFS2" \

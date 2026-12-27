@@ -12,7 +12,7 @@
  *   .wfs   WFS frames. Pyramid WFS (`.wfsmode 0`): the 4 pupil images are cut out and
  *          co-added into a pupil intensity map, which a wavefront changes only to second
  *          order; their differences give slope maps. `.wfsmode 1`: the stream already is a
- *          pupil intensity map.
+ *          pupil intensity map. `.wfsmode 2`: pupil amplitude map `A`, squared to `I = A^2`.
  *   .pha   Optional wavefront OPD map (DM surface, pseudo-open-loop reconstruction...). When
  *          given, its laplacian is the "phase space" channel and layer distances are in
  *          metres. Without it the divergence of the pyramid slopes is used: layers are
@@ -95,6 +95,7 @@ static double  p_phacx                                 = 0.0;
 static double  p_phacy                                 = 0.0;
 static int32_t p_phaorient                             = 0;
 static double  p_phalag                                = 0.0;
+static int64_t p_autolag                               = 1;
 static double  p_phaifc                                = -1.0;
 static int64_t p_dbgmaps                               = 0;
 static char    p_report[FUNCTION_PARAMETER_STRMAXLEN]  = "";
@@ -112,6 +113,7 @@ static int64_t o_npix     = 0;
 static double  o_dx       = 0.0;
 static double  o_corefrac = 1.0;
 static double  o_fluxin   = 1.0;
+static double  o_klag     = 0.0;
 static double  o_speed[WLU_NLAYOUT];
 static double  o_dir[WLU_NLAYOUT];
 static double  o_z[WLU_NLAYOUT];
@@ -123,7 +125,7 @@ static double  o_z[WLU_NLAYOUT];
       "Optional wavefront OPD map stream or cube (empty: pyramid slopes)")                        \
     X(".outname", p_outname, FPTYPE_STRING, 1, FPFLAG_DEFAULT_INPUT, "Output stream prefix")      \
     X(".wfsmode", &p_wfsmode, FPTYPE_INT32, 0, FPFLAG_DEFAULT_INPUT,                              \
-      "0: pyramid WFS, 4 pupil images; 1: stream is a pupil intensity map")                       \
+      "0: pyramid WFS (4 pupils); 1: pupil intensity map; 2: pupil amplitude (A -> A^2)")         \
     X(".frate", &p_frate, FPTYPE_FLOAT64, 0, FPFLAG_DEFAULT_INPUT,                                \
       "WFS frame rate [Hz], physical time (required)")                                            \
     X(".tbin", &p_tbin, FPTYPE_INT32, 0, FPFLAG_DEFAULT_INPUT, "Frames averaged before analysis") \
@@ -188,6 +190,8 @@ static double  o_z[WLU_NLAYOUT];
       "Orientation of .pha: +1 flip x, +2 flip y, +4 transpose")                                  \
     X(".phalag", &p_phalag, FPTYPE_FLOAT64, 0, FPFLAG_DEFAULT_INPUT,                              \
       "Delay of .pha behind the WFS intensity [WFS frames]")                                      \
+    X(".autolag", &p_autolag, FPTYPE_ONOFF, 0, FPFLAG_DEFAULT_INPUT,                              \
+      "Auto-align sub-frame .pha/.wfs lag when .phalag is 0")                                     \
     X(".phaifc", &p_phaifc, FPTYPE_FLOAT64, 0, FPFLAG_DEFAULT_INPUT,                              \
       ".pha is: <0 the wavefront, 0 a bilinear surface, 0..1 DM commands (coupling)")             \
     X(".dbgmaps", &p_dbgmaps, FPTYPE_ONOFF, 0, FPFLAG_DEFAULT_INPUT,                              \
@@ -211,6 +215,8 @@ static double  o_z[WLU_NLAYOUT];
       "Pyramid PSF core fraction used (auto or manual)")                                          \
     X(".res.fluxin", &o_fluxin, FPTYPE_FLOAT64, 0, FPFLAG_DEFAULT_OUTPUT,                         \
       "Fraction of WFS camera flux inside the 4 geometric pupils")                                \
+    X(".res.klag", &o_klag, FPTYPE_FLOAT64, 0, FPFLAG_DEFAULT_OUTPUT,                             \
+      "Applied .pha lag behind .wfs [WFS frames]")                                                \
     X(".res.l0speed", &o_speed[0], FPTYPE_FLOAT64, 0, FPFLAG_DEFAULT_OUTPUT, "Layer 0 [m/s]")     \
     X(".res.l0dir", &o_dir[0], FPTYPE_FLOAT64, 0, FPFLAG_DEFAULT_OUTPUT, "Layer 0 [deg]")         \
     X(".res.l0z", &o_z[0], FPTYPE_FLOAT64, 0, FPFLAG_DEFAULT_OUTPUT, "Layer 0 distance [m]")      \
@@ -645,46 +651,61 @@ static int wlu_ingest(wlu_t *u)
         memset(u->acc_a, 0, sizeof(double) * np);
         memset(u->acc_b, 0, sizeof(double) * np);
     }
-    const size_t nfw = (size_t) u->fw * u->fh;
+    const size_t nfw  = (size_t) u->fw * u->fh;
     double       ftot = 0.0;
-    for (size_t i = 0; i < nfw; i++)
-    {
-        ftot += f[i];
-    }
-    u->acc_tot += ftot;
-    if (p_wfsmode != 0)
+    if (p_wfsmode == 2)
     {
         for (size_t i = 0; i < np; i++)
         {
-            u->acc_i[i] += f[i];
+            double a = (double) f[i];
+            double v = (a > 0.0) ? (a * a) : 0.0;
+            u->acc_i[i] += v;
+            ftot        += v;
         }
     }
     else
     {
-        for (int y = 0; y < n; y++)
+        for (size_t i = 0; i < nfw; i++)
         {
-            for (int x = 0; x < n; x++)
+            ftot += f[i];
+        }
+        if (p_wfsmode != 0)
+        {
+            for (size_t i = 0; i < np; i++)
             {
-                double tot = 0.0, hx = 0.0, hy = 0.0;
-                for (int q = 0; q < 4; q++)
+                u->acc_i[i] += f[i];
+            }
+        }
+        else
+        {
+            for (int y = 0; y < n; y++)
+            {
+                for (int x = 0; x < n; x++)
                 {
-                    double v = u->subpix
-                                   ? wlu_bicubic_f(f, u->fw, u->fh, u->fx0[q] + x, u->fy0[q] + y)
-                                   : (double) f[(size_t) (u->sy0[q] + y) * u->fw + u->sx0[q] + x];
-                    tot += v;
-                    hx  += u->shx[q] ? v : -v;
-                    hy  += u->shy[q] ? v : -v;
-                }
-                size_t i = (size_t) y * n + x;
-                u->acc_i[i] += tot;
-                if (u->kmode == 0 && tot > 0.0)
-                {
-                    u->acc_a[i] += hx / tot;
-                    u->acc_b[i] += hy / tot;
+                    double tot = 0.0, hx = 0.0, hy = 0.0;
+                    for (int q = 0; q < 4; q++)
+                    {
+                        double v = u->subpix
+                                       ? wlu_bicubic_f(f, u->fw, u->fh, u->fx0[q] + x,
+                                                       u->fy0[q] + y)
+                                       : (double) f[(size_t) (u->sy0[q] + y) * u->fw + u->sx0[q] +
+                                                    x];
+                        tot += v;
+                        hx  += u->shx[q] ? v : -v;
+                        hy  += u->shy[q] ? v : -v;
+                    }
+                    size_t i = (size_t) y * n + x;
+                    u->acc_i[i] += tot;
+                    if (u->kmode == 0 && tot > 0.0)
+                    {
+                        u->acc_a[i] += hx / tot;
+                        u->acc_b[i] += hy / tot;
+                    }
                 }
             }
         }
     }
+    u->acc_tot += ftot;
     if (u->kmode == 1 && u->rptr != NULL)
     {
         for (size_t i = 0; i < np; i++)
@@ -958,6 +979,7 @@ static int wlu_make_core(wlu_t *u)
     cfg.tavg      = p_tavg;
     cfg.kmode     = u->kmode;
     cfg.klag      = (u->kmode == 1) ? (p_phalag / p_tbin) : 0.0;
+    cfg.autolag   = (p_autolag != 0);
     cfg.ksign     = (u->kmode == 1) ? p_phasign : 1;
     cfg.og        = p_og;
     cfg.phaifc    = p_phaifc;
@@ -991,6 +1013,7 @@ static int wlu_make_core(wlu_t *u)
     }
     o_corefrac = u->core->corefrac_used;
     o_fluxin   = flux_in;
+    o_klag     = (u->kmode == 1) ? p_phalag : 0.0;
     u->work = (float *) malloc(sizeof(float) * 2 * (size_t) u->core->nfx * n);
     if (u->work == NULL)
     {
@@ -1102,8 +1125,13 @@ static void wlu_report(const wlu_t *u, FILE *f)
     {
         fprintf(f, "# live: %ld frame gaps, %ld blocks dropped\n", (long) o_ngaps, u->nblkdrop);
     }
-    fprintf(f, "# dx %.4f m, dt %.4f s, band %.3f-%.3f cycles/m, corefrac %.2f, distance %s\n",
-            u->dx, u->dtbin, c->cfg.fmin, c->cfg.fmax, c->corefrac_used,
+    double      klag_fr = c->klag_used * p_tbin;
+    const char *lag_src = (c->cfg.autolag && fabs(c->cfg.klag) < 1e-9 && fabs(klag_fr) > 1e-3)
+                              ? " (auto)"
+                              : "";
+    fprintf(f, "# dx %.4f m, dt %.4f s, band %.3f-%.3f cycles/m, corefrac %.2f,"
+               " klag %+.2f fr%s, distance %s\n",
+            u->dx, u->dtbin, c->cfg.fmin, c->cfg.fmax, c->corefrac_used, klag_fr, lag_src,
             u->kmode ? "calibrated by the OPD stream" : "from the slopes model (indicative)");
     fprintf(f, "# %2s %7s %7s %7s %7s %7s %6s %6s %6s %6s %6s %9s %8s %6s %9s %9s\n", "l", "vx",
             "vy", "speed", "dir", "snr", "pk_k", "pk_i", "pk_x", "frac_k", "frac_i", "z[m]",
@@ -1183,6 +1211,7 @@ static void wlu_analyze(wlu_t *u, PROCESSINFO *pinfo)
     o_nblocks = c->nblk_total;
     o_tint    = c->tint_s;
     o_ksign   = c->ksign_used;
+    o_klag    = c->klag_used * p_tbin;
     o_zvalid  = u->kmode;
     for (int l = 0; l < WLU_NLAYOUT; l++)
     {
@@ -1435,9 +1464,14 @@ static errno_t windlayers_compute(const MILK_RUNNABLE *self)
         printf("[windlayers] ERROR: set .frate, the WFS frame rate [Hz]\n");
         return RETURN_FAILURE;
     }
+    if (p_wfsmode < 0 || p_wfsmode > 2)
+    {
+        printf("[windlayers] ERROR: .wfsmode must be 0 (PyWFS), 1 (intensity), or 2 (amp)\n");
+        return RETURN_FAILURE;
+    }
     if (u.kmode == 0 && p_wfsmode != 0)
     {
-        printf("[windlayers] ERROR: an intensity map (.wfsmode 1) needs an OPD stream (.pha)\n");
+        printf("[windlayers] ERROR: .wfsmode %d needs an OPD stream (.pha)\n", p_wfsmode);
         return RETURN_FAILURE;
     }
     if (iscube && u.kmode == 1 &&
