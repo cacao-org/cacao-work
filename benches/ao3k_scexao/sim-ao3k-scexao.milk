@@ -3328,10 +3328,15 @@ if (( PETAL_CTRL )) && @exists "s.aol1_petalM" && @exists "s.aol1_petalDM" && @e
     fi
     if (( ENABLE_STAGE2 )) && [[ "${WFS2_RECON}" == "fft" ]] && @exists "s.aol2_dmC"; then
         # Nonlinear Fourier Stage-2 (pyWFSfft, g_opt~0.90) solves the 0.75 um Vernier wrap
-        # directly onto aol2_dmC (+1.02 waves in 50 ms, bg<=0.28, decoupled from Stage-3 dm02disp04).
+        # directly onto aol2_dmC (+1.02 waves in 50 ms, bg<=0.32, decoupled from Stage-3 dm02disp04).
+        # Pass use_v2=2 so petal_unwrap.calc enables the clean DM2 degraded-seeing Vernier branches.
         sed 's/aol2_imWFS2/aol2_dmC/g' \
             "${CACAO_WORK_ROOT}/benches/ao3k_scexao/petal_unwrap.calc" > "${PETAL_CALC_LINK}"
-        PETAL_V2_EFF="${PETAL_VERNIER}"
+        if (( PETAL_VERNIER )); then
+            PETAL_V2_EFF="2"
+        else
+            PETAL_V2_EFF="0"
+        fi
     elif (( ENABLE_STAGE2 )) && @exists "s.aol2_imWFS2"; then
         ln -sfn "${CACAO_WORK_ROOT}/benches/ao3k_scexao/petal_unwrap.calc" "${PETAL_CALC_LINK}"
         PETAL_V2_EFF="${PETAL_VERNIER}"
@@ -5945,7 +5950,7 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "petal_th_even=${PETAL_TH_EVEN}" \
     "petal_th_sign=${PETAL_TH_SIGN}" \
     "petal_base_alpha=${PETAL_BASE_ALPHA}" \
-    "petal_vernier=${PETAL_V2_EFF:-0}" \
+    "petal_vernier=$(( PETAL_V2_EFF > 0 ? 1 : 0 ))" \
     "petal_v2_th=${PETAL_V2_TH}" \
     "petal_v2_ev_th=${PETAL_V2_EV_TH}" \
     "petal_v2_dwell=${PETAL_V2_DWELL}" \

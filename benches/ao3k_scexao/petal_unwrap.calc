@@ -410,14 +410,20 @@ if enable != 0 {
             # Fast Stage-2 Vernier early confirmation & instant false-alarm rollback (~100 ms)
             local v2_early_ok = 0
             local v2_early_rb = 0
+            local opp_v2 = 0.0 - trial_dir * v2_chk
             if use_v2 != 0 {
                 if eff_n >= v2_verify_win {
                     if abs(v2_chk) < 0.25 {
                         if fev_chk < 0.35 {
                             v2_early_ok = 1
+                        } elif use_v2 >= 2 {
+                            if abs(v2_chk) < 0.20 {
+                                if fev_chk < 0.55 {
+                                    v2_early_ok = 1
+                                }
+                            }
                         }
                     } else {
-                        local opp_v2 = 0.0 - trial_dir * v2_chk
                         if opp_v2 > 0.48 {
                             if fev_chk > 0.35 {
                                 v2_early_rb = 1
@@ -458,6 +464,11 @@ if enable != 0 {
                         early_ok = 1
                     } elif opp_sg < 0.45 {
                         early_ok = 1
+                    }
+                }
+                if use_v2 >= 2 {
+                    if opp_v2 > 0.35 {
+                        early_ok = 0
                     }
                 }
                 if do_abort != 0 {
@@ -502,6 +513,13 @@ if enable != 0 {
                             }
                         }
                     }
+                    if use_v2 >= 2 {
+                        if opp_v2 > 0.45 {
+                            # Fourier Stage-2 DM2 Vernier sees persistent opposite-sign wrap
+                            # after verify_win -> rollback unconditionally.
+                            do_rb = 1
+                        }
+                    }
                     if do_rb != 0 {
                         jpet = trial_p
                         jdir = -trial_dir
@@ -521,6 +539,8 @@ if enable != 0 {
     }
 
     # Priority 2a: Stage-2 Visible (0.75 um) Vernier + Stage-1 Fast Even Coincidence (~0.10 s)
+    #   use_v2 == 1: linear Stage-2 WFS2 intensity Vernier (aol2_imWFS2)
+    #   use_v2 == 2: nonlinear Fourier Stage-2 DM2 phase Vernier (aol2_dmC, low quiescent floor)
     if jpet < 0 {
         if trial_p < 0 {
             if use_v2 != 0 {
@@ -559,8 +579,45 @@ if enable != 0 {
                     if vc_val < 0.0 {
                         vc_dir = -1
                     }
+                    local s1_ev = 0.0
+                    local s1_perp = 0.0
+                    local v2_sg_p = dsg_e
+                    local v2_sg_o1 = dsg_n
+                    local v2_sg_o2 = dsg_w
+                    local v2_sg_o3 = dsg_s
+                    if vc_p == 3 {
+                        s1_ev = fdev_sn
+                        s1_perp = abs(fdev_ew)
+                        v2_sg_p = dsg_s
+                        v2_sg_o1 = dsg_e
+                        v2_sg_o2 = dsg_n
+                        v2_sg_o3 = dsg_w
+                    } elif vc_p == 1 {
+                        s1_ev = -fdev_sn
+                        s1_perp = abs(fdev_ew)
+                        v2_sg_p = dsg_n
+                        v2_sg_o1 = dsg_e
+                        v2_sg_o2 = dsg_w
+                        v2_sg_o3 = dsg_s
+                    } elif vc_p == 0 {
+                        s1_ev = fdev_ew
+                        s1_perp = abs(fdev_sn)
+                        v2_sg_p = dsg_e
+                        v2_sg_o1 = dsg_n
+                        v2_sg_o2 = dsg_w
+                        v2_sg_o3 = dsg_s
+                    } elif vc_p == 2 {
+                        s1_ev = -fdev_ew
+                        s1_perp = abs(fdev_sn)
+                        v2_sg_p = dsg_w
+                        v2_sg_o1 = dsg_e
+                        v2_sg_o2 = dsg_n
+                        v2_sg_o3 = dsg_s
+                    }
+                    local v2_sg_con = vc_dir * (v2_sg_p - 0.33333333 * (v2_sg_o1 + v2_sg_o2 + v2_sg_o3))
                     local v2_ok = 0
                     local v2_is_adj = 0
+                    # Branch A: standard Vernier + Stage-1 fast Even coincidence (use_v2 >= 1)
                     if vc_abs > v2_th {
                         local max_o = 0.0
                         if vc_dir * vo1 > max_o { max_o = vc_dir * vo1 }
@@ -571,13 +628,59 @@ if enable != 0 {
                             if vc_dir * vo1 < 0.18 {
                                 if vc_dir * vo2 < 0.18 {
                                     if vc_dir * vo3 < 0.18 {
-                                        local s1_ev = 0.0
-                                        if vc_p == 3 { s1_ev = fdev_sn }
-                                        elif vc_p == 1 { s1_ev = -fdev_sn }
-                                        elif vc_p == 0 { s1_ev = fdev_ew }
-                                        elif vc_p == 2 { s1_ev = -fdev_ew }
                                         if s1_ev > v2_ev_th {
                                             v2_ok = 1
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    # Strict 1-petal non-dipole Vernier geometry (shared by Branches B & C):
+                    # true 1-petal wrap projects as (+1, -1/3, -1/3, -1/3); rejects E-W/N-S dipoles.
+                    if v2_ok == 0 {
+                        if vc_abs > 0.44 {
+                            local max_opp = 0.0 - vc_dir * vo1
+                            if 0.0 - vc_dir * vo2 > max_opp { max_opp = 0.0 - vc_dir * vo2 }
+                            if 0.0 - vc_dir * vo3 > max_opp { max_opp = 0.0 - vc_dir * vo3 }
+                            if max_opp < 0.72 * vc_abs {
+                                if vc_dir * vo1 < -0.02 {
+                                    if vc_dir * vo2 < -0.02 {
+                                        if vc_dir * vo3 < -0.02 {
+                                            # Branch B (Fourier DM2): degraded-seeing optical-gain compression
+                                            # where |v2| plateaus at 0.45..0.60 with strong dominant Stage-1 Even
+                                            if use_v2 >= 2 {
+                                                if s1_ev > 0.55 {
+                                                    if s1_ev > s1_perp + 0.20 {
+                                                        v2_ok = 1
+                                                    }
+                                                }
+                                            }
+                                            # Branch C: sustained 100 ms strict-geometry Vernier lock (immune to
+                                            # Stage-1 Even dilution/axis shift under concurrent seeing or LWE)
+                                            if v2_ok == 0 {
+                                                if vc_dir * vo1 < -0.03 {
+                                                    if vc_dir * vo2 < -0.03 {
+                                                        if vc_dir * vo3 < -0.03 {
+                                                            if use_v2 >= 2 {
+                                                                if use_sign == 0 {
+                                                                    v2_ok = 2
+                                                                } elif vc_dir * v2_sg_p > -0.35 {
+                                                                    v2_ok = 2
+                                                                }
+                                                            } elif vc_abs > v2_th {
+                                                                if use_sign != 0 {
+                                                                    if vc_dir * v2_sg_p > 0.65 {
+                                                                        if v2_sg_con > 1.00 {
+                                                                            v2_ok = 2
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -627,8 +730,12 @@ if enable != 0 {
                     }
                     if v2_ok != 0 {
                         local vc_key = vc_p * 2
+                        local req_v2_dwell = v2_dwell
                         if v2_is_adj != 0 {
                             vc_key = 8 + v2_is_adj * 2
+                        } elif v2_ok == 2 {
+                            vc_key = 16 + vc_p * 2
+                            req_v2_dwell = 100
                         }
                         if vc_dir > 0 { vc_key = vc_key + 1 }
                         if vc_key == v2_cand {
@@ -637,16 +744,20 @@ if enable != 0 {
                             v2_cand = vc_key
                             v2_streak = 1
                         }
-                        if v2_streak >= v2_dwell {
+                        if v2_streak >= req_v2_dwell {
                             jpet = vc_p
                             jdir = vc_dir
                             if v2_is_adj == 0 {
                                 next_verify_p = vc_p
                                 next_verify_dir = vc_dir
-                                if vc_p == 3 { next_verify_ev0 = fdev_sn }
-                                elif vc_p == 1 { next_verify_ev0 = -fdev_sn }
-                                elif vc_p == 0 { next_verify_ev0 = fdev_ew }
-                                elif vc_p == 2 { next_verify_ev0 = -fdev_ew }
+                                next_verify_ev0 = s1_ev
+                                if v2_ok == 2 {
+                                    if next_verify_ev0 < v2_ev_th {
+                                        next_verify_ev0 = v2_ev_th
+                                    }
+                                } elif next_verify_ev0 < 0.0 {
+                                    next_verify_ev0 = 0.0
+                                }
                             }
                             v2_streak = 0
                             v2_cand = -1
