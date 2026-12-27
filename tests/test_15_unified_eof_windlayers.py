@@ -1217,3 +1217,168 @@ milk-fps-rm -f -q mk58_{tag}
         f"[TP-5.8] Static/petal dc={np.round(dc_self, 3).tolist()} err={petal_err_rms:.3f} "
         f"mov_vr={moving_vr:.1f}% | OOS guard VR%={vr_b} rejects={rej_b}"
     )
+
+
+def test_59_mkeofpf_unified_diff_basis(shm_sandbox):
+    """TP-5.9: Verify unified difference-basis block-EOF (.diff_basis=ON) eliminates the
+    arbitrary mode-16 split across all blocks with identically zero cross-mode DC leakage,
+    Schur-optimal self-DC across slow and noisy modes, and windlayers cold-start compatibility."""
+    _shm_dir, work_dir, env = shm_sandbox
+    rng = np.random.default_rng(20261226)
+
+    # --- Part A: 64-mode mixed slow drift+vib (0..31) and white-noise high-order (32..63) ---
+    n_modes, b_blk, p_eof, lat_fr = 64, 32, 12, 2.0
+    n_tr, n_te = 2048, 1024
+    n_tot = n_tr + n_te
+    t = np.arange(n_tot, dtype=np.float64) / 1000.0
+    seq = np.zeros((n_tot, n_modes), dtype=np.float64)
+    # Smooth AR(2) turbulence + narrowband vibration on modes 0..31 (continuous past mode 16)
+    for m in range(32):
+        phi = 0.999 if m < 16 else 0.996
+        vel_d = 0.85 if m < 2 else (0.72 if m < 16 else 0.65)
+        sig = 0.025 if m < 2 else (0.010 if m < 16 else 0.008)
+        x = np.zeros(n_tot)
+        v = 0.0
+        eps = rng.normal(0.0, sig, size=n_tot)
+        for i in range(1, n_tot):
+            v = vel_d * v + eps[i]
+            x[i] = phi * x[i - 1] + v
+        vib = (0.45 if m < 2 else 0.08) * np.sin(2.0 * np.pi * (49.0 + 0.7 * m) * t + 0.3 * m)
+        seq[:, m] = x + vib + rng.normal(0.0, 0.002, size=n_tot)
+    # Fast noisy modes on block 1 (32..63): true Wiener self-DC << 0.95
+    for m in range(32, 64):
+        x = np.zeros(n_tot)
+        eps = rng.normal(0.0, 0.05, size=n_tot)
+        for i in range(1, n_tot):
+            x[i] = 0.65 * x[i - 1] + eps[i]
+        seq[:, m] = x + rng.normal(0.0, 0.06, size=n_tot)
+
+    fits.writeto(work_dir / "ol59_a.fits", seq[:n_tr].astype(np.float32), overwrite=True)
+    cmd_a = f"""
+{_COPY_INPLACE_FN}
+milk-FITS2shm --no-procinfo -n l59a exec ol59_a.fits @S:ol59_a >/dev/null
+milk-fps-init -q mk59_a cacao-fpsexec-cacaopc-mkEOFPF
+milk-fps-set -q \\
+    mk59_a.inbuff=ol59_a \\
+    mk59_a.outPF=pf59_a \\
+    mk59_a.PForder={p_eof} \\
+    mk59_a.diagorder={p_eof} \\
+    mk59_a.blocksize={b_blk} \\
+    mk59_a.PFlatency={lat_fr} \\
+    mk59_a.NBtrain={n_tr} \\
+    mk59_a.diagminsamples=128 \\
+    mk59_a.minsamples=512 \\
+    mk59_a.updateperiod=1 \\
+    mk59_a.reglambda=0.04 \\
+    mk59_a.zoh_ridge=ON \\
+    mk59_a.diff_basis=ON \\
+    mk59_a.diff_nmode=16 \\
+    mk59_a.diff_order=0 \\
+    mk59_a.loopgain=1.0 \\
+    mk59_a.procinfo.triggermode=3 \\
+    mk59_a.procinfo.triggersname=ol59_a \\
+    mk59_a.procinfo.loopcntMax=-1
+milk-fps-runstart -q mk59_a
+sleep 0.15
+copy_inplace ol59_a.fits ca59 ol59_a
+sleep 0.30
+milk-fps-info mk59_a
+milk-fpsexec-iofits-saveFITS --no-procinfo -n sva59 exec pf59_a "!pf59_a.fits" >/dev/null
+milk-fps-runstop -q mk59_a
+milk-fps-wait -q -t 10 mk59_a
+milk-fps-rm -f -q mk59_a
+"""
+    inf_a = _parse_fps_info(_run(cmd_a, env, work_dir))
+    assert int(inf_a[".out.eof_active"]) == 2
+    pf_a = fits.getdata(work_dir / "pf59_a.fits").astype(np.float64)
+    assert pf_a.shape == (n_modes, p_eof * b_blk), pf_a.shape
+
+    max_xdc = 0.0
+    self_dc = np.zeros(n_modes)
+    for blk in range(n_modes // b_blk):
+        r0 = blk * b_blk
+        fb = pf_a[r0 : r0 + b_blk, :].reshape(b_blk, p_eof, b_blk)
+        dc = fb.sum(axis=1)
+        self_dc[r0 : r0 + b_blk] = np.diag(dc)
+        max_xdc = max(max_xdc, float(np.max(np.abs(dc - np.diag(np.diag(dc))))))
+
+    ep_a, ez_a = _eval_pf_sequence(pf_a, seq[n_tr:], p_eof, b_blk, lat_fr)
+    vr_tt = (1.0 - float(np.mean(ep_a[:, :2] ** 2) / np.mean(ez_a[:, :2] ** 2))) * 100.0
+    vr_16 = (1.0 - float(np.mean(ep_a[:, 16:32] ** 2) / np.mean(ez_a[:, 16:32] ** 2))) * 100.0
+    vr_ho = (1.0 - float(np.mean(ep_a[:, 32:] ** 2) / np.mean(ez_a[:, 32:] ** 2))) * 100.0
+
+    assert max_xdc < 1.0e-5, f"Non-zero cross-mode DC leakage: {max_xdc}"
+    assert float(np.min(self_dc[:2])) > 0.99, f"TT self-DC drooped: {self_dc[:2]}"
+    assert float(np.median(self_dc[32:])) < 0.85, (
+        f"Schur self-DC failed to damp noisy high-order modes: {np.median(self_dc[32:]):.3f}"
+    )
+    assert vr_tt > 60.0 and vr_16 > 20.0 and vr_ho > 30.0, (
+        f"Unified diff-basis OOS VR too low: TT={vr_tt:.1f}% B16={vr_16:.1f}% HO={vr_ho:.1f}%"
+    )
+
+    # --- Part B: Windlayers physics-Gram cold-start (N=256 vs D=192) with diff_basis=ON ---
+    nx, m_wl, p_wl = 16, 32, 6
+    frate = 200.0
+    modes, sim_ff = _build_frozen_flow_modal_problem(
+        rng, nx=nx, n_modes=m_wl, pup_diam=8.0, frate=frate, l0_m=25.0
+    )
+    dmmodes_p = work_dir / "dmmodes_59.fits"
+    fits.writeto(dmmodes_p, modes, overwrite=True)
+    layers = [(14.0, 4.0, 0.65), (26.0, -6.0, 0.35)]
+    fits.writeto(work_dir / "wl59.fits", _make_wl_table(layers), overwrite=True)
+    seq_b = sim_ff(layers, 1280, noise_rel=0.05).astype(np.float64)
+    fits.writeto(work_dir / "ol59_b.fits", seq_b[:256].astype(np.float32), overwrite=True)
+
+    cmd_b = f"""
+{_COPY_INPLACE_FN}
+milk-FITS2shm --no-procinfo -n l59b exec ol59_b.fits @S:ol59_b >/dev/null
+milk-FITS2shm --no-procinfo -n w59b exec wl59.fits @S:wl59_b >/dev/null
+milk-fps-init -q mk59_b cacao-fpsexec-cacaopc-mkEOFPF
+milk-fps-set -q \\
+    mk59_b.inbuff=ol59_b \\
+    mk59_b.outPF=pf59_b \\
+    mk59_b.PForder={p_wl} \\
+    mk59_b.diagorder={p_wl} \\
+    mk59_b.blocksize={m_wl} \\
+    mk59_b.PFlatency={lat_fr} \\
+    mk59_b.NBtrain=1024 \\
+    mk59_b.diagminsamples=128 \\
+    mk59_b.minsamples=256 \\
+    mk59_b.updateperiod=1 \\
+    mk59_b.reglambda=0.01 \\
+    mk59_b.diff_basis=ON \\
+    mk59_b.dmmodes={dmmodes_p} \\
+    mk59_b.wl_layers=wl59_b \\
+    mk59_b.pup_diam=8.0 \\
+    mk59_b.dm_dx={8.0 / nx:.6f} \\
+    mk59_b.frate_hz={frate} \\
+    mk59_b.n_prior=2048 \\
+    mk59_b.loopgain=1.0 \\
+    mk59_b.procinfo.triggermode=3 \\
+    mk59_b.procinfo.triggersname=ol59_b \\
+    mk59_b.procinfo.loopcntMax=-1
+milk-fps-runstart -q mk59_b
+sleep 0.15
+copy_inplace ol59_b.fits cb59 ol59_b
+sleep 0.25
+milk-fps-info mk59_b
+milk-fpsexec-iofits-saveFITS --no-procinfo -n svb59 exec pf59_b "!pf59_b.fits" >/dev/null
+milk-fps-runstop -q mk59_b
+milk-fps-wait -q -t 10 mk59_b
+milk-fps-rm -f -q mk59_b
+"""
+    inf_b = _parse_fps_info(_run(cmd_b, env, work_dir))
+    assert int(inf_b[".out.phys_active"]) == 1 and int(inf_b[".out.eof_active"]) == 2
+    pf_b = fits.getdata(work_dir / "pf59_b.fits").astype(np.float64)
+    dc_b = pf_b.reshape(m_wl, p_wl, m_wl).sum(axis=1)
+    xdc_b = float(np.max(np.abs(dc_b - np.diag(np.diag(dc_b)))))
+    ep_b, ez_b = _eval_pf_sequence(pf_b, seq_b[256:], p_wl, m_wl, lat_fr)
+    vr_wl = (1.0 - float(np.mean(ep_b**2) / np.mean(ez_b**2))) * 100.0
+    assert xdc_b < 1.0e-5, f"Cold-start physics-Gram cross-DC nonzero: {xdc_b}"
+    assert vr_wl > 30.0, f"Cold-start physics-Gram VR too low under diff_basis=ON: {vr_wl:.1f}%"
+    print(
+        f"[TP-5.9] Unified diff_basis=ON: xDC={max_xdc:.1e} "
+        f"VR(TT/B16/HO)={vr_tt:.1f}/{vr_16:.1f}/{vr_ho:.1f}% "
+        f"dc(TT/HO)={self_dc[0]:.4f}/{np.median(self_dc[32:]):.3f} | "
+        f"WL cold-start VR={vr_wl:.1f}% (xDC={xdc_b:.1e})"
+    )

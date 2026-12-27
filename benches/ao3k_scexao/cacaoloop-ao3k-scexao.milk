@@ -168,6 +168,7 @@ MODALOPT_APPLY_PFMIX="${CACAO_MODALOPT_APPLY_PFMIX:-1}"
 MODALOPT_TAU_FAST="${CACAO_MODALOPT_TAU_FAST:-3.0}"
 MODALOPT_TAU_FAINT="${CACAO_MODALOPT_TAU_FAINT:-15.0}"
 MODALOPT_FRATE_HZ="${CACAO_MODALOPT_FRATE_HZ:-}"
+PF_DIFF_BASIS="${CACAO_PF_DIFF_BASIS:-0}"
 PF_DIFF_NMODE="${CACAO_PF_DIFF_NMODE:-0}"
 PF_DIFF_ORDER="${CACAO_PF_DIFF_ORDER:-0}"
 PF_DIFF_REG="${CACAO_PF_DIFF_REG:-0.05}"
@@ -785,7 +786,9 @@ EOF
 
     if [[ "${PF_MODE}" == "eof" ]]; then
         local eff_diagorder="${PF_DIAGORDER}"
-        if (( PF_DIFF_NMODE > 0 && PF_DIFF_ORDER > eff_diagorder )); then
+        local diff_basis_str="OFF"
+        (( PF_DIFF_BASIS )) && diff_basis_str="ON"
+        if (( (PF_DIFF_NMODE > 0 || PF_DIFF_BASIS > 0) && PF_DIFF_ORDER > eff_diagorder )); then
             eff_diagorder="${PF_DIFF_ORDER}"
         fi
         milk-fps-set -q \
@@ -793,6 +796,7 @@ EOF
             "${PF_MK_UNIT}.diagorder=${eff_diagorder}" \
             "${PF_MK_UNIT}.diagminsamples=${PF_DIAGMINSAMPLES}" \
             "${PF_MK_UNIT}.updateperiod=${PF_UPDATEPERIOD}" \
+            "${PF_MK_UNIT}.diff_basis=${diff_basis_str}" \
             "${PF_MK_UNIT}.diff_nmode=${PF_DIFF_NMODE}" \
             "${PF_MK_UNIT}.diff_order=${PF_DIFF_ORDER}" \
             "${PF_MK_UNIT}.diff_reg=${PF_DIFF_REG}" \
@@ -2306,7 +2310,9 @@ EOF
         "${PF_APP_UNIT}.PForder=${PF_ORDER}"
     if [[ "${PF_MODE}" == "eof" ]]; then
         local eff_diagorder="${PF_DIAGORDER}"
-        if (( PF_DIFF_NMODE > 0 && PF_DIFF_ORDER > eff_diagorder )); then
+        local diff_basis_str="OFF"
+        (( PF_DIFF_BASIS )) && diff_basis_str="ON"
+        if (( (PF_DIFF_NMODE > 0 || PF_DIFF_BASIS > 0) && PF_DIFF_ORDER > eff_diagorder )); then
             eff_diagorder="${PF_DIFF_ORDER}"
         fi
         milk-fps-set -q \
@@ -2325,6 +2331,7 @@ EOF
             "${PF_MK_UNIT}.frate_hz=${PF_FRATE_HZ}" \
             "${PF_MK_UNIT}.n_prior=${PF_N_PRIOR}" \
             "${PF_MK_UNIT}.wl_switch_decay=${PF_WL_SWITCH_DECAY}" \
+            "${PF_MK_UNIT}.diff_basis=${diff_basis_str}" \
             "${PF_MK_UNIT}.diff_nmode=${PF_DIFF_NMODE}" \
             "${PF_MK_UNIT}.diff_order=${PF_DIFF_ORDER}" \
             "${PF_MK_UNIT}.diff_reg=${PF_DIFF_REG}" \

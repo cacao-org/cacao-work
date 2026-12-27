@@ -99,6 +99,7 @@ PF_ORDER="8"
 PF_REG="0.005"
 PF_REG2=""
 PF_MAXNORM2=""
+PF_DIFF_BASIS="0"
 PF_DIFF_NMODE="0"
 PF_DIFF_ORDER="0"
 PF_DIFF_REG="0.05"
@@ -380,6 +381,8 @@ Options:
   --wfsmask-dilate2 <r> Stage-2 PyWFS mask dilation radius [pix] (default: ${WFSMASK_DILATE2}, 0 = off)
   --pf-mix-tt <float> Stage-1 low-order (0..lo-1) predictive mix override [0..1]
   --pf-lo-nmode <n>   Leading Stage-1 modes receiving --pf-mix-tt / --mult-tt (def: ${PF_LO_NMODE})
+  --pf-diff-basis     Use unified difference-basis block-EOF on all modes (replaces diff_nmode)
+  --no-pf-diff-basis  Disable unified difference-basis block-EOF (use legacy 2-path solver)
   --pf-diff-nmode <n> Stage-1 leading modes solved in difference-space EOF (0=off)
   --pf-diff-order <n> Difference-space EOF lookback order (0=diagorder, 2..64)
   --pf-diff-reg <f>   Difference-space EOF relative Tikhonov lambda (def: ${PF_DIFF_REG})
@@ -927,6 +930,8 @@ while (( $# > 0 )); do
         --wfsmask-dilate2)    WFSMASK_DILATE2="$2"; shift 2 ;;
         --pf-mix-tt)          PF_MIX_TT="$2"; shift 2 ;;
         --pf-lo-nmode)        PF_LO_NMODE="$2"; shift 2 ;;
+        --pf-diff-basis)      PF_DIFF_BASIS="1"; shift ;;
+        --no-pf-diff-basis)   PF_DIFF_BASIS="0"; shift ;;
         --pf-diff-nmode)      PF_DIFF_NMODE="$2"; shift 2 ;;
         --pf-diff-order)      PF_DIFF_ORDER="$2"; shift 2 ;;
         --pf-diff-reg)        PF_DIFF_REG="$2"; shift 2 ;;
@@ -1975,6 +1980,7 @@ CACAO_PF_BLOCKSIZE="${PF_BLOCKSIZE}" \
 CACAO_PF_ORDER="${PF_ORDER}" \
 CACAO_PF_REG="${PF_REG}" \
 CACAO_PF_MAXNORM2="${PF_MAXNORM2}" \
+CACAO_PF_DIFF_BASIS="${PF_DIFF_BASIS}" \
 CACAO_PF_DIFF_NMODE="${PF_DIFF_NMODE}" \
 CACAO_PF_DIFF_ORDER="${PF_DIFF_ORDER}" \
 CACAO_PF_DIFF_REG="${PF_DIFF_REG}" \
@@ -2068,6 +2074,7 @@ CACAO_WFSMASK_DILATE="${WFSMASK_DILATE2}" \
 CACAO_PF_MODE="${PF_MODE}" \
 CACAO_PF_BLOCKSIZE="${PF_BLOCKSIZE}" \
 CACAO_PF_ORDER="${PF_ORDER}" \
+CACAO_PF_DIFF_BASIS="${PF_DIFF_BASIS}" \
 CACAO_PF_REG="${PF_REG2}" \
 CACAO_PF_MAXNORM2="${PF_MAXNORM2}" \
 CACAO_PF_NBTRAIN="${PF_NBTRAIN2}" \
@@ -3548,6 +3555,7 @@ CACAO_LOOPROOTDIR="${STG1_ROOT}" \
     CACAO_PF_MAXNORM2="${PF_MAXNORM2}" \
     CACAO_PF_MIX_TT="${PF_MIX_TT}" \
     CACAO_PF_LO_NMODE="${PF_LO_NMODE}" \
+    CACAO_PF_DIFF_BASIS="${PF_DIFF_BASIS}" \
     CACAO_PF_DIFF_NMODE="${PF_DIFF_NMODE}" \
     CACAO_PF_DIFF_ORDER="${PF_DIFF_ORDER}" \
     CACAO_PF_DIFF_REG="${PF_DIFF_REG}" \
@@ -3661,6 +3669,7 @@ if (( PREDICTIVE )); then
         CACAO_PF_ORDER="${PF_ORDER}" \
         CACAO_PF_REG="${PF_REG2}" \
         CACAO_PF_MAXNORM2="${PF_MAXNORM2}" \
+        CACAO_PF_DIFF_BASIS="${PF_DIFF_BASIS}" \
         CACAO_PF_LEAK="${PF_LEAK2_EFF}" \
         CACAO_PF_LEAK_START="${PF_LEAK2_START}" \
         CACAO_PF_NBTRAIN="${PF_NBTRAIN2}" \
@@ -5045,6 +5054,7 @@ if (( PREDICTIVE )); then
   "pf_regime_rlim": ${PF_REGIME_RLIM:-4.5},
   "pf_n_prior": ${PF_N_PRIOR:-0},
   "pf_wl_switch_decay": ${PF_WL_SWITCH_DECAY:-0.20},
+  "pf_diff_basis": ${PF_DIFF_BASIS:-0},
   "pf_diff_nmode": ${PF_DIFF_NMODE:-0},
   "pf_diff_order": ${PF_DIFF_ORDER:-0},
   "stage1": {
@@ -5715,6 +5725,7 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "pf_reg=${PF_REG}" \
     "pf_reg2=${PF_REG2}" \
     "pf_maxnorm2=${PF_MAXNORM2}" \
+    "pf_diff_basis=${PF_DIFF_BASIS}" \
     "pf_diff_nmode=${PF_DIFF_NMODE}" \
     "pf_diff_order=${PF_DIFF_ORDER}" \
     "pf_diff_reg=${PF_DIFF_REG}" \
