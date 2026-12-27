@@ -161,6 +161,7 @@ def _load_staged_metas(public_dir: Path) -> list[dict[str, object]]:
                         "pyrwfs_windlayers_2x2.png",
                         "pyrwfs_windlayers_regimes_1x3.png",
                         "modal_gains_1x2.png",
+                        "modal_ctrl_dynamics_3x2.png",
                         "mlat_latency_1x2.png",
                         "predictive_control_summary_2x2.png",
                         "eof_mem_reg_summary_3x2.png",

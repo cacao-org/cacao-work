@@ -554,6 +554,7 @@ def _build_figures_section(
 ) -> tuple[str, bool]:
     figs = [
         "eof_mem_reg_summary_3x2.png",
+        "modal_ctrl_dynamics_3x2.png",
         "predictive_control_summary_2x2.png",
         "eof_pf_matrix_3d.png",
         "eof_pf_lag_slices.png",
@@ -590,6 +591,11 @@ def _build_files_section(out_slug_dir: Path) -> str:
         ("eof_regime_trace_stg1.csv", "Stage 1 (AO3k) per-chunk cluster retrieval proportions, w_eff, descriptor & OOS gain (CSV)"),
         ("eof_regime_trace_stg2.csv", "Stage 2 (SCExAO) per-chunk cluster retrieval proportions, w_eff, descriptor & OOS gain (CSV)"),
         ("pf_stats.json", "Final predictive-control FPS telemetry snapshot (JSON)"),
+        ("modalopt_stats.json", "Coordinated ModalOpt final per-stage summary (JSON)"),
+        (
+            "mopt_ctrl_diag_meta.json",
+            "Combined loop gain, 0-dB BW & leak DC fraction history metadata (JSON)",
+        ),
         ("regime_schedule.json", "Ground-truth warmup & science atmospheric regime schedule (JSON)"),
         ("modalwhite_stats.json", "Closed-loop modal residual whiteness diagnostics (JSON)"),
     ]

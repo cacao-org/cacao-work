@@ -9,13 +9,31 @@ A milk compute unit that finds the turbulence layers crossing the pupil, each wi
 speed, its direction and its distance to the telescope, from wavefront-sensor telemetry. It
 runs live on a WFS stream or once on a telemetry cube.
 
-**Status (2026-11-21): validated in simulation only.** It has not seen real on-sky telemetry.
-Layer speeds and directions come out within 1%. With the coherent 2-D Fourier-optics PyWFS
-intensity model (`.pyrcoh=ON`), automatic WFS Strehl self-calibration from inter-pupil flux
-(`.corefrac=-1`), and pole-free Fresnel/Rytov refinement (`.fresnel=ON`), zero-tuning distances
-come out within 2-7% on the two strongest high layers across flat wavefront, 32 x 32 closed
-loop, and open loop (and 6-10% on the live 12 x 12 `scao_pyr` bench). Coarse-DM closed loop
-remains biased by coherent inter-pupil phase leakage (see [Limits](#limits)).
+**Status (2026-12-25): promoted to `milk-mltools` and integrated live in `ao3k_scexao`; this
+directory is the prototype and physics-study archive (simulation only, no on-sky telemetry yet).**
+
+- **Production unit:** promoted to `milk-mltools/mltools/` as `milk-fpsexec-mlt-windlayers`
+  (`windlayers_core.h`, `windlayers_pupgeom.h`, `windlayers_unit.c`), adding temporal-variance
+  4-pupil autocalibration (`.autocal_pup`, `.in_pupgeom`), corner dark subtraction (`.bg`),
+  force-driven plate-DM stiffness (`.dm_plate_k2`, `.dm_plate_k4`), per-update history /
+  filmstrips (`.history`, `.vmap_hist`), and `int64_t` `FPTYPE_ONOFF` ABI bindings.
+- **Production EOF integration:** the `windlayers` -> `mkEOFPF` physics-Gram Bayesian prior
+  and wind-switch decay are implemented in `cacao` (`AOloopControl_PredictiveControl_mkEOFPF.c`),
+  wired live in `benches/ao3k_scexao/sim-ao3k-scexao.milk` (`--windlayers1`), and verified in
+  `tests/test_15_unified_eof_windlayers.py`.
+- **Current accuracy & open gap:** modulated (`modrad=3`) speeds/directions are within 1% and
+  zero-tuning distances land within 2-7% on Layers 1-2 (flat WF, 32x32 CL, OL) and 6-10% on the
+  live 12x12 `scao_pyr` bench. On unmodulated (`modrad=0`) `ao3k_scexao` `DEFAULT`/`DEFAULT-F`
+  runs, fixing the PyWFS pupil-mask builder (disk clip + interior-annulus threshold in
+  `windlayers_unit.c`) and coherent odd-`n` shift alignment (`windlayers_core.h`) unlocked
+  `corefrac` (`1.00 -> 0.67`), raised layer SNR +30-55%, and lifted `L3`/`L2` altitudes from
+  `8.3/9.0` to `16.5/10.9 km` (truth `22.5/13.9 km`). Two remaining `modrad=0` items wait on
+  `sim-ao3k-scexao.milk` coordination: EOF-lead `.phalag` (`xarg ~ +0.9..+1.2 rad` on the jet)
+  and optional `pyWFSfft` deconvolved `.outamp` (`solve_amp=ON`) to remove the residual `-1.3`
+  to `-1.8 km` unmodulated inter-pupil phase leakage (see [Limits](#limits)).
+- **Archive note:** `algo/windlayers/windlayers.c` has been updated to match `milk`'s `int64_t`
+  `FPTYPE_ONOFF` ABI and the clean PyWFS disk-clipped mask fix (passing `test_08_windlayers`),
+  while production workflows should use `milk-fpsexec-mlt-windlayers` in `milk-mltools`.
 
 ## The idea
 
@@ -274,9 +292,65 @@ Other checks:
 - The ground-layer group in Cases A and B splits into two entries: ~51% of curvature power at
   ~0 m and 17% at ~650 m (simulated: 56% at 0-134 m and 15% at 792 m).
 
+### Live AO3k Stage-1 status (2026-12-25, `milk-fpsexec-mlt-windlayers`)
+
+In current `ao3k_scexao` runs (`--windlayers1`, `csim_wfs_nir` + `aol1_dmC`, 5-anchor
+multi-lambda Rytov `fresnel=2`, force-driven plate DM `k2=2.21, k4=0.36`, time-varying wind
+regimes R0/R1/R2), Stage-1 switched to an **unmodulated** NIR PyWFS (`modrad=0`). Across
+`default-bright`, `default-slow`, `ao3k_stage1`, and `ao3k_scexao_2stage_fourier_rnull_mopt`
+(`DEFAULT-F-NULL`):
+
+- **Velocities & EOF prior:** 4-5 moving layers are tracked live through R0/R1/R2 wind swings
+  (`0.3-1.3 m/s` per-layer error, `0.7-1.7 m/s` bulk mean) and feed `mkEOFPF` (`EOF/WIND`)
+  for cold-start and wind-switch rescue (`test_15_unified_eof_windlayers.py`).
+- **Unmodulated (`modrad=0`) altitude fix & remaining gap:** in the pre-fix Dec 25 runs,
+  `mask_i` thresholded the whole `79x79` cutout at `0.5 * p90`: because the unmodulated
+  inter-pupil diffraction cross (`r > R`) and outer diffraction rim (`r > 0.9 R`) are brighter
+  than the pupil interior, `mask_i` rejected 1,080 interior pupil pixels and included 1,603
+  outside-pupil pixels, producing bogus `flux_flat = 0.928` and clamping `corefrac = 1.00`.
+  Clipping `mask_i` to `r <= R` with an interior-annulus `[0.45 R, 0.88 R]` median reference
+  (and exact odd-`n` shift `sep = 2*sh/nf` + 48x faster `modrad=0` setup in `windlayers_core.h`)
+  fixes `default-bright` chunk 0 from `4813 -> 4288 px`, `model 0.564..0.960`,
+  `flux_in = 0.694 -> corefrac = 0.67`, raises SNR by **+30-55%** on every layer (jet
+  `57.8 -> 89.5`), and lifts `L3`/`L2` from `8.3/9.0` to `16.5/10.5 km` (`16.5/10.9/6.6 km`
+  with `phalag=-2.75`, vs. LOS truth `22.5/13.9/9.0 km`). Remaining ~2 km offset is split
+  between:
+  1. `wl-1.phalag` unset (`0`) in `sim-ao3k-scexao.milk` while EOF-predicted `aol1_dmC` leads
+     `csim_wfs_nir` (`xarg = +0.9..+1.2 rad` on the jet; `phalag=-2.75` lifts jet `z` +80%).
+  2. Unmodulated (`modrad=0`) coherent inter-pupil Hilbert-tail phase leakage (`-1.3..-1.8 km`
+     on GL, removable in `DEFAULT-F` by wiring `pyWFSfft` deconvolved `.outamp`).
+
+## Phase channel: DM-only vs. PSOL vs. `Cal-FFT-GN`
+
+[`ref/psol_benchmark.py`](ref/psol_benchmark.py) compares `.pha` = closed-loop DM (`dm_n32`,
+`dm_n16`, `aol1_dmC`) against PSOL (`DM + WFS residual`) on both `cl1k` PyWFS cubes and real
+20 s AO3k Stage-1 telemetry (`aol1_modevalOL`):
+
+- **Fine DM (`32x32` / AO3k `64x64`):**
+  - For **altitude `z`**, `dm_n32` with `.phalag=2` zeroes the `-0.22 rad` latency phase shift
+    (`-> -0.03 rad`) and matches oracle `True OPD` to 0.3-1.4% (`8327/11514/14204` vs.
+    `8352/11678/14377 m`). Adding an uncalibrated linear PyWFS residual slightly *lowers* `z`
+    by 5-10% due to correlated nonlinear slope error inflating `<|K|^2>`.
+  - For **velocities & `Cn2` weights** (feeding `mkEOFPF`), CACAO's `aol1_modevalOL` (PSOL)
+    boosts GL/L2/L3 SNR by +13-18%, recovers exact jet speed (`45.38 m/s`), and nearly halves
+    the closed-loop waterbed overestimate on the jet weight (`0.181 -> 0.159`, true `0.131`),
+    giving +0.1 to +0.9 pp on mid/high-order EOF blocks.
+- **Coarse DM (`16x16`, Case F):** DM-grid PSOL does not help (`GL = +2003 m`, `L1 SNR = 12.5`)
+  because the bottleneck is the spatial DM Nyquist (`0.73 c/m`). Extending PSOL onto the 32x32
+  WFS grid boosts L1 SNR ~3.7x (`12.6 -> 46.9`) and cancels the +2 km GL leakage (`-> +369 /
+  -283 m`), but an uncalibrated linear slope reconstructor makes `z` 1:1 sensitive to optical
+  gain (`11566 m` at `OG=1` vs. `6379 m` at `OG=1/0.37`).
+- **Update for `Cal-FFT-GN` (`cacao-fpsexec-pywfsfft`, Dec 2026):** In `DEFAULT-F` /
+  `DEFAULT-F-NULL`, `pyWFSfft` (calibrated from the instrument via `pywfsfftcal`, with `R_null`,
+  `use_alpha`, and explicit `wfsRecGain`/`wfsRecVar`) is now the primary nonlinear WFS
+  reconstructor and supports joint pupil log-amplitude scintillation recovery (`.solve_amp=ON`,
+  `.outamp = A0*exp(chi)`) alongside `.outphi`. Feeding `.outamp` (`wfsmode=1`) into
+  `mlt-windlayers` offers a calibrated path to bypass unmodulated PyWFS `T_I(f)` and
+  inter-pupil phase leakage without a separate uncalibrated reconstructor.
+
 ## Relation to EOF predictive filters (`mkEOFPF`)
 
-The companion study [`ref/eof_wind_study.py`](ref/eof_wind_study.py) evaluates two questions
+The companion study [`ref/eof_wind_study.py`](ref/eof_wind_study.py) evaluated two questions
 on real cacaosim AO3k Stage-1 artifacts (the converged `Block-EOF(B=128, P=8)` matrix
 `aol1_eofPFmat.fits` and 20 s of 1 kHz PSOL telemetry `aol1_modevalOL_*.fits`, using the exact
 1965-mode DM basis recovered to `2.8e-7` relative error):
@@ -294,17 +368,20 @@ on real cacaosim AO3k Stage-1 artifacts (the converged `Block-EOF(B=128, P=8)` m
      flow on `Sigma_yx` lag-0 recovers the `Cn2`-weighted mean wind (`0.48 m/s` error on
      Block 2), while extending modal covariance lags to `10-300 ms` separates the ground layer
      from the high-altitude jet (a modal analogue of `windlayers`, still without altitude `z`).
-2. **Reverse synergy: `windlayers` as a physics-Gram Bayesian prior for `mkEOFPF`.** Using only
-   the 4 wind layers measured by `windlayers` on `aol1_dmC` (zero ground truth), summing
-   single-wind PF cubes (`sum w_l F(v_l)`) is unstable (`-6%` to `-194%` vs. ZOH). Summing the
-   **Gram matrices** instead (`S_xx^phys = sum w_l S_xx(v_l) + S_nn`,
-   `S_yx^phys = sum w_l S_yx(v_l)`) yields **+71.5%** (Block 0) and **+50.8%** (Block 1)
-   out-of-sample lag variance reduction with **0 cross-mode training frames**, beating
-   `Diag AR(16)` by +8 to +12 pp. Blending it as a Bayesian prior (`n_prior = 1024`) removes
-   the cold-start explosion of empirical `Block-EOF(128, 8)` (`-19,812%` to `+73.9%` at
-   `N = 1024` on Block 0), beats empirical EOF on all 5 tested blocks even at `N = 14,500`
-   (`+0.78` to `+0.94 pp`), and rescues a 60 deg jet wind-switch transient from `-47.2%` (stale
-   EOF) to `+32.3%` immediately at `t = 0`.
+2. **Reverse synergy: `windlayers` as a physics-Gram Bayesian prior for `mkEOFPF` (now in
+   production `cacao`).** Using only the 4 wind layers measured by `windlayers` on `aol1_dmC`
+   (zero ground truth), summing single-wind PF cubes (`sum w_l F(v_l)`) is unstable (`-6%` to
+   `-194%` vs. ZOH). Summing the **Gram matrices** instead
+   (`S_xx^phys = sum w_l S_xx(v_l) + S_nn`, `S_yx^phys = sum w_l S_yx(v_l)`) yields **+71.5%**
+   (Block 0) and **+50.8%** (Block 1) out-of-sample lag variance reduction with **0 cross-mode
+   training frames**, beating `Diag AR(16)` by +8 to +12 pp. Blending it as a Bayesian prior
+   (`n_prior = 1024`) removes the cold-start explosion of empirical `Block-EOF(128, 8)`
+   (`-19,812%` to `+73.9%` at `N = 1024` on Block 0), beats empirical EOF on all 5 tested
+   blocks even at `N = 14,500` (`+0.78` to `+0.94 pp`), and rescues a 60 deg jet wind-switch
+   transient from `-47.2%` (stale EOF) to `+32.3%` immediately at `t = 0`. This architecture
+   is now implemented in `cacao`'s `AOloopControl_PredictiveControl_mkEOFPF.c` (`.wl_layers`,
+   `.dmmodes`, `.n_prior`, `.wl_switch_decay`) alongside ZOH ridge, extended/regime Gram
+   memory, Pass-2 Filtered-X, and increment-space TT whitening (`test_15_unified_eof_windlayers`).
 
 ![EOF PF cubes vs wind-layer physics-Gram Bayesian prior](fig_eof_wind_and_prior.png)
 
@@ -330,6 +407,13 @@ improves converged performance across all tested Stage-1 blocks.*
   the phase-only run recovers `GL = +0.2 km` and L1/L2 within 5%. Because Hilbert tails span
   the entire pupil, mask erosion does not remove it; wider optical pupil separation or a
   higher-order DM reduces it.
+- **Unmodulated (`modrad=0`) PyWFS altitude calibration.** The coherent `T_I(f)` and `flux_in`
+  Strehl calibration were tuned and validated at `modrad=3`. At `modrad=0` (now default on
+  Stage-1 NIR PyWFS in `ao3k_scexao`), diffraction outside the pupils plus finite focal-stop
+  loss drops `flux_in` to `0.47-0.76` (clamping `corefrac=1`), and unmodulated Hilbert-tail
+  interference adds strong anti-phase ground-layer leakage (`-1.7` to `-5.6 km`). Setting
+  `.phalag` to match loop latency and/or using `pyWFSfft` deconvolved `outamp` (`solve_amp=ON`)
+  remains to be wired and validated.
 - **Auto `corefrac` rests on clean dark/background subtraction.** Because `flux_in` uses the
   total frame flux outside the 4 geometric pupils, an unsubtracted detector background or
   stray-light pedestal lowers `flux_in` and pushes auto `corefrac` toward 1. Set `.corefrac`
@@ -372,12 +456,15 @@ improves converged performance across all tested Stage-1 blocks.*
 | `ref/tint_fit_probe.py` | Can `corefrac` be fitted from the data? (shallow minimum) |
 | `ref/pywfs_physics_study.py` | Generates PyWFS self-cal & EOF prior summary figures |
 | `ref/eof_wind_study.py` | EOF PF 3-D wind decomposition & physics-Gram prior benchmark |
+| `ref/psol_benchmark.py` | DM-only vs. PSOL benchmark (`cl1k` PyWFS & 20 s AO3k Stage-1) |
 | `ref/wl_test.c`, `dump_maps.py` | Runs the C core on raw maps, to compare with the reference |
-| `../../tests/test_08_windlayers.py` | pytest: build, selftest, live stream, sub-pixel pupils |
+| `../../tests/test_08_windlayers.py` | pytest: archive build, selftest, live, sub-pixel |
+| `../../tests/test_15_unified_eof_windlayers.py` | pytest: `mlt-windlayers` + `mkEOFPF` E2E |
 
-The unit is self-contained on purpose (one `milk-cc` call). If it is to ship with the stack,
-its natural home is `milk-mltools` next to `mlt.aoopt` and `mlt.sysid`: the two C files move
-as they are.
+Production code now lives in `milk-mltools/mltools/` (`windlayers_core.h`,
+`windlayers_pupgeom.h`, `windlayers_unit.c`, binary `milk-fpsexec-mlt-windlayers`) and
+`cacao/AOloopControl_PredictiveControl/AOloopControl_PredictiveControl_mkEOFPF.c`. This
+directory remains self-contained as the study archive and offline reference.
 
 ## Reproducing the validation
 

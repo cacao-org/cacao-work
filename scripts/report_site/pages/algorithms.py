@@ -1294,7 +1294,8 @@ def _render_executive_summary(
         f"active {C('SRM')}.</li>\n"
         f"      <li><strong>Live Wind Profiling:</strong> {C('WIND')} tracks multi-layer frozen-flow "
         f"velocities ({C('WIND/2D')}, &lt;0.05&nbsp;m/s) and Fresnel layer altitudes "
-        f"({C('WIND/ALT')}) from PSOL telemetry to supply instant physics priors to Block-EOF.</li>\n"
+        f"({C('WIND/ALT')}) from Stage-1 NIR PyWFS and DM telemetry to supply instant physics "
+        f"priors to Block-EOF.</li>\n"
         "    </ul>\n"
         '    <div class="algo-guide-links"><strong>Deep dives:</strong> '
         f"{R('dm64_dyn_rm_calib', '64×64 3D RM Calibration')} &middot; "

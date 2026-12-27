@@ -3119,6 +3119,7 @@ def test_default_simulation_pinned_labeled_and_options_map_reset(
                     "selflearn_kmax": 16,
                     "selflearn_nl_mode": 1,
                     "online_og1": 1,
+                    "modalopt": 1,
                     "live_2wfs1dm_sec": 0,
                     "calib_2wfs1dm": 0,
                     "windlayers1": 1,
@@ -4799,6 +4800,7 @@ def test_optical_page_deduplication_and_subpage_routing(
         "dm_samples_5x4.png",
         "wfs_samples_5x4.png",
         "modal_gains_1x2.png",
+        "modal_ctrl_dynamics_3x2.png",
         "mlat_latency_1x2.png",
         "selfrm_summary_2x4.png",
         "predictive_control_summary_2x2.png",
@@ -4915,6 +4917,7 @@ def test_optical_page_deduplication_and_subpage_routing(
                 "### Loop Calibration, Latency & Modal Control",
                 "",
                 "- ![Modal Gains](modal_gains_1x2.png)",
+                "- ![Modal Ctrl Dynamics](modal_ctrl_dynamics_3x2.png)",
                 "- ![Latency](mlat_latency_1x2.png)",
                 "- ![selfRM](selfrm_summary_2x4.png)",
             ]
@@ -4949,6 +4952,7 @@ def test_optical_page_deduplication_and_subpage_routing(
     assert "Closed-Loop Modal Whiteness Audit" not in opt_html
     assert "perturb_summary_2x2.png" not in opt_html
     assert "modal_gains_1x2.png" not in opt_html
+    assert "modal_ctrl_dynamics_3x2.png" not in opt_html
     assert "mlat_latency_1x2.png" not in opt_html
     assert "selfrm_summary_2x4.png" not in opt_html
     assert "wfs_samples_5x4.png" not in opt_html
@@ -4963,11 +4967,13 @@ def test_optical_page_deduplication_and_subpage_routing(
     assert "Closed-Loop Modal Whiteness Audit" in eof_html
     assert "80.51" in eof_html
     assert "predictive_control_summary_2x2.png" in eof_html
+    assert "modal_ctrl_dynamics_3x2.png" in eof_html
     assert "eof_pf_matrix_3d.png" in eof_html
 
     # 3. config.html owns Loop Calibration (interactive!) + Perturbations plot
     assert 'id="loop-calibration-latency-modal-control"' in cfg_html
     assert "modal_gains_1x2.png" in cfg_html
+    assert "modal_ctrl_dynamics_3x2.png" in cfg_html
     assert "mlat_latency_1x2.png" in cfg_html
     assert "selfrm_summary_2x4.png" in cfg_html
     assert "perturb_summary_2x2.png" in cfg_html

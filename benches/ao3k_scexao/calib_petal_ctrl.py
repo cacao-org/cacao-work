@@ -386,6 +386,7 @@ def build_dm1_stencil(
     dm_diam: float,
     if_coupling: float,
     refl_scale: float = 2.0,
+    use_bicubic: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, float, float, float, float]:
     """Exact NumPy replica of cacaosim_dm_engine.c::dm_build_gather_stencil."""
     span = dm_diam * float(nwf)
@@ -395,15 +396,40 @@ def build_dm1_stencil(
     x0 = ctr - 0.5 * float(nact_x - 1) * px
     y0 = ctr - 0.5 * float(nact_y - 1) * py
 
-    coupl = min(max(if_coupling, 0.005), 0.45)
-    alpha = -math.log(coupl)
-
     ix = np.arange(nwf, dtype=np.float64)[None, :]
     jy = np.arange(nwf, dtype=np.float64)[:, None]
     fx = (ix - x0) / px
     fy = (jy - y0) / py
     ax0 = np.floor(fx).astype(np.int32) - 1
     ay0 = np.floor(fy).astype(np.int32) - 1
+
+    st_idx = np.zeros((nwf, nwf, 16), dtype=np.int32)
+    st_w = np.zeros((nwf, nwf, 16), dtype=np.float64)
+
+    if use_bicubic:
+        def _cr(d: np.ndarray) -> np.ndarray:
+            t = np.abs(d)
+            return np.where(
+                t < 1.0,
+                ((1.5 * t - 2.5) * t) * t + 1.0,
+                np.where(t < 2.0, (((-0.5 * t + 2.5) * t) - 4.0) * t + 2.0, 0.0),
+            )
+
+        wy = [_cr(fy - (ay0 + d)) for d in range(4)]
+        wx = [_cr(fx - (ax0 + d)) for d in range(4)]
+        tap = 0
+        for dy in range(4):
+            ay = ay0 + dy
+            for dx in range(4):
+                ax = ax0 + dx
+                valid = (ax >= 0) & (ax < nact_x) & (ay >= 0) & (ay < nact_y)
+                st_idx[:, :, tap] = np.where(valid, ay * nact_x + ax, 0)
+                st_w[:, :, tap] = np.where(valid, refl_scale * wy[dy] * wx[dx], 0.0)
+                tap += 1
+        return st_idx, st_w, x0, y0, px, py
+
+    coupl = min(max(if_coupling, 0.005), 0.45)
+    alpha = -math.log(coupl)
 
     # Unclipped 4x4 lattice sum for exact interior partition of unity
     lat_sum = np.zeros((nwf, nwf), dtype=np.float64)
@@ -414,8 +440,6 @@ def build_dm1_stencil(
             lat_sum += np.exp(-alpha * (rx * rx + ry * ry))
     w_scale = np.where(lat_sum > 1e-8, refl_scale / lat_sum, refl_scale)
 
-    st_idx = np.zeros((nwf, nwf, 16), dtype=np.int32)
-    st_w = np.zeros((nwf, nwf, 16), dtype=np.float64)
     tap = 0
     for dy in range(4):
         ay = ay0 + dy
@@ -1288,6 +1312,11 @@ def main() -> None:
     ap.add_argument("--wfs2-dm2-modes", type=int, default=32, help="Number of leading Stage-2 DM modes to orthogonalize WFS2 Vernier against (default: 32)")
     ap.add_argument("--gopt2", type=float, default=0.70, help="Expected Stage-2 Vis PyWFS optical gain for WFS2 Vernier scaling")
     ap.add_argument("--plate-petal-reg", type=float, default=0.0010, help="Tikhonov reg for pupil-only edge-weighted plate-optimal DM1 petal modes (0=flat Voronoi)")
+    ap.add_argument(
+        "--opd-preshaped",
+        action="store_true",
+        help="Stage-1 DM is statically OPD-preshaped (S_STAT): output optical surface petal modes",
+    )
     ap.add_argument("--outdir", required=True, type=Path, help="Output directory")
     ap.add_argument("--test-tlm", type=Path, default=None, help="Optional telemetry dir to replay")
     ap.add_argument("--test-dark-adu", type=float, default=0.0, help="Dark ADU subtracted in acquireWFSim during replay")
@@ -1341,12 +1370,15 @@ def main() -> None:
     beta, ref_corr = fit_bias_over_flux(wfs.ref_unit, wfsref, wfsmask)
     p_eq_um = find_eq_lock(wfs, full_petals[3], eff_lam, wfsmask, beta)
 
-    st_idx, st_w, x0, y0, px, py = build_dm1_stencil(nwf, nact_x, nact_y, dm_diam, if_coupling, refl_scale)
+    is_plate_hw = is_force_plate_dm(dm_sec)
+    st_idx, st_w, x0, y0, px, py = build_dm1_stencil(
+        nwf, nact_x, nact_y, dm_diam, if_coupling, refl_scale, use_bicubic=is_plate_hw
+    )
     dm_petal_mode = "voronoi"
     plate_1w_rms_nm = 0.0
     plate_1w_peak_um = 0.0
-    if is_force_plate_dm(dm_sec) and args.plate_petal_reg > 0.0:
-        dm_modes, plate_1w_rms_nm, plate_1w_peak_um = build_plate_optimal_dm_petal_modes(
+    if is_plate_hw and args.plate_petal_reg > 0.0:
+        u_opt, plate_1w_rms_nm, plate_1w_peak_um = build_plate_optimal_dm_petal_modes(
             full_petals,
             pup_amp,
             st_idx,
@@ -1358,7 +1390,18 @@ def main() -> None:
             reg_lambda=args.plate_petal_reg,
             pup_diam=pup_diam,
         )
-        dm_petal_mode = "plate_opt"
+        if args.opd_preshaped:
+            # Map minimum-force plate solution into optical-surface OPD space for S_STAT preshaper:
+            # S_STAT * dm_modes = u_opt (keeps force <= ~2.5 um/wave while dm01disp stays pure OPD!)
+            dm_modes = np.stack(
+                [solve_static_plate_dm(u_opt[p], dm_sec) for p in range(4)], axis=0
+            )
+            dm_modes -= np.mean(dm_modes, axis=0, keepdims=True)
+            dm_petal_mode = "opd_preshaped"
+            plate_1w_peak_um = float(np.max(np.abs(dm_modes)))
+        else:
+            dm_modes = u_opt
+            dm_petal_mode = "plate_opt"
     else:
         dm_modes = build_voronoi_dm_petal_modes(strict_petals, nact_x, nact_y, x0, y0, px, py, p_eq_um, refl_scale)
         plate_1w_peak_um = float(np.max(np.abs(dm_modes)))
@@ -1389,7 +1432,7 @@ def main() -> None:
         beta,
         cm_wfs=cm_wfs,
         cm_dm=cm_dm,
-        dm_sec=dm_sec,
+        dm_sec=(None if args.opd_preshaped else dm_sec),
         g_opt=args.gopt,
     )
 

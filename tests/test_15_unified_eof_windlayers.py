@@ -1053,3 +1053,167 @@ milk-fps-rm -f -q mk57_{tag}
     assert vrs["stg2_reg"] > vrs["mem_only"] + 5.0, f"VR%: {vrs}"
     assert vrs["stg1_reg"] > vrs["mem_only"] + 5.0, f"VR%: {vrs}"
     print(f"[TP-5.7] Multi-regime recall VR%={vrs} | eff={ {k: round(v['.out.eff_samples']) for k, v in infos.items()} }")
+
+
+def test_58_mkeofpf_static_petal_prior_and_oos_publish_guard(shm_sandbox):
+    """TP-5.8: Verify (a) two-component static/petal + frozen-flow physics prior preserves
+    persistent static offsets without cross-mode advection leakage, and (b) OOS publish guard
+    blocks catastrophic corruption from a spurious wind-layer switch."""
+    _shm_dir, work_dir, env = shm_sandbox
+    rng = np.random.default_rng(20261225)
+
+    nx, n_modes, b_blk, p_eof = 16, 32, 32, 6
+    frate, lat_fr = 200.0, 2.0
+    modes, sim_ff = _build_frozen_flow_modal_problem(
+        rng, nx=nx, n_modes=n_modes, pup_diam=8.0, frate=frate, l0_m=25.0
+    )
+    dmmodes_path = work_dir / "dmmodes_58.fits"
+    fits.writeto(dmmodes_path, modes, overwrite=True)
+
+    # --- Part A: Mixed fast East wind + persistent static/petal offset on modes 0..3 ---
+    layers_east = [(16.0, 0.0, 0.60), (28.0, 0.0, 0.40)]
+    layers_east_plus_stat = [(0.0, 0.0, 0.25), (16.0, 0.0, 0.45), (28.0, 0.0, 0.30)]
+    fits.writeto(work_dir / "wl58_east.fits", _make_wl_table(layers_east), overwrite=True)
+    fits.writeto(
+        work_dir / "wl58_east_stat.fits", _make_wl_table(layers_east_plus_stat), overwrite=True
+    )
+
+    seq_a = sim_ff(layers_east, 2048, noise_rel=0.04).astype(np.float64)
+    # Inject large quasi-static petal offsets on modes 0..3 (dominant over frozen flow)
+    petal_dc = np.array([8.0, -7.0, 6.5, -6.0], dtype=np.float64)
+    seq_a[:, :4] = petal_dc[None, :] + 0.08 * seq_a[:, :4]
+    train_a = seq_a[:512].astype(np.float32)
+    test_a = seq_a[512:]
+    fits.writeto(work_dir / "ol58_a.fits", train_a, overwrite=True)
+
+    cmd_a = f"""
+{_COPY_INPLACE_FN}
+milk-FITS2shm --no-procinfo -n l58a exec ol58_a.fits @S:ol58_a >/dev/null
+milk-FITS2shm --no-procinfo -n w58a exec wl58_east_stat.fits @S:wl58_a >/dev/null
+milk-fps-init -q mk58_a cacao-fpsexec-cacaopc-mkEOFPF
+milk-fps-set -q \\
+    mk58_a.inbuff=ol58_a \\
+    mk58_a.outPF=pf58_a \\
+    mk58_a.PForder={p_eof} \\
+    mk58_a.diagorder={p_eof} \\
+    mk58_a.blocksize={b_blk} \\
+    mk58_a.PFlatency={lat_fr} \\
+    mk58_a.NBtrain=1024 \\
+    mk58_a.diagminsamples=128 \\
+    mk58_a.minsamples=256 \\
+    mk58_a.updateperiod=1 \\
+    mk58_a.reglambda=1e-4 \\
+    mk58_a.zoh_ridge=ON \\
+    mk58_a.dmmodes={dmmodes_path} \\
+    mk58_a.wl_layers=wl58_a \\
+    mk58_a.pup_diam=8.0 \\
+    mk58_a.dm_dx={8.0 / nx:.6f} \\
+    mk58_a.frate_hz={frate} \\
+    mk58_a.n_prior=4096 \\
+    mk58_a.diff_nmode=0 \\
+    mk58_a.loopgain=1.0 \\
+    mk58_a.procinfo.triggermode=3 \\
+    mk58_a.procinfo.triggersname=ol58_a \\
+    mk58_a.procinfo.loopcntMax=-1
+milk-fps-runstart -q mk58_a
+sleep 0.15
+copy_inplace ol58_a.fits ca58 ol58_a
+sleep 0.25
+milk-fps-info mk58_a
+milk-fpsexec-iofits-saveFITS --no-procinfo -n sv58a exec pf58_a "!pf58_a.fits" >/dev/null
+milk-fps-runstop -q mk58_a
+milk-fps-wait -q -t 10 mk58_a
+milk-fps-rm -f -q mk58_a
+"""
+    inf_a = _parse_fps_info(_run(cmd_a, env, work_dir))
+    assert int(inf_a[".out.phys_active"]) == 1, inf_a
+    pf_a = fits.getdata(work_dir / "pf58_a.fits").astype(np.float64)
+    # Check self-DC persistence on static/petal modes 0..3 (must stay ~1.0, not decay)
+    dc_self = [
+        float(sum(pf_a[m, k * b_blk + m] for k in range(p_eof))) for m in range(4)
+    ]
+    assert min(dc_self) > 0.92, f"Static/petal DC gain decayed under physics prior: {dc_self}"
+    # Check cross-mode DC leakage from modes 0..3 into moving modes 4..31 is tiny
+    ep_a, ez_a = _eval_pf_sequence(pf_a, test_a, p_eof, b_blk, lat_fr)
+    petal_err_rms = float(np.sqrt(np.mean(ep_a[:, :4] ** 2)))
+    moving_vr = (1.0 - float(np.mean(ep_a[:, 4:] ** 2) / np.mean(ez_a[:, 4:] ** 2))) * 100.0
+    assert petal_err_rms < 0.25, f"Static/petal prediction RMS degraded: {petal_err_rms:.3f}"
+    assert moving_vr > 35.0, f"Moving modes VR% degraded by static/petal modes: {moving_vr:.1f}%"
+
+    # --- Part B: OOS publish guard blocks catastrophic spurious wind-layer reversal ---
+    layers_bogus = [(-26.0, 0.0, 0.55), (-14.0, 0.0, 0.45)]
+    fits.writeto(work_dir / "wl58_bogus.fits", _make_wl_table(layers_bogus), overwrite=True)
+    east_b = sim_ff(layers_east, 3072, noise_rel=0.04).astype(np.float32)
+    for k in range(4):
+        fits.writeto(
+            work_dir / f"ol58_b{k}.fits", east_b[k * 512 : (k + 1) * 512], overwrite=True
+        )
+    test_b = east_b[2048:].astype(np.float64)
+
+    vr_b: dict[str, float] = {}
+    rej_b: dict[str, int] = {}
+    for tag, guard_str in (("off", "OFF"), ("on", "ON")):
+        cmd_b = f"""
+{_COPY_INPLACE_FN}
+milk-FITS2shm --no-procinfo -n lb_{tag} exec ol58_b0.fits @S:ol58_b_{tag} >/dev/null
+milk-FITS2shm --no-procinfo -n wb_{tag} exec wl58_east.fits @S:wl58_b_{tag} >/dev/null
+milk-fps-init -q mk58_{tag} cacao-fpsexec-cacaopc-mkEOFPF
+milk-fps-set -q \\
+    mk58_{tag}.inbuff=ol58_b_{tag} \\
+    mk58_{tag}.outPF=pf58_b_{tag} \\
+    mk58_{tag}.PForder={p_eof} \\
+    mk58_{tag}.diagorder={p_eof} \\
+    mk58_{tag}.blocksize={b_blk} \\
+    mk58_{tag}.PFlatency={lat_fr} \\
+    mk58_{tag}.NBtrain=2048 \\
+    mk58_{tag}.diagminsamples=128 \\
+    mk58_{tag}.minsamples=256 \\
+    mk58_{tag}.updateperiod=1 \\
+    mk58_{tag}.reglambda=1e-4 \\
+    mk58_{tag}.gram_halflife=4096 \\
+    mk58_{tag}.dmmodes={dmmodes_path} \\
+    mk58_{tag}.wl_layers=wl58_b_{tag} \\
+    mk58_{tag}.pup_diam=8.0 \\
+    mk58_{tag}.dm_dx={8.0 / nx:.6f} \\
+    mk58_{tag}.frate_hz={frate} \\
+    mk58_{tag}.n_prior=8192 \\
+    mk58_{tag}.wl_switch_decay=0.05 \\
+    mk58_{tag}.loopgain=1.0 \\
+    mk58_{tag}.oos_guard={guard_str} \\
+    mk58_{tag}.procinfo.triggermode=3 \\
+    mk58_{tag}.procinfo.triggersname=ol58_b_{tag} \\
+    mk58_{tag}.procinfo.loopcntMax=-1
+milk-fps-runstart -q mk58_{tag}
+sleep 0.15
+# Warm up on 3 true East-wind slices
+for k in 0 1 2; do
+    copy_inplace "ol58_b${{k}}.fits" "cb_{tag}_${{k}}" ol58_b_{tag}
+    sleep 0.15
+done
+# Inject bogus opposite-wind wl_layers while actual wavefront stays East wind
+copy_inplace wl58_bogus.fits wbog_{tag} wl58_b_{tag}
+copy_inplace ol58_b3.fits cb_{tag}_3 ol58_b_{tag}
+sleep 0.25
+milk-fps-info mk58_{tag}
+milk-fpsexec-iofits-saveFITS --no-procinfo -n svb_{tag} \\
+    exec pf58_b_{tag} "!pf58_b_{tag}.fits" >/dev/null
+milk-fps-runstop -q mk58_{tag}
+milk-fps-wait -q -t 10 mk58_{tag}
+milk-fps-rm -f -q mk58_{tag}
+"""
+        inf_b = _parse_fps_info(_run(cmd_b, env, work_dir))
+        rej_b[tag] = int(inf_b[".out.oos_rejects"])
+        pf_b = fits.getdata(work_dir / f"pf58_b_{tag}.fits").astype(np.float64)
+        ep_b, ez_b = _eval_pf_sequence(pf_b, test_b, p_eof, b_blk, lat_fr)
+        vr_b[tag] = (1.0 - float(np.mean(ep_b**2) / np.mean(ez_b**2))) * 100.0
+
+    assert rej_b["off"] == 0, rej_b
+    assert rej_b["on"] >= 1, (
+        f"Expected OOS publish guard to reject bogus switch: {rej_b}, vr={vr_b}"
+    )
+    assert vr_b["on"] > 35.0, f"Guarded filter should retain high VR%: {vr_b}"
+    assert vr_b["on"] > vr_b["off"] + 25.0, f"Guard failed to beat unguarded bogus switch: {vr_b}"
+    print(
+        f"[TP-5.8] Static/petal dc={np.round(dc_self, 3).tolist()} err={petal_err_rms:.3f} "
+        f"mov_vr={moving_vr:.1f}% | OOS guard VR%={vr_b} rejects={rej_b}"
+    )

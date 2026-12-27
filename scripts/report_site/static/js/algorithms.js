@@ -270,7 +270,7 @@
     }
   }
   const DEFAULT_SIM_SLUG =
-    (defaultConfig && defaultConfig.slug) || "ao3k_scexao_2stage_opt_ttm1hz";
+    (defaultConfig && defaultConfig.slug) || "ao3k_scexao_2stage_fourier_rnull_mopt";
   const DEFAULT_STAGES =
     defaultConfig && Array.isArray(defaultConfig.stages) && defaultConfig.stages.length
       ? defaultConfig.stages.filter((s) => ALL_STAGES.indexOf(s) !== -1)

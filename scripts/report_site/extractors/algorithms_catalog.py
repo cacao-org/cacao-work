@@ -588,10 +588,10 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "stages": ["stg1"],
         "summary": "Real-time spatiotemporal cross-correlation wind (vx, vy), altitude z, and Strehl monitor.",
         "details": [
-            "Consumes live Stage-1 PSOL modal/phase telemetry in standalone C "
-            "(`milk-fpsexec-mlt-windlayers`) to extract dominant frozen-flow wind layers "
-            "`(vx, vy, frac_k)`, Fresnel/Rytov layer altitudes `z`, and coherent PyWFS `flux_in` "
-            "auto-Strehl.",
+            "Consumes live Stage-1 NIR PyWFS (`csim_wfs_nir`) and DM (`aol1_dmC`) streams in "
+            "standalone C (`milk-fpsexec-mlt-windlayers`) to extract dominant frozen-flow wind "
+            "layers `(vx, vy, frac_k)`, Fresnel/Rytov layer altitudes `z`, and coherent PyWFS "
+            "`flux_in` auto-Strehl.",
             "Publishes live layer streams into `EOF` (`EOF/WIND`), enabling instantaneous "
             "Fourier-space physics-Gram cold-start priors and automatic wind-switch rescue.",
         ],
@@ -630,34 +630,43 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "status": "verified",
         "stages": ["stg1", "stg2", "stg3"],
         "summary": (
-            "Joint per-mode (gain, leak) autotuner via Parseval Multi-Res PSD, "
-            "faint-star adaptive memory, and ringing guard."
+            "Coordinated per-mode (gain, leak, PF-mix) autotuner via 3-spectrum Parseval PSD, "
+            "parallel residual-integrator law, faint-star adaptive memory, and ringing guard."
         ),
         "details": [
-            "Subscribes asynchronously to `aol<N>_modevalOL_buff` (and optional "
-            "`aol<N>_modevalWFS_buff`, `aol<N>_og_smooth`/`aol<N>_mWFSfact`, "
-            "`aol<N>_mlimitcntfrac`, and `dynpsol` `H_diag`/`H_mimo` FITS `.kernel`) in "
-            "standalone C (`cacao-fpsexec-modalopt`). Builds a Parseval-exact unclamped "
-            "2-band Multi-Resolution PSD (decimated sub-Hz ring with exact sinc^2 boxcar "
-            "inversion + explicit DC line + Hann Welch high-frequency PSD) and minimizes "
-            "J_m(g, a) = sum P_OL * (|ETF|^2 + lam_dm * |CTF|^2) via shared BLAS SGEMM "
-            "subject to Argument-Principle Nyquist stability and max|ETF| <= ms_max.",
-            "Decouples fast buffer-flip cadence (~0.25-0.5 s) from faint-star statistical "
+            "Subscribes asynchronously to `aol<N>_modevalOL_buff` plus synchronized "
+            "`aol<N>_modevalPFres_buff`, `aol<N>_outPFstat`, `aol<N>_eofPFmat_reghist`, "
+            "`aol<N>_wfsRecGain`, `aol<N>_wfsRecVar`, `aol<N>_modevalWFS_buff`, "
+            "`aol<N>_og_smooth`/`aol<N>_mWFSfact`, `aol<N>_mlimitcntfrac`, and optional "
+            "`dynpsol` `.kernel` in standalone C (`cacao-fpsexec-modalopt`). Pairs with "
+            "`modalfilter.c` parallel residual-integrator `PF.mode = 1` "
+            "(`u = u_int + mu * cmd_pf` with bumpless transfer) to jointly minimize "
+            "J_m(g, a, mu) via 3 BLAS SGEMMs and exact closed-form continuous `mu*(c, m)`.",
+            "Decouples fast buffer-flip cadence (~0.13-0.25 s) from faint-star statistical "
             "memory using cumulative 1/k warmup into per-mode SNR-adaptive EWMA memory "
-            "(tau_fast=3 s to tau_faint=15 s), dual regime-change flush (low-order power "
-            "and HF noise floor), variance-aware James-Stein radial Empirical-Bayes pooling, "
-            "and a statistically gated lag-d/lag-1 WFS ringing guard that backs off gain "
-            "and freezes PSD updates on ringing slices. Publishes shadow `aol<N>_mopt_*` "
-            "streams and opt-in live `aol<N>_mgainfact` / `aol<N>_mmultfact` paired with "
-            "`[0, 2.0]` / `[0, 1.0]` safety clamps in `modalfilter.c`.",
+            "(tau_fast=3 s to tau_faint=15 s), triple change-detector flush (low-order power, "
+            "HF noise floor, and instantaneous `wfsRecVar` flux jumps), `reghist` regime-switch "
+            "fast adaptation, James-Stein radial EB pooling over `(A, B, D)`, per-mode PF "
+            "degradation fast-forget, and an innovation-aware lag-d WFS ringing guard. Publishes "
+            "`aol<N>_mopt_{gain,mult,pfmix,snr,taumem,ring}` and live `mgainfact`/`mmultfact`/"
+            "`mPFmixfact`.",
         ],
-        "units": ["cacao-fpsexec-modalopt", "modalfilter (mgain/mmult safety clamp)"],
+        "units": ["cacao-fpsexec-modalopt", "modalfilter (PF.mode=1 parallel + safety clamp)"],
         "variants": [
+            {
+                "code": "MOPT/COORD",
+                "summary": (
+                    "Coordinated `(gain, leak, mu)` parallel residual-integrator (`PF.mode=1`, "
+                    "`--modalopt --pf-blend-mode parallel`, active in `DEFAULT`), jointly "
+                    "optimizing integrator feedback and `aol<N>_mPFmixfact`."
+                ),
+                "flags": ["--modalopt", "--pf-blend-mode"],
+            },
             {
                 "code": "MOPT/SHAD",
                 "summary": (
-                    "Shadow monitoring mode (default `.apply_gain=OFF`, `.apply_mult=OFF`) "
-                    "publishing `aol<N>_mopt_{gain,mult,snr,taumem,ring}` without touching loop."
+                    "Shadow monitoring mode (`.apply_gain=OFF`, `.apply_mult=OFF`, "
+                    "`.apply_pfmix=OFF`) publishing `aol<N>_mopt_*` without touching loop."
                 ),
                 "flags": [],
             },
@@ -665,32 +674,44 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
                 "code": "MOPT/LIVE",
                 "summary": (
                     "Live joint `(gain, leak)` publisher writing `aol<N>_mgainfact` & "
-                    "`aol<N>_mmultfact` (`.apply_gain=ON`, `.apply_mult=ON`, auto loopgain/mult)."
+                    "`aol<N>_mmultfact` (`--modalopt --no-modalopt-pfmix`)."
                 ),
-                "flags": [],
+                "flags": ["--modalopt", "--no-modalopt-pfmix"],
             },
             {
                 "code": "MOPT/FAINT",
                 "summary": (
                     "Faint-star SNR-adaptive memory (`tau_fast..tau_faint`, `1/k` warmup), "
-                    "James-Stein radial EB pooling (`.eb_enable`), and dual change-detector flush."
+                    "James-Stein radial EB pooling, `wfsRecVar` SNR floor, and change-det flush."
                 ),
-                "flags": [],
+                "flags": [
+                    "--modalopt-alpha-min",
+                    "--modalopt-pf-mix-max",
+                    "--modalopt-pf-mix-max2",
+                ],
             },
             {
                 "code": "MOPT/KERN",
                 "summary": (
                     "Exact discrete `dynpsol` `H_diag`/`H_mimo` FITS `.kernel` plant model "
-                    "with Argument-Principle stability & lag-d WFS ringing guard (`.ring_enable`)."
+                    "with Argument-Principle stability & innovation-aware lag-d ringing guard."
                 ),
-                "flags": [],
+                "flags": ["--modalopt-pf-prior"],
             },
         ],
         "requires": ["MLAT", "RM", "PSOL"],
         "optional_requires": ["3DRM/FACT", "LAG/2PT", "OG/POKE", "2WFS/LIVE"],
         "feedback_from": [],
         "excludes": [],
-        "cli_flags": [],
+        "cli_flags": [
+            "--modalopt",
+            "--pf-blend-mode",
+            "--modalopt-alpha-min",
+            "--modalopt-pf-mix-max",
+            "--modalopt-pf-mix-max2",
+            "--modalopt-pf-prior",
+            "--no-modalopt-pfmix",
+        ],
         "env_vars": [
             "CACAO_LOOPGAIN",
             "CACAO_LOOPMULT",
@@ -2686,6 +2707,7 @@ DEFAULT_SIM_PIPELINE_PROFILE: dict[str, object] = {
         "RM/FAST",
         "3DRM/MIMO",
         "OG/POKE",
+        "MOPT",
         "WIND",
         "INT/MGAIN",
         "PSOL/2TAP",
@@ -2704,8 +2726,10 @@ DEFAULT_SIM_PIPELINE_PROFILE: dict[str, object] = {
         "TLM/PSFR",
     ],
     "notes": (
-        "Stage 1 (AO3k 1 kHz) + Stage 2 (SCExAO 2 kHz), Stage 3 LLOWFS open, "
-        "30 s matched 3-regime warmup + 30 s science, unmodulated 0 l/D PyWFS, "
+        "Stage 1 (AO3k 1 kHz) + Stage 2 (SCExAO 2 kHz) + Stage 3 LLOWFS, "
+        "30 s matched 3-regime warmup + 30 s science, unmodulated 0 l/D PyWFS with "
+        "Nonlinear Fourier Cal-FFT-GN (R_null null-space regularizer), "
+        "Coordinated Online ModalOpt + Parallel Residual-Integrator (PF.mode=1), "
         "Block-EOF(B=32, P=24) + ZOH ridge + Extended Gram Memory (EOF/MEM) + "
         "Multi-Anchor Regime Library (EOF/REG) + Wind prior + Stage-1 Online OG (OG/POKE) + "
         "Cascaded Nonlinear Self-Learning + 2 kHz DM1 Pre-Shaper + "
@@ -2933,6 +2957,8 @@ def extract_pipeline_selection_from_sim(
     # 5. Online Calibration (In-Loop)
     if _as_bool_flag(opts.get("online_og1"), default=False):
         _add("OG/POKE")
+    if _as_bool_flag(opts.get("modalopt"), default=False):
+        _add("MOPT")
     live_2wfs_s = _as_float(opts.get("live_2wfs1dm_sec"), 0.0)
     if live_2wfs_s > 0.0 and stg2_on:
         c2_meth = str(c2d.get("method") or "ivdiff").lower()

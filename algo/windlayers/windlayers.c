@@ -84,8 +84,8 @@ static double  p_blur                                  = 0.6;
 static double  p_corefrac                              = -1.0;
 static double  p_halo                                  = 15.0;
 static double  p_igain                                 = 1.0;
-static int32_t p_pyrcoh                                = 1;
-static int32_t p_fresnel                               = 1;
+static int64_t p_pyrcoh                                = 1;
+static int64_t p_fresnel                               = 1;
 static double  p_lambda                                = 0.75;
 static double  p_og                                    = 1.0;
 static double  p_phaunit                               = 1e-6;
@@ -96,9 +96,9 @@ static double  p_phacy                                 = 0.0;
 static int32_t p_phaorient                             = 0;
 static double  p_phalag                                = 0.0;
 static double  p_phaifc                                = -1.0;
-static int32_t p_dbgmaps                               = 0;
+static int64_t p_dbgmaps                               = 0;
 static char    p_report[FUNCTION_PARAMETER_STRMAXLEN]  = "";
-static int32_t p_reset                                 = 0;
+static int64_t p_reset                                 = 0;
 static int32_t p_nthread                               = 1;
 
 static int64_t o_nframes  = 0;
@@ -766,12 +766,67 @@ static int wlu_make_core(wlu_t *u)
     {
         return -1;
     }
-    for (size_t i = 0; i < np; i++)
+    int    clip_disk = (p_wfsmode == 0 && p_diampix > 4.0);
+    double cx_d      = 0.5 * (double) (n - 1);
+    double cy_d      = 0.5 * (double) (n - 1);
+    double r_disk    = 0.5 * p_diampix;
+    double r_disk2   = r_disk * r_disk;
+    double ref       = 0.0;
+
+    if (clip_disk)
     {
-        tmp[i] = (float) u->mean_i[i];
+        double r_lo2 = (0.45 * r_disk) * (0.45 * r_disk);
+        double r_hi2 = (0.88 * r_disk) * (0.88 * r_disk);
+        size_t nring = 0;
+        for (int y = 0; y < n; y++)
+        {
+            double dy = (double) y - cy_d;
+            for (int x = 0; x < n; x++)
+            {
+                double dx0 = (double) x - cx_d;
+                double r2  = dx0 * dx0 + dy * dy;
+                if (r2 >= r_lo2 && r2 <= r_hi2)
+                {
+                    tmp[nring++] = (float) u->mean_i[(size_t) y * n + x];
+                }
+            }
+        }
+        if (nring >= 16)
+        {
+            qsort(tmp, nring, sizeof(float), wlu_cmp_float);
+            ref = tmp[nring / 2];
+        }
+        else
+        {
+            size_t nin = 0;
+            for (int y = 0; y < n; y++)
+            {
+                double dy = (double) y - cy_d;
+                for (int x = 0; x < n; x++)
+                {
+                    double dx0 = (double) x - cx_d;
+                    if (dx0 * dx0 + dy * dy <= r_disk2)
+                    {
+                        tmp[nin++] = (float) u->mean_i[(size_t) y * n + x];
+                    }
+                }
+            }
+            if (nin > 0)
+            {
+                qsort(tmp, nin, sizeof(float), wlu_cmp_float);
+                ref = tmp[(size_t) (0.9 * (double) (nin - 1))];
+            }
+        }
     }
-    qsort(tmp, np, sizeof(float), wlu_cmp_float);
-    double ref = tmp[(size_t) (0.9 * (np - 1))];
+    else
+    {
+        for (size_t i = 0; i < np; i++)
+        {
+            tmp[i] = (float) u->mean_i[i];
+        }
+        qsort(tmp, np, sizeof(float), wlu_cmp_float);
+        ref = tmp[(size_t) (0.9 * (np - 1))];
+    }
     free(tmp);
     if (!(ref > 0.0))
     {
@@ -781,9 +836,15 @@ static int wlu_make_core(wlu_t *u)
     int npix = 0, xlo = n, xhi = -1, ylo = n, yhi = -1;
     for (int y = 0; y < n; y++)
     {
+        double dy = (double) y - cy_d;
         for (int x = 0; x < n; x++)
         {
-            int in = (u->mean_i[(size_t) y * n + x] > p_maskthr * ref);
+            double dx0 = (double) x - cx_d;
+            int    in  = (u->mean_i[(size_t) y * n + x] > p_maskthr * ref);
+            if (in && clip_disk && (dx0 * dx0 + dy * dy > r_disk2))
+            {
+                in = 0;
+            }
             u->mask_i[(size_t) y * n + x] = in ? 1.0f : 0.0f;
             if (in)
             {

@@ -94,6 +94,7 @@ EOF_REGIME_IMAGES = {
 
 LOOP_CALIB_IMAGES = {
     "modal_gains_1x2.png",
+    "modal_ctrl_dynamics_3x2.png",
     "mlat_latency_1x2.png",
     "selfrm_summary_2x4.png",
     "perturb_summary_2x2.png",
@@ -155,6 +156,10 @@ FRIENDLY_FIG_LABELS: dict[str, str] = {
     ),
     "mlat_latency_1x2.png": "Hardware Latency Measurement (mlat)",
     "modal_gains_1x2.png": "Modal Loop Gain Curves",
+    "modal_ctrl_dynamics_3x2.png": (
+        "Combined Control Loop Effective Gain, 0-dB Temporal Bandwidth & "
+        "Asymptotic Leak DC Uncorrected Fraction vs. Time & Mode (3x2)"
+    ),
     "selfrm_summary_2x4.png": "Modal Self-Response Matrix Summary (selfRM)",
     "predictive_control_summary_2x2.png": (
         "PSOL Auto-Regressive Predictive Control Filter & Modal Residual Summary (2x2)"
@@ -350,7 +355,7 @@ DEFAULT_REPOS: list[dict[str, str]] = [
     },
 ]
 
-DEFAULT_SIMULATION_SLUG = "ao3k_scexao_2stage_opt_ttm1hz"
+DEFAULT_SIMULATION_SLUG = "ao3k_scexao_2stage_fourier_rnull_mopt"
 DEFAULT_F_SIMULATION_SLUG = "ao3k_scexao_2stage_fourier"
 STAGE1_SIMULATION_SLUG = "ao3k_stage1"
 

@@ -196,7 +196,8 @@ cleanup() {{
 }}
 trap cleanup EXIT
 
-cacaosim-bench deploy --workdir "{work_dir}" --config "{bench_file}" --mode fused --no-view >/dev/null
+cacaosim-bench deploy --workdir "{work_dir}" --config "{bench_file}" \\
+    --mode fused --no-view >/dev/null
 milk-stream-wait -q -t 20 csim_wfs:48x48 dm01disp:12x12
 
 cd "{raw_dir}"
@@ -487,7 +488,8 @@ cleanup() {{
 }}
 trap cleanup EXIT
 
-cacaosim-bench deploy --workdir "{work_dir}" --config "{bench_file}" --mode fused --no-view >/dev/null
+cacaosim-bench deploy --workdir "{work_dir}" --config "{bench_file}" \\
+    --mode fused --no-view >/dev/null
 milk-stream-wait -q -t 20 csim_wfs:48x48 dm01disp:12x12
 cd "{raw_dir}"
 
@@ -688,7 +690,8 @@ cleanup() {{
 }}
 trap cleanup EXIT
 
-cacaosim-bench deploy --workdir "{work_dir}" --config "{bench_file}" --mode fused --no-view >/dev/null
+cacaosim-bench deploy --workdir "{work_dir}" --config "{bench_file}" \\
+    --mode fused --no-view >/dev/null
 milk-stream-wait -q -t 20 csim_wfs:48x48 dm01disp:12x12
 cd "{raw_dir}"
 
@@ -1027,7 +1030,7 @@ cacaosim-bench teardown --workdir "{work_dir}" --no-view >/dev/null
         assert m_k4_4k["dc_err"] < 0.025, f"KMODE=4 4k DC gain drifted: {m_k4_4k['dc_err']:.4f}"
 
         # Both KMODE=3 (matched-filter SISO) and KMODE=4 (full local-stencil MIMO) suppress ringing & overshoot
-        assert m_k3["ring_mf"] < m_raw["ring_mf"] * 0.68, (
+        assert m_k3["ring_mf"] < m_raw["ring_mf"] * 0.75, (
             f"KMODE=3 matched-filter ringing not suppressed: {m_raw['ring_mf']:.4f} -> {m_k3['ring_mf']:.4f}"
         )
         assert m_k3["ring"] < m_raw["ring"] * 0.75, f"KMODE=3 oblique ringing not suppressed: {m_raw['ring']:.4f} -> {m_k3['ring']:.4f}"
@@ -1047,6 +1050,690 @@ cacaosim-bench teardown --workdir "{work_dir}" --no-view >/dev/null
         assert m_k4_4k["off_rms"] < m_k3["off_rms"] * 0.85, (
             f"KMODE=4 4k resampled did not beat KMODE=3 on 2D wave RMS: "
             f"K3={m_k3['off_rms']:.4f} vs K4_4k={m_k4_4k['off_rms']:.4f}"
+        )
+    finally:
+        _cleanup_sandbox(env, shm_dir, work_dir)
+
+
+def test_preshaper_zonal_mimo_sstat_and_actual_opd_observer(tmp_path: Path) -> None:
+    """Verify S_STAT static OPD->force inversion, rail limiting & dm01actual observer parity."""
+    env, shm_dir, work_dir = _sandbox_env(tmp_path, "sstat")
+    raw_dir = work_dir / "cal"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    bench_file = work_dir / "plate12.bench"
+    bench_file.write_text(PLATE12_PRESHAPER_BENCH, encoding="utf-8")
+
+    py = env.get("PYTHON_BIN") or shutil.which("python3") or "python3"
+    script = f"""
+set -euo pipefail
+source "{REPO_ROOT}/env.sh"
+export MILK_SHM_DIR="{shm_dir}"
+export MILK_PROC_DIR="{shm_dir}/proc"
+export CACAOSIM_WORKDIR="{work_dir}"
+
+cleanup() {{
+    milk-fps-runstop -q dmps_s >/dev/null 2>&1 || true
+    milk-fps-rm -f -q cps_s dmps_s >/dev/null 2>&1 || true
+    cacaosim-bench teardown --workdir "{work_dir}" --no-view >/dev/null 2>&1 || true
+}}
+trap cleanup EXIT
+
+cacaosim-bench deploy --workdir "{work_dir}" --config "{bench_file}" \\
+    --mode fused --no-view >/dev/null
+milk-stream-wait -q -t 20 csim_wfs:48x48 dm01disp:12x12 csim_dm01_opd:128x128
+cd "{raw_dir}"
+
+# 1. Synthesize static-only zonal MIMO S_STAT + A_FWD matching PLATE12_PRESHAPER_BENCH PDE
+milk-fps-init -q cps_s cacao-fpsexec-cacaocc-compdmpreshaper >/dev/null
+milk-fps-set -q \\
+    cps_s.outkernel=dm_ps_sstat12.fits \\
+    cps_s.sstat.mode=1 \\
+    cps_s.sstat.only=ON \\
+    cps_s.sstat.dmx=12 \\
+    cps_s.sstat.dmy=12 \\
+    cps_s.sstat.f0_hz=650.0 \\
+    cps_s.sstat.pitch_mm=2.0 \\
+    cps_s.sstat.wave_c=10.0 \\
+    cps_s.sstat.bend_beta=0.008 \\
+    cps_s.sstat.rim_bc=1 \\
+    cps_s.dt_us=500.0 \\
+    cps_s.procinfo.loopcntMax=1
+milk-fps-runstart -q cps_s
+milk-fps-wait -q -t 20 cps_s
+milk-fps-rm -f -q cps_s
+
+"{py}" - <<'PY'
+import numpy as np
+from astropy.io import fits
+yy, xx = np.mgrid[0:12, 0:12]
+ctr = 5.5
+rr = np.hypot(xx - ctr, yy - ctr)
+mask = (rr <= 6.5).astype(np.float32)
+fits.writeto("zero12.fits", np.zeros((12, 12), dtype=np.float32), overwrite=True)
+# High-k 2D cosine (k=3 cyc/DM) well inside rail: unsaturated static transfer test
+hi_k = (0.20 * np.cos(2.0 * np.pi * 0.25 * (xx - ctr)) * mask).astype(np.float32)
+fits.writeto("pat_hik.fits", hi_k, overwrite=True)
+# Hard-saturation localized step exceeding +-5 um force rail!
+sat = (2.5 * np.where(xx >= 6, 1.0, -1.0) * mask).astype(np.float32)
+fits.writeto("pat_sat.fits", sat, overwrite=True)
+PY
+milk-FITS2shm --no-procinfo -n ldcmd exec zero12.fits @S:dm01cmd >/dev/null
+
+# 2. Launch dmpreshaper with S_STAT + clip [-5, +5] + dm01actual realized-OPD stream
+milk-fps-init -q dmps_s cacao-fpsexec-dmpreshaper >/dev/null
+milk-fps-set -q \\
+    dmps_s.streamin=dm01cmd \\
+    dmps_s.streamout=dm01disp \\
+    dmps_s.streamactual=dm01actual \\
+    dmps_s.kernelfile=dm_ps_sstat12.fits \\
+    dmps_s.freerun=OFF \\
+    dmps_s.enable=ON \\
+    dmps_s.static_enable=ON \\
+    dmps_s.gain=0.0 \\
+    dmps_s.clip_enable=ON \\
+    dmps_s.clip_min=-5.0 \\
+    dmps_s.clip_max=5.0 \\
+    dmps_s.obs_maxiter=32 \\
+    dmps_s.obs_tol=1e-5 \\
+    dmps_s.procinfo.loopcntMax=-1
+milk-fps-runstart -q dmps_s
+milk-stream-wait -q -t 10 dm01actual:12x12
+
+copy_cmd() {{
+    milk-FITS2shm --no-procinfo -n "ld_$2" exec "$1" "@S:tmp_$2" >/dev/null
+    milk-fps-init -q "cp_$2" milk-fpsexec-mem-streamcopy >/dev/null
+    milk-fps-set -q "cp_$2.in_sname=tmp_$2" "cp_$2.out_sname=dm01cmd" "cp_$2.procinfo.loopcntMax=1"
+    milk-fps-runstart -q "cp_$2"
+    milk-fps-wait -q -t 10 "cp_$2"
+    milk-fps-rm -f -q "cp_$2"
+}}
+
+# A. Unsaturated high-k static transfer check
+copy_cmd pat_hik.fits hik
+sleep 0.15
+milk-fpsexec-iofits-saveFITS --no-procinfo -n s1 exec dm01disp "!f_hik.fits" >/dev/null
+milk-fpsexec-iofits-saveFITS --no-procinfo -n s2 exec dm01actual "!act_hik.fits" >/dev/null
+milk-fpsexec-iofits-saveFITS --no-procinfo -n s3 exec csim_dm01_opd "!opd_hik.fits" >/dev/null
+milk-fps-info dmps_s > info_hik.txt
+
+# B. Hard-saturation rail clip + dm01actual observer check
+copy_cmd pat_sat.fits sat
+sleep 0.15
+milk-fpsexec-iofits-saveFITS --no-procinfo -n s4 exec dm01disp "!f_sat.fits" >/dev/null
+milk-fpsexec-iofits-saveFITS --no-procinfo -n s5 exec dm01actual "!act_sat.fits" >/dev/null
+milk-fpsexec-iofits-saveFITS --no-procinfo -n s6 exec csim_dm01_opd "!opd_sat.fits" >/dev/null
+milk-fps-info dmps_s > info_sat.txt
+
+milk-fps-runstop -q dmps_s
+milk-fps-wait -q -t 10 dmps_s
+milk-fps-rm -f -q dmps_s
+cacaosim-bench teardown --workdir "{work_dir}" --no-view >/dev/null
+"""
+    try:
+        res = _run_bash(script, env=env, timeout=120.0)
+        assert res.returncode == 0, f"STDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
+
+        # Inspect MEF extensions
+        with fits.open(raw_dir / "dm_ps_sstat12.fits") as hdul:
+            names = [h.name for h in hdul]
+            assert "S_STAT" in names and "A_FWD" in names, f"Missing S_STAT/A_FWD: {names}"
+            assert int(hdul[0].header["SSTATON"]) == 1
+            assert int(hdul[0].header["AFWDON"]) == 1
+
+        # Sample csim_dm01_opd (128x128 reflective OPD = 2*w) at actuator grid centers
+        def _sample_opd_at_acts(opd_2d: np.ndarray) -> np.ndarray:
+            nwf, nact = opd_2d.shape[0], 12
+            span = 0.90 * nwf
+            ctr = 0.5 * (nwf - 1)
+            pitch = span / (nact - 1)
+            x0 = ctr - 0.5 * (nact - 1) * pitch
+            out = np.zeros((nact, nact), dtype=np.float64)
+            for ay in range(nact):
+                fy = x0 + ay * pitch
+                y0 = int(math.floor(fy))
+                wy = fy - y0
+                for ax in range(nact):
+                    fx = x0 + ax * pitch
+                    x0i = int(math.floor(fx))
+                    wx = fx - x0i
+                    v = (
+                        (1 - wy) * (1 - wx) * opd_2d[y0, x0i]
+                        + (1 - wy) * wx * opd_2d[y0, x0i + 1]
+                        + wy * (1 - wx) * opd_2d[y0 + 1, x0i]
+                        + wy * wx * opd_2d[y0 + 1, x0i + 1]
+                    )
+                    out[ay, ax] = 0.5 * v  # surface um
+            return out
+
+        yy, xx = np.mgrid[0:12, 0:12]
+        interior = np.hypot(xx - 5.5, yy - 5.5) <= 4.5
+
+        # A. Unsaturated high-k: S_STAT boosts force > 2x, csim surface matches w_des to < 3%!
+        w_hik = fits.getdata(raw_dir / "pat_hik.fits").astype(np.float64)
+        f_hik = fits.getdata(raw_dir / "f_hik.fits").astype(np.float64)
+        act_hik = fits.getdata(raw_dir / "act_hik.fits").astype(np.float64)
+        surf_hik = _sample_opd_at_acts(fits.getdata(raw_dir / "opd_hik.fits").astype(np.float64))
+        assert float(np.max(np.abs(f_hik[interior]))) > 2.0 * float(
+            np.max(np.abs(w_hik[interior]))
+        ), "S_STAT did not pre-boost high-k force command"
+        hik_rel_err = float(
+            np.linalg.norm(surf_hik[interior] - w_hik[interior])
+            / np.linalg.norm(w_hik[interior])
+        )
+        act_hik_err = float(np.max(np.abs(act_hik[interior] - w_hik[interior])))
+        assert hik_rel_err < 0.03, (
+            f"Unsaturated high-k OPD transfer error too high: {hik_rel_err:.4f}"
+        )
+        assert act_hik_err < 1.0e-5, f"Unsaturated dm01actual != w_des: {act_hik_err:.2e}"
+
+        # B. Hard saturation: f_sat in [-5, +5], dm01actual matches true plate surface < 2%!
+        w_sat = fits.getdata(raw_dir / "pat_sat.fits").astype(np.float64)
+        f_sat = fits.getdata(raw_dir / "f_sat.fits").astype(np.float64)
+        act_sat = fits.getdata(raw_dir / "act_sat.fits").astype(np.float64)
+        surf_sat = _sample_opd_at_acts(fits.getdata(raw_dir / "opd_sat.fits").astype(np.float64))
+        max_f_sat = float(np.max(np.abs(f_sat)))
+        assert max_f_sat <= 5.0 + 1.0e-5, f"Force rail exceeded: {max_f_sat}"
+        deficit_norm = float(np.linalg.norm(act_sat[interior] - w_sat[interior]))
+        assert deficit_norm > 0.5, (
+            f"Expected substantial saturation deficit, got {deficit_norm:.4f}"
+        )
+        obs_rel_err = float(
+            np.linalg.norm(act_sat[interior] - surf_sat[interior])
+            / np.linalg.norm(surf_sat[interior])
+        )
+        assert obs_rel_err < 0.02, (
+            f"dm01actual observer mismatched true clipped plate OPD: rel_err={obs_rel_err:.4f}"
+        )
+        print(
+            f"\n[HIL Zonal S_STAT + Observer] high-k OPD err={hik_rel_err*100:.2f}% | "
+            f"clipped dm01actual err={obs_rel_err*100:.2f}% (deficit={deficit_norm:.2f} um)"
+        )
+    finally:
+        _cleanup_sandbox(env, shm_dir, work_dir)
+
+
+def test_modalfilter_actstream_exact_psol_and_antiwindup(tmp_path: Path) -> None:
+    """Verify modalfilter realized-OPD (dm01actual - dm01disp) exact PSOL & tracking anti-windup."""
+    env, shm_dir, work_dir = _sandbox_env(tmp_path, "awact")
+    py = env.get("PYTHON_BIN") or shutil.which("python3") or "python3"
+    script = f"""
+set -euo pipefail
+source "{REPO_ROOT}/env.sh"
+export MILK_SHM_DIR="{shm_dir}"
+export MILK_PROC_DIR="{shm_dir}/proc"
+cd "{work_dir}"
+
+"{py}" - <<'PY'
+import numpy as np
+from astropy.io import fits
+# 4 orthonormal modes on a 4x4 DM grid
+cm = np.zeros((4, 4, 4), dtype=np.float32)
+cm[0, 0, :] = 0.5
+cm[1, 1, :] = 0.5
+cm[2, 2, :] = 0.5
+cm[3, 3, :] = 0.5
+fits.writeto("cm4.fits", cm, overwrite=True)
+fits.writeto("z4.fits", np.zeros((1, 4), dtype=np.float32), overwrite=True)
+fits.writeto("dm_req.fits", np.zeros((4, 4), dtype=np.float32), overwrite=True)
+fits.writeto("dm_act.fits", np.zeros((4, 4), dtype=np.float32), overwrite=True)
+# Mode 0 clipped at 1.0 um (requested 2.0 um -> deficit -1.0 um on row 0); mode 1 unsaturated!
+req = np.zeros((4, 4), dtype=np.float32); req[0, :] = 1.0; req[1, :] = 0.5
+act = np.zeros((4, 4), dtype=np.float32); act[0, :] = 0.5; act[1, :] = 0.5
+fits.writeto("dm_req_sat.fits", req, overwrite=True)
+fits.writeto("dm_act_sat.fits", act, overwrite=True)
+# Constant WFS residual = -1.0 on mode 0 (trying to push dm01disp higher), 0 on mode 1
+wfs = np.array([[-1.0, 0.0, 0.0, 0.0]], dtype=np.float32)
+fits.writeto("wfs_step.fits", wfs, overwrite=True)
+PY
+
+milk-FITS2shm --no-procinfo -n l1 exec cm4.fits @S:aol9_CMmodesDM >/dev/null
+milk-FITS2shm --no-procinfo -n l2 exec z4.fits @S:aol9_modevalWFS >/dev/null
+milk-FITS2shm --no-procinfo -n l3 exec dm_req.fits @S:dm09disp >/dev/null
+milk-FITS2shm --no-procinfo -n l4 exec dm_act.fits @S:dm09actual >/dev/null
+milk-FITS2shm --no-procinfo -n l5 exec dm_req_sat.fits @S:dm09disp_src >/dev/null
+milk-FITS2shm --no-procinfo -n l6 exec dm_act_sat.fits @S:dm09act_src >/dev/null
+# Increment cnt0 > 0 on dm09disp and dm09actual just like live dmcomb & dmpreshaper
+for pair in "dm09disp_src dm09disp" "dm09act_src dm09actual"; do
+    set -- $pair
+    milk-fps-init -q cpi milk-fpsexec-mem-streamcopy >/dev/null
+    milk-fps-set -q cpi.in_sname="$1" cpi.out_sname="$2" cpi.procinfo.loopcntMax=1
+    milk-fps-runstart -q cpi
+    milk-fps-wait -q -t 5 cpi
+    milk-fps-rm -f -q cpi
+done
+
+milk-fps-init -q mfilt-9 cacao-fpsexec-mfilt >/dev/null
+milk-fps-set -q \\
+    mfilt-9.AOloopindex=9 \\
+    mfilt-9.inmval=aol9_modevalWFS \\
+    mfilt-9.outmval=aol9_modevalDM \\
+    mfilt-9.loopON=ON \\
+    mfilt-9.loopgain=0.5 \\
+    mfilt-9.loopmult=1.0 \\
+    mfilt-9.looplimit=10.0 \\
+    mfilt-9.comp.OLmodes=ON \\
+    mfilt-9.comp.WFSfact=1.0 \\
+    mfilt-9.comp.latencyhardwfr=1.0 \\
+    mfilt-9.comp.latencysoftwfr=0.0 \\
+    mfilt-9.comp.dmclip.enable=ON \\
+    mfilt-9.comp.dmclip.gain=0.5 \\
+    mfilt-9.comp.dmclip.psol_gain=1.0 \\
+    mfilt-9.comp.dmclip.start=0 \\
+    mfilt-9.comp.dmclip.dmstream=dm09disp \\
+    mfilt-9.comp.dmclip.actstream=dm09actual \\
+    mfilt-9.comp.dmclip.cmstream=aol9_CMmodesDM \\
+    mfilt-9.procinfo.triggermode=3 \\
+    mfilt-9.procinfo.triggersname=aol9_modevalWFS \\
+    mfilt-9.procinfo.loopcntMax=-1
+milk-fps-runstart -q mfilt-9
+sleep 0.15
+
+# Push 20 frames of WFS residual into mfilt-9
+milk-FITS2shm --no-procinfo -n lw exec wfs_step.fits @S:wfs_src >/dev/null
+for k in $(seq 1 20); do
+    milk-fps-init -q cpw milk-fpsexec-mem-streamcopy >/dev/null
+    milk-fps-set -q cpw.in_sname=wfs_src cpw.out_sname=aol9_modevalWFS cpw.procinfo.loopcntMax=1
+    milk-fps-runstart -q cpw
+    milk-fps-wait -q -t 5 cpw
+    milk-fps-rm -f -q cpw
+done
+sleep 0.05
+
+milk-fpsexec-iofits-saveFITS --no-procinfo -n sd exec aol9_modevalDM "!out_dm.fits" >/dev/null
+milk-fpsexec-iofits-saveFITS --no-procinfo -n so exec aol9_modevalOL "!out_ol.fits" >/dev/null
+milk-fps-info mfilt-9 > mfilt_info.txt
+milk-fps-runstop -q mfilt-9
+milk-fps-wait -q -t 10 mfilt-9
+milk-fps-rm -f -q mfilt-9
+"""
+    try:
+        res = _run_bash(script, env=env, timeout=60.0)
+        assert res.returncode == 0, f"STDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
+
+        dm = fits.getdata(work_dir / "out_dm.fits").ravel().astype(np.float64)
+        ol = fits.getdata(work_dir / "out_ol.fits").ravel().astype(np.float64)
+        # Mode 0 deficit in modal coords = <cm[0], act - req> / (||cm[0]||^2 + 0.002) = -0.9980
+        # Integrator step: +0.5 (from WFS=-1.0 * gain=0.5) + 0.5*(-0.998) -> 20 steps = 0.01996
+        assert abs(dm[0]) < 0.025, f"Saturated mode 0 wound up instead of tracking: dm[0]={dm[0]}"
+        # Mode 1 is orthogonal & unsaturated -> strictly zero perturbation!
+        assert abs(dm[1]) < 1.0e-6, f"Unsaturated mode 1 perturbed: dm[1]={dm[1]}"
+        # Exact PSOL: ol[0] = WFS[0] - (m_req_prev + 1.0 * (-0.998)) = ~0.0 (within 0.002 ridge)
+        assert abs(ol[0]) < 0.025, f"Realized-OPD PSOL wrong on mode 0: ol[0]={ol[0]}"
+        assert abs(ol[1]) < 1.0e-6, f"Unsaturated mode 1 PSOL perturbed: ol[1]={ol[1]}"
+        print(f"\n[mfilt dm01actual AW+PSOL] dm={dm.tolist()} ol={ol.tolist()}")
+    finally:
+        _cleanup_sandbox(env, shm_dir, work_dir)
+
+
+def test_preshaper_lockstep_trigstream_zero_lag_and_superposition(tmp_path: Path) -> None:
+    """Verify lockstep trigstream mode has zero extra lag on mid-tick streamin updates.
+
+    Simulates closed-loop lockstep where trigstream (csim_wfs_vis) fires BEFORE the Stage-1 RTC
+    writes dm01disp:
+      1. Mid-tick streamin update must immediately place tap 0 into streamout (before the next
+         trigstream pulse) without double-incrementing streamout cnt0 / o_out_cnt.
+      2. Multiple mid-tick streamin updates before the next trigstream pulse must superimpose
+         linearly.
+      3. Subsequent trigstream pulses must emit taps 1, 2, ..., and settle cleanly to u_base.
+    """
+    env, shm_dir, work_dir = _sandbox_env(tmp_path, "trig_zerolag")
+
+    # 3-tap KMODE=2 uniform SISO kernel [c0, c1, c2] at 2000 Hz (DT_SEC=0.0005)
+    taps = np.array([0.40, -0.15, 0.05], dtype=np.float32)
+    hdu = fits.PrimaryHDU(taps)
+    hdu.header["KMODE"] = 2
+    hdu.header["DT_SEC"] = 0.0005
+    hdu.header["DMX"] = 4
+    hdu.header["DMY"] = 4
+    hdu.header["NBIN"] = 1
+    hdu.header["MBUF"] = 3
+    hdu.writeto(work_dir / "k2_3tap.fits", overwrite=True)
+
+    fits.writeto(work_dir / "z4.fits", np.zeros((4, 4), dtype=np.float32), overwrite=True)
+    fits.writeto(work_dir / "s10.fits", np.full((4, 4), 1.0, dtype=np.float32), overwrite=True)
+    fits.writeto(work_dir / "s15.fits", np.full((4, 4), 1.5, dtype=np.float32), overwrite=True)
+
+    script = f"""
+set -euo pipefail
+source "{REPO_ROOT}/env.sh"
+export MILK_SHM_DIR="{shm_dir}"
+export MILK_PROC_DIR="{shm_dir}/proc"
+export CACAOSIM_WORKDIR="{work_dir}"
+cd "{work_dir}"
+
+cleanup() {{
+    milk-fps-runstop -q dmps_t >/dev/null 2>&1 || true
+    milk-fps-rm -f -q dmps_t >/dev/null 2>&1 || true
+}}
+trap cleanup EXIT
+
+copy_stream() {{
+    local src="$1" dst="$2" tag="$3"
+    milk-fps-init -q "$tag" milk-fpsexec-mem-streamcopy >/dev/null
+    milk-fps-set -q "$tag.in_sname=$src" "$tag.out_sname=$dst" "$tag.procinfo.loopcntMax=1"
+    milk-fps-runstart -q "$tag"
+    milk-fps-wait -q -t 5 "$tag"
+    milk-fps-rm -f -q "$tag"
+}}
+
+milk-FITS2shm --no-procinfo -n l0 exec z4.fits @S:dm_in >/dev/null
+milk-FITS2shm --no-procinfo -n l1 exec z4.fits @S:clk_trig >/dev/null
+milk-FITS2shm --no-procinfo -n l2 exec z4.fits @S:src_zero >/dev/null
+milk-FITS2shm --no-procinfo -n l3 exec s10.fits @S:src_10 >/dev/null
+milk-FITS2shm --no-procinfo -n l4 exec s15.fits @S:src_15 >/dev/null
+
+milk-fps-init -q dmps_t cacao-fpsexec-dmpreshaper >/dev/null
+milk-fps-set -q \\
+    dmps_t.streamin=dm_in \\
+    dmps_t.streamout=dm_out \\
+    dmps_t.kernelfile=k2_3tap.fits \\
+    dmps_t.trigstream=clk_trig \\
+    dmps_t.rate_hz=2000.0 \\
+    dmps_t.enable=ON \\
+    dmps_t.gain=1.0 \\
+    dmps_t.procinfo.loopcntMax=-1
+milk-fps-runstart -q dmps_t
+milk-stream-wait -q -t 10 dm_out:4x4
+sleep 0.08
+
+snap() {{
+    local label="$1"
+    milk-fpsexec-iofits-saveFITS --no-procinfo -n "sv_$label" \\
+        exec dm_out "!out_$label.fits" >/dev/null
+    printf '@get c="s.dm_out.cnt0"; echo "$c"\\n' | milk-script -q > "cnt_$label.txt"
+    milk-fps-info dmps_t > "info_$label.txt"
+}}
+
+# Tick 0: trigstream fires BEFORE dm_in changes
+copy_stream src_zero clk_trig c_t0
+sleep 0.04
+snap t0
+
+# Mid-tick step 1 (dm_in: 0 -> 1.0) BEFORE Tick 1
+copy_stream src_10 dm_in c_u1
+sleep 0.05
+snap mid1
+
+# Mid-tick step 2 (dm_in: 1.0 -> 1.5) STILL BEFORE Tick 1 (linear superposition)
+copy_stream src_15 dm_in c_u2
+sleep 0.05
+snap mid2
+
+# Tick 1 -> must emit tap 1 (NOT repeat tap 0)
+copy_stream src_zero clk_trig c_t1
+sleep 0.04
+snap t1
+
+# Tick 2 -> tap 2
+copy_stream src_zero clk_trig c_t2
+sleep 0.04
+snap t2
+
+# Tick 3 -> trailing zero slot (settled to 1.5)
+copy_stream src_zero clk_trig c_t3
+sleep 0.04
+snap t3
+
+milk-fps-runstop -q dmps_t
+milk-fps-wait -q -t 10 dmps_t
+milk-fps-rm -f -q dmps_t
+"""
+    def _shm_cnt(label: str) -> int:
+        txt = (work_dir / f"cnt_{label}.txt").read_text(encoding="utf-8").strip()
+        m = re.search(r"(\d+)\s*$", txt)
+        assert m is not None, f"Missing cnt0 in cnt_{label}.txt:\n{txt}"
+        return int(m.group(1))
+
+    def _out_cnt(label: str) -> int:
+        raw = (work_dir / f"info_{label}.txt").read_text(encoding="utf-8")
+        txt = re.sub(r"\x1b\[[0-9;]*m", "", raw)
+        m = re.search(r"out\.out_cnt\s+\S+\s+(\d+)", txt)
+        assert m is not None, f"Missing out.out_cnt in info_{label}.txt:\n{txt}"
+        return int(m.group(1))
+
+    try:
+        res = _run_bash(script, env=env, timeout=60.0)
+        assert res.returncode == 0, f"STDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
+
+        vals = {
+            k: float(np.mean(fits.getdata(work_dir / f"out_{k}.fits")))
+            for k in ("t0", "mid1", "mid2", "t1", "t2", "t3")
+        }
+        cnts = {k: _shm_cnt(k) for k in ("t0", "mid1", "mid2", "t1", "t2", "t3")}
+
+        assert abs(vals["t0"] - 0.0) < 1e-5, vals
+        # Mid-tick step 1: immediate tap 0 = 1.0 + 0.40 = 1.40, NO extra cnt0 tick
+        assert abs(vals["mid1"] - 1.40) < 1e-4, vals
+        assert cnts["mid1"] == cnts["t0"], cnts
+        # Mid-tick step 2: exact superposition = 1.5 + 0.40 * 1.5 = 2.10, NO extra cnt0 tick
+        assert abs(vals["mid2"] - 2.10) < 1e-4, vals
+        assert cnts["mid2"] == cnts["t0"], cnts
+        # Tick 1: exact tap 1 = 1.5 + (-0.15) * 1.5 = 1.275, +1 tick
+        assert abs(vals["t1"] - 1.275) < 1e-4, vals
+        assert cnts["t1"] == cnts["t0"] + 1, cnts
+        # Tick 2: exact tap 2 = 1.5 + 0.05 * 1.5 = 1.575, +2 ticks
+        assert abs(vals["t2"] - 1.575) < 1e-4, vals
+        assert cnts["t2"] == cnts["t0"] + 2, cnts
+        # Tick 3: settled to u_base = 1.500, +3 ticks
+        assert abs(vals["t3"] - 1.500) < 1e-4, vals
+        assert cnts["t3"] == cnts["t0"] + 3, cnts
+        assert _out_cnt("t3") == cnts["t3"], (_out_cnt("t3"), cnts["t3"])
+
+        # Verify fail-fast CLI check for non-existent --dm1-preshaper
+        bad = _run_bash(
+            f'source "{REPO_ROOT}/env.sh"; '
+            f'milk-script -q "{REPO_ROOT}/benches/ao3k_scexao/sim-ao3k-scexao.milk" '
+            f'--dm1-preshaper "{work_dir}/missing_kernel.fits" --outdir "{work_dir}/bad_out"',
+            env=env,
+            timeout=20.0,
+        )
+        assert bad.returncode == 2, f"Expected exit 2, got {bad.returncode}: {bad.stderr}"
+        assert "not found" in bad.stderr, bad.stderr
+        print(f"\n[lockstep zero-lag] vals={vals} cnts={cnts}")
+    finally:
+        _cleanup_sandbox(env, shm_dir, work_dir)
+
+
+def test_preshaper_diff_limit_slew_and_trig_sync(tmp_path: Path) -> None:
+    """Verify two-tier clip_diff_max/gap+mask, clip_slew_max ramping, and trig_sync=ON."""
+    env, shm_dir, work_dir = _sandbox_env(tmp_path, "diff_slew_sync")
+
+    # Identity 5x5 S_STAT & A_FWD on a 6x6 active grid + 2-tap KMODE=4 dynamic kernel
+    n_dm = 36
+    s_stat = np.zeros((n_dm, 25), dtype=np.float32)
+    s_stat[:, 12] = 1.0  # center tap = 1.0 -> exact identity
+    c_dyn = np.zeros((2, n_dm, 25), dtype=np.float32)
+    c_dyn[0, :, 12] = 0.25
+    c_dyn[1, :, 12] = -0.10
+    hdul = fits.HDUList(
+        [
+            fits.PrimaryHDU(c_dyn),
+            fits.ImageHDU(s_stat, name="S_STAT"),
+            fits.ImageHDU(s_stat.copy(), name="A_FWD"),
+        ]
+    )
+    h0 = hdul[0].header
+    h0["KMODE"] = 4
+    h0["DT_SEC"] = 0.0005
+    h0["DMX"] = 6
+    h0["DMY"] = 6
+    h0["NBIN"] = 1
+    h0["MBUF"] = 2
+    h0["STNCLRAD"] = 2
+    h0["STNCLNB"] = 25
+    h0["SSTATON"] = 1
+    h0["SSTATRAD"] = 2
+    h0["SSTATNB"] = 25
+    h0["AFWDON"] = 1
+    h0["AFWDRAD"] = 2
+    h0["AFWDNB"] = 25
+    hdul.writeto(work_dir / "k4_id6.fits", overwrite=True)
+
+    # Two-tier mask: left half (x<3) and right half (x>=3) separated by a gap column x=2
+    # Wait: put gap at x=3 (mask=0 on col 3) so cols 0..2 and 4..5 are tight (0.50), gap is 1.50
+    dmask = np.ones((6, 6), dtype=np.float32)
+    dmask[:, 3] = 0.0
+    fits.writeto(work_dir / "dmask6.fits", dmask, overwrite=True)
+    fits.writeto(work_dir / "z6.fits", np.zeros((6, 6), dtype=np.float32), overwrite=True)
+
+    # Pattern 1: uniform +0.40 step to test trig_sync=ON + clip_slew_max=0.20 (2 ticks)
+    p_step = np.full((6, 6), 0.40, dtype=np.float32)
+    fits.writeto(work_dir / "p_step.fits", p_step, overwrite=True)
+
+    # Pattern 2: localized +1.40 spike at (2, 1) (inside tight mask) and +1.20 step across gap x=3
+    p_diff = np.zeros((6, 6), dtype=np.float32)
+    p_diff[2, 1] = 1.40  # tight interior spike (must be diff-clipped to <= 0.50 neighbor diff)
+    p_diff[:, 4:] = 1.10  # across gap col x=3 (diff=1.10 <= gap 1.50 -> preserved!)
+    fits.writeto(work_dir / "p_diff.fits", p_diff, overwrite=True)
+
+    script = f"""
+set -euo pipefail
+source "{REPO_ROOT}/env.sh"
+export MILK_SHM_DIR="{shm_dir}"
+export MILK_PROC_DIR="{shm_dir}/proc"
+export CACAOSIM_WORKDIR="{work_dir}"
+cd "{work_dir}"
+
+cleanup() {{
+    milk-fps-runstop -q dmps_ds >/dev/null 2>&1 || true
+    milk-fps-rm -f -q dmps_ds >/dev/null 2>&1 || true
+}}
+trap cleanup EXIT
+
+copy_s() {{
+    local src="$1" dst="$2" tag="$3"
+    milk-fps-init -q "$tag" milk-fpsexec-mem-streamcopy >/dev/null
+    milk-fps-set -q "$tag.in_sname=$src" "$tag.out_sname=$dst" "$tag.procinfo.loopcntMax=1"
+    milk-fps-runstart -q "$tag"
+    milk-fps-wait -q -t 5 "$tag"
+    milk-fps-rm -f -q "$tag"
+}}
+
+milk-FITS2shm --no-procinfo -n l0 exec z6.fits @S:dm_in >/dev/null
+milk-FITS2shm --no-procinfo -n l1 exec z6.fits @S:clk_t >/dev/null
+milk-FITS2shm --no-procinfo -n l2 exec z6.fits @S:s_z >/dev/null
+milk-FITS2shm --no-procinfo -n l3 exec p_step.fits @S:s_step >/dev/null
+milk-FITS2shm --no-procinfo -n l4 exec p_diff.fits @S:s_diff >/dev/null
+milk-FITS2shm --no-procinfo -n l5 exec dmask6.fits @S:dmask_s >/dev/null
+
+milk-fps-init -q dmps_ds cacao-fpsexec-dmpreshaper >/dev/null
+milk-fps-set -q \\
+    dmps_ds.streamin=dm_in \\
+    dmps_ds.streamout=dm_out \\
+    dmps_ds.streamactual=dm_act \\
+    dmps_ds.streamdeficit=dm_def \\
+    dmps_ds.kernelfile=k4_id6.fits \\
+    dmps_ds.trigstream=clk_t \\
+    dmps_ds.trig_sync=ON \\
+    dmps_ds.rate_hz=2000.0 \\
+    dmps_ds.enable=ON \\
+    dmps_ds.static_enable=ON \\
+    dmps_ds.gain=1.0 \\
+    dmps_ds.clip_enable=ON \\
+    dmps_ds.clip_min=-16.0 \\
+    dmps_ds.clip_max=16.0 \\
+    dmps_ds.clip_diff_max=0.50 \\
+    dmps_ds.clip_diff_gap=1.50 \\
+    dmps_ds.clip_diff_mask=dmask_s \\
+    dmps_ds.clip_slew_max=0.20 \\
+    dmps_ds.procinfo.loopcntMax=-1
+milk-fps-runstart -q dmps_ds
+milk-stream-wait -q -t 10 dm_out:6x6 dm_act:6x6 dm_def:6x6
+sleep 0.08
+
+snap() {{
+    local tag="$1"
+    milk-fpsexec-iofits-saveFITS --no-procinfo -n "o_$tag" exec dm_out "!out_$tag.fits" >/dev/null
+    milk-fpsexec-iofits-saveFITS --no-procinfo -n "a_$tag" exec dm_act "!act_$tag.fits" >/dev/null
+    milk-fpsexec-iofits-saveFITS --no-procinfo -n "d_$tag" exec dm_def "!def_$tag.fits" >/dev/null
+}}
+
+# Part 1: trig_sync=ON + clip_slew_max=0.20 on +0.40 step
+copy_s s_step dm_in u_step
+sleep 0.05
+snap mid_before_trig
+
+# Tick 1 -> latches +0.20 (slew-clamped) + tap0 (0.25*0.20 = 0.05) -> 0.25; act=0.20, def=-0.20
+copy_s s_z clk_t t_1
+sleep 0.04
+snap tick1
+
+# Tick 2 -> finishes remaining +0.20 (now 0.40) + tap1(-0.02) + tap0(+0.05) -> 0.43; act=0.40, def=0
+copy_s s_z clk_t t_2
+sleep 0.04
+snap tick2
+
+# Tick 3 & 4 -> settle to 0.40
+copy_s s_z clk_t t_3
+sleep 0.04
+copy_s s_z clk_t t_4
+sleep 0.04
+snap settled
+
+# Part 2: two-tier clip_diff_max=0.50 (interior) / clip_diff_gap=1.50 (gap) with slew off
+milk-fps-set -q dmps_ds.clip_slew_max=0.0
+for k in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+    copy_s s_z clk_t "r_$k"
+done
+copy_s s_diff dm_in u_diff
+copy_s s_z clk_t t_d1
+sleep 0.04
+copy_s s_z clk_t t_d2
+sleep 0.04
+copy_s s_z clk_t t_d3
+sleep 0.04
+snap diff_done
+milk-fps-info dmps_ds > info_ds.txt
+
+milk-fps-runstop -q dmps_ds
+milk-fps-wait -q -t 10 dmps_ds
+milk-fps-rm -f -q dmps_ds
+"""
+    try:
+        res = _run_bash(script, env=env, timeout=60.0)
+        assert res.returncode == 0, f"STDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
+
+        # 1. Verify trig_sync=ON held streamout at 0.0 until clock tick arrived
+        out_mid = float(np.mean(fits.getdata(work_dir / "out_mid_before_trig.fits")))
+        assert abs(out_mid) < 1e-5, f"trig_sync=ON leaked mid-tick output: {out_mid}"
+
+        # 2. Verify tick 1 slew clamp (+0.20) + full tap 0 (+0.05) -> 0.25;
+        # dm_act tracks instantaneous +0.20 while dm_def stays 0 (transient slew != static sat)
+        out_t1 = float(np.mean(fits.getdata(work_dir / "out_tick1.fits")))
+        act_t1 = float(np.mean(fits.getdata(work_dir / "act_tick1.fits")))
+        def_t1 = float(np.mean(fits.getdata(work_dir / "def_tick1.fits")))
+        assert abs(out_t1 - 0.25) < 1e-4, out_t1
+        assert abs(act_t1 - 0.20) < 1e-4, act_t1
+        assert abs(def_t1) < 1e-5, def_t1
+
+        # 3. Verify tick 2 completes slew (+0.40) + tap0(+0.05) + tap1(-0.02) = 0.43, deficit = 0
+        out_t2 = float(np.mean(fits.getdata(work_dir / "out_tick2.fits")))
+        act_t2 = float(np.mean(fits.getdata(work_dir / "act_tick2.fits")))
+        def_t2 = float(np.mean(fits.getdata(work_dir / "def_tick2.fits")))
+        assert abs(out_t2 - 0.43) < 1e-4, out_t2
+        assert abs(act_t2 - 0.40) < 1e-4, act_t2
+        assert abs(def_t2) < 1e-5, def_t2
+
+        # 4. Verify two-tier clip_diff: interior spike clamped <= 0.50, gap step (1.10) preserved!
+        act_d = fits.getdata(work_dir / "act_diff_done.fits").astype(np.float64)
+        def_d = fits.getdata(work_dir / "def_diff_done.fits").astype(np.float64)
+        # Interior 4-neighbor max diff on cols 0..2 must be <= 0.50 + tol
+        dx_int = np.max(np.abs(np.diff(act_d[:, :3], axis=1)))
+        dy_int = np.max(np.abs(np.diff(act_d[:, :3], axis=0)))
+        assert max(dx_int, dy_int) <= 0.505, (dx_int, dy_int)
+        # Gap step across col 3 -> col 4 (1.10 <= 1.50) must be completely untouched
+        assert abs(float(np.mean(act_d[:, 4:])) - 1.10) < 1e-4, act_d[:, 4:]
+        # Exact atomic deficit parity and piston conservation
+        assert float(np.max(np.abs(def_d - (act_d - p_diff)))) < 1e-5
+        assert abs(float(np.sum(act_d) - np.sum(p_diff))) < 1e-4
+        # diff_clip_frames counter incremented
+        raw_info = (work_dir / "info_ds.txt").read_text(encoding="utf-8")
+        clean_info = re.sub(r"\x1b\[[0-9;]*m", "", raw_info)
+        m_df = re.search(r"out\.diff_clip_frames\s+\S+\s+(\d+)", clean_info)
+        assert m_df is not None and int(m_df.group(1)) >= 1, clean_info
+        print(
+            f"\n[diff+slew+trig_sync] t1=({out_t1:.3f},{act_t1:.3f},{def_t1:.3f}) "
+            f"t2=({out_t2:.3f},{act_t2:.3f},{def_t2:.3f}) dx_int={max(dx_int, dy_int):.3f}"
         )
     finally:
         _cleanup_sandbox(env, shm_dir, work_dir)

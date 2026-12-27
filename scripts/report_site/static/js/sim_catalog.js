@@ -611,6 +611,7 @@
     "pyrwfs_windlayers_2x2.png": "Atmospheric Wind Layers Reconstruction (Snapshot)",
     "pyrwfs_windlayers_regimes_1x3.png": "Per-Regime Wind Velocity Maps (1x3)",
     "modal_gains_1x2.png": "Modal Gains & Sensitivity",
+    "modal_ctrl_dynamics_3x2.png": "Effective Loop Gain, 0-dB BW & DC Leak (Time x Mode)",
     "mlat_latency_1x2.png": "Hardware Latency Measurement (mlat)",
     "predictive_control_summary_2x2.png": "Predictive Control Summary (2x2)",
     "eof_mem_reg_summary_3x2.png": "EOF/MEM & EOF/REG Regime Library",

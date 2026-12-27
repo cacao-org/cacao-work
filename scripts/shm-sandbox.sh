@@ -136,7 +136,10 @@ sandbox_cleanup() {
     sandbox_stop_mps
     if [[ "${SANDBOX_OWNED_SHM:-0}" -eq 1 && -n "${MILK_SHM_DIR:-}" ]] &&
        [[ "${MILK_SHM_DIR}" == /dev/shm/cacao_* ]]; then
-        rm -rf "${MILK_SHM_DIR}"
+        rm -rf "${MILK_SHM_DIR}" 2>/dev/null || {
+            sleep 0.25
+            rm -rf "${MILK_SHM_DIR}" 2>/dev/null || true
+        }
     fi
     if [[ "${SANDBOX_OWNED_WORK:-0}" -eq 1 && -n "${SANDBOX_WORK_DIR:-}" ]] &&
        [[ "${SANDBOX_WORK_DIR}" == /tmp/cacao_* ]]; then

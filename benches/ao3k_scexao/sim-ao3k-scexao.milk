@@ -75,12 +75,14 @@ DMMASK_RMAX2=""
 DMMASK_RMIN=""
 DMMASK_COBS_SLAVE="1"
 DMMASK_SPIDER_THR="0.0"
+USER_SPIDER_THR_SET="0"
 WFSMASK_DILATE="2"
 WFSMASK_DILATE2="2"
 MGAIN_ALPHA="0.8"
 MGAIN_FLOOR="0.10"
 MGAIN_TT="1.0"
 SVDLIM1="0.004"
+USER_SVDLIM1_SET="0"
 SVDLIM2="0.004"
 SVDLIM3="0.02"
 ENABLE_LOWFS="1"
@@ -109,6 +111,18 @@ PF_MINSAMPLES2=""
 PF_WARMUP_SEC="0"
 PF_MGAIN_EXP="0.50"
 PF_MGAIN_EXP2=""
+PF_BLEND_MODE="convex"
+MODALOPT="0"
+MODALOPT_ALPHA_MIN="0.85"
+MODALOPT_ALPHA_MAX="0.9995"
+MODALOPT_G_MIN="0.005"
+MODALOPT_G_MAX="0.80"
+MODALOPT_PF_MIX_MAX="0.98"
+MODALOPT_PF_MIX_MAX2=""
+MODALOPT_PF_PRIOR_W="0.0"
+MODALOPT_APPLY_PFMIX="1"
+MODALOPT_TAU_FAST="3.0"
+MODALOPT_TAU_FAINT="15.0"
 NBLOOP="1"
 RUN_SELFRM="1"
 SELFRM_MODES="256"
@@ -162,9 +176,12 @@ WIND_BURST="1"
 WIND_BURST_SCALE="1.0"
 VIB_ENABLE="1"
 VIB_RMS_NM="45.0"
+VIB_FREQ_SCALE=""
+DISTURB_SPEED="1.0"
 PETAL_ENABLE="1"
 PETAL_RMS_NM="1000.0"
 PETAL_TAU_S="3.0"
+USER_PETAL_TAU_SET="0"
 RUN_MODALWHITE="0"
 SELFLEARN="0"
 SELFLEARN_MODES="128"
@@ -227,7 +244,9 @@ Usage: $(basename "$0") [options]
 
 Options:
   --preset <name>     Apply maintained standard simulation preset before flags:
-                      DEFAULT, DEFAULT-F, DEFAULT-F-NULL (R_null), or STAGE1
+                      DEFAULT (m=8), DEFAULT-BRIGHT (m=6), DEFAULT-SLOW (m=8, 4x slower),
+                      DEFAULT-BRIGHT-SLOW (m=6, 4x slower), DEFAULT-MVM, DEFAULT-F,
+                      DEFAULT-F-NULL, STAGE1
   --wfs-recon <m>     PyWFS reconstructor for Stage 1 & 2: mvm (linear) or fft (Cal-FFT-GN)
   --wfs1-recon <m>    Stage-1 NIR PyWFS reconstructor: mvm or fft (default: ${WFS1_RECON})
   --wfs2-recon <m>    Stage-2 Vis PyWFS reconstructor: mvm or fft (default: ${WFS2_RECON})
@@ -306,6 +325,14 @@ Options:
   --pf-warmup-sec <s> Extra closed-loop warmup [s] before science integration (def: ${PF_WARMUP_SEC})
   --pf-mgain-exp <f>  Stage-1/default modal PF mix rolloff exponent on mgainfact (def: ${PF_MGAIN_EXP})
   --pf-mgain-exp2 <f> Optional Stage-2 modal PF mix rolloff exponent (default: --pf-mgain-exp)
+  --pf-blend-mode <m> PF blend law: convex (legacy) or parallel (def: ${PF_BLEND_MODE})
+  --modalopt          Enable online coordinated (gain, leak, pfmix) autotuner
+  --no-modalopt       Disable modalopt autotuner (overrides preset)
+  --modalopt-alpha-min <f> Min leak multiplier bound for modalopt (default: ${MODALOPT_ALPHA_MIN})
+  --modalopt-pf-mix-max <f> Stage-1/global max predictive mix mu (def: ${MODALOPT_PF_MIX_MAX})
+  --modalopt-pf-mix-max2 <f> Stage-2 max predictive mix mu (def: min(mu_max, 0.75))
+  --modalopt-pf-prior <f> Faint-mode eofPFmat->IIR prior weight (def: ${MODALOPT_PF_PRIOR_W})
+  --no-modalopt-pfmix Let modalopt tune (gain, leak) only without writing mPFmixfact
   --nbloop <int>      Hadamard RM averaging cycles per stage (default: ${NBLOOP})
   --selfrm-modes <n>  Max modes probed in selfRM (default: ${SELFRM_MODES})
   --selfrm-iter <n>   On-sky selfRM averaging iterations (default: ${SELFRM_ONSKY_ITER})
@@ -379,6 +406,8 @@ Options:
   --wind-burst-scale <f> Wind burst strength multiplier (default: ${WIND_BURST_SCALE})
   --no-vib            Disable stochastic telescope & bench vibrations (default: ON)
   --vib-rms-nm <f>    Total telescope & bench vibration OPD RMS [nm] (default: ${VIB_RMS_NM})
+  --vib-freq-scale <f> Vibration frequency multiplier (def: inherits --disturb-speed)
+  --disturb-speed <f> Global disturbance speed multiplier (def: ${DISTURB_SPEED}; 0.25 = 4x slower)
   --no-petal          Disable thermally induced slow-varying petaling / LWE (default: ON)
   --petal-rms-nm <f>  Total thermal petaling (LWE) OPD RMS [nm] (default: ${PETAL_RMS_NM})
   --petal-tau-s <f>   Thermal petaling correlation timescale [s] (default: ${PETAL_TAU_S})
@@ -453,7 +482,8 @@ apply_sim_preset() {
     local pname_upper
     pname_upper="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
     case "${pname_upper}" in
-        DEFAULT|DEFAULT-F|DEFAULT-F-NULL|STAGE1)
+        DEFAULT|DEFAULT-BRIGHT|DEFAULT-SLOW|DEFAULT-BRIGHT-SLOW|\
+        DEFAULT-MVM|DEFAULT-F|DEFAULT-F-NULL|STAGE1)
             SIM_PRESET="${pname_upper}"
             SEEING="0.8"
             PHYS_TIME="30.0"
@@ -468,7 +498,9 @@ apply_sim_preset() {
             WFS_BIAS="1"
             WFS_BIAS_GAIN="1.0"
             WFS_BIAS_EMA="0.02"
-            local _def_presh="${CACAO_WORK_ROOT:-.}/_work/ao3k_phases1to5_calib/dm01_preshaper_m32.fits"
+            local _presh_dir="${CACAO_WORK_ROOT:-.}/_work/ao3k_phases1to5_calib"
+            local _def_presh="${_presh_dir}/dm01_preshaper_k4_sstat.fits"
+            [[ ! -f "${_def_presh}" ]] && _def_presh="${_presh_dir}/dm01_preshaper_m32.fits"
             [[ -f "${_def_presh}" ]] && DM1_PRESHAPER="${_def_presh}"
             GAIN1="0.45"
             GAIN2="0.35"
@@ -479,17 +511,18 @@ apply_sim_preset() {
             MULT_TT="0.999"
             MMULT_FLOOR="0.85"
             MMULT_ALPHA="0.50"
-            DMMASK_RMAX="29.0"
-            DMMASK_RMAX2="21.8"
+            DMMASK_RMAX="29.8"
+            DMMASK_RMAX2="22.6"
             DMMASK_COBS_SLAVE="1"
             DMMASK_SPIDER_THR="0.0"
+            USER_SPIDER_THR_SET="0"
             WFSMASK_DILATE="2"
             WFSMASK_DILATE2="2"
             MGAIN_ALPHA="0.75"
             MGAIN_FLOOR="0.02"
             MGAIN_TT="1.05"
-            SVDLIM1="0.0001"
-            SVDLIM2="0.002"
+            SVDLIM1="0.00002"
+            SVDLIM2="0.0005"
             ENABLE_LOWFS="1"
             PSOL_OG1="0.70"
             ZPO_OG="0.70"
@@ -551,7 +584,84 @@ apply_sim_preset() {
             NIR_TTM_MODE="align"
             SAVE_TELEMETRY="standard"
             SKIP_MICROBENCH="1"
-            if [[ "${pname_upper}" == "DEFAULT" ]]; then
+            if [[ "${pname_upper}" == "DEFAULT" || "${pname_upper}" == "DEFAULT-BRIGHT" || \
+                  "${pname_upper}" == "DEFAULT-SLOW" || \
+                  "${pname_upper}" == "DEFAULT-BRIGHT-SLOW" ]]; then
+                ENABLE_STAGE2="1"
+                WFS1_RECON="fft"
+                WFS2_RECON="fft"
+                PSOL_OG1=""
+                ZPO_OG="0.96"
+                GAIN1="0.45"
+                GAIN2="0.35"
+                MGAIN_ALPHA="3.80"
+                MGAIN_FLOOR="0.002"
+                MGAIN_TT="1.08"
+                PF_MIX="1.0"
+                PF_MIX2="1.0"
+                PF_MGAIN_EXP="0.70"
+                PF_MGAIN_EXP2="0.44"
+                PF_BLEND_MODE="parallel"
+                MODALOPT="1"
+                MODALOPT_ALPHA_MIN="0.85"
+                MODALOPT_ALPHA_MAX="0.9995"
+                MODALOPT_G_MIN="0.005"
+                MODALOPT_G_MAX="0.80"
+                MODALOPT_PF_MIX_MAX="0.98"
+                MODALOPT_PF_MIX_MAX2=""
+                MODALOPT_PF_PRIOR_W="0.0"
+                MODALOPT_APPLY_PFMIX="1"
+                MODALOPT_TAU_FAST="3.0"
+                MODALOPT_TAU_FAINT="15.0"
+                ONLINE_OG1="1"
+                WALL_RATE="160"
+                USER_WALL_RATE_SET="1"
+                PETAL_GOPT1="0.75"
+                PETAL_GOPT2="0.70"
+                FFT_THREADS="8"
+                FFT_HOTSTART="1"
+                FFT_REG_MODE="1"
+                FFT_LAM_NULL="0.35"
+                FFT_FAINT_NOISE_MAX="0.0"
+                FFT_WS_JACOBI="2"
+                FFT_WS_EMA="0.0"
+                FFT_FLUX_CONSERVE="1"
+                FFT_SOLVE_AMP="0"
+                FFT_LAP1="2.20"
+                FFT_LAP2="2.20"
+                FFT_L2="0.002"
+                FFT_NGN_C="2"
+                FFT_NCG_C="3"
+                FFT_NGN_FC="2"
+                FFT_NCG_FC="3"
+                FFT_NGN_RTI="2"
+                FFT_NCG_RTI="3"
+                FFT_GAMMA="0.96"
+                FFT_EOF_BETA="1.00"
+                FFT_CHI2_THR="2.00"
+                FFT_ALPHA_EMA="0.04"
+                LIVE_2WFS1DM_SEC="0"
+                PETAL_VERNIER="1"
+                VIS_TTM_MODE="stage2"
+                VIS_TTM_GAIN="0.06"
+                VIS_TTM_PERIOD="1.0"
+                OUT_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_scexao_2stage_fourier_rnull_mopt"
+                SAVE_RM_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_scexao_rm"
+                DM1_CLIP_DIFF_MAX="0.60"
+                if [[ "${pname_upper}" == "DEFAULT" ]]; then
+                    FFT_HOTSTART="0"
+                elif [[ "${pname_upper}" == "DEFAULT-BRIGHT" ]]; then
+                    STAR_MAG="6.0"
+                    OUT_DIR="${CACAO_WORK_ROOT:-.}/_work/default-bright"
+                elif [[ "${pname_upper}" == "DEFAULT-SLOW" ]]; then
+                    DISTURB_SPEED="0.25"
+                    OUT_DIR="${CACAO_WORK_ROOT:-.}/_work/default-slow"
+                elif [[ "${pname_upper}" == "DEFAULT-BRIGHT-SLOW" ]]; then
+                    STAR_MAG="6.0"
+                    DISTURB_SPEED="0.25"
+                    OUT_DIR="${CACAO_WORK_ROOT:-.}/_work/default-bright-slow"
+                fi
+            elif [[ "${pname_upper}" == "DEFAULT-MVM" ]]; then
                 ENABLE_STAGE2="1"
                 LIVE_2WFS1DM_SEC="0"
                 PETAL_VERNIER="1"
@@ -609,7 +719,7 @@ apply_sim_preset() {
                 PETAL_GOPT1="0.75"
                 PETAL_GOPT2="0.70"
                 FFT_THREADS="8"
-                FFT_HOTSTART="0"
+                FFT_HOTSTART="1"
                 FFT_REG_MODE="1"
                 FFT_LAM_NULL="0.35"
                 FFT_FAINT_NOISE_MAX="0.0"
@@ -653,7 +763,9 @@ apply_sim_preset() {
             fi
             ;;
         *)
-            echo "[ao3k-scexao] Unknown --preset '${1}' (expected DEFAULT, DEFAULT-F, DEFAULT-F-NULL, or STAGE1)" >&2
+            echo "[ao3k-scexao] Unknown --preset '${1}'" \
+                "(expected DEFAULT, DEFAULT-BRIGHT, DEFAULT-SLOW, DEFAULT-BRIGHT-SLOW," \
+                "DEFAULT-MVM, DEFAULT-F, DEFAULT-F-NULL, or STAGE1)" >&2
             exit 2
             ;;
     esac
@@ -664,7 +776,9 @@ _scan_args=("$@")
 for (( _i = 0; _i < ${#_scan_args[@]}; _i++ )); do
     if [[ "${_scan_args[_i]}" == "--preset" ]]; then
         if (( _i + 1 >= ${#_scan_args[@]} )); then
-            echo "[ao3k-scexao] --preset requires a value (DEFAULT, DEFAULT-F, DEFAULT-F-NULL, or STAGE1)" >&2
+            echo "[ao3k-scexao] --preset requires a value" \
+                "(DEFAULT, DEFAULT-BRIGHT, DEFAULT-SLOW, DEFAULT-BRIGHT-SLOW," \
+                "DEFAULT-MVM, DEFAULT-F, DEFAULT-F-NULL, or STAGE1)" >&2
             exit 2
         fi
         apply_sim_preset "${_scan_args[_i+1]}"
@@ -730,7 +844,7 @@ while (( $# > 0 )); do
         --mgain-alpha)     MGAIN_ALPHA="$2"; shift 2 ;;
         --mgain-floor)     MGAIN_FLOOR="$2"; shift 2 ;;
         --mgain-tt)        MGAIN_TT="$2"; shift 2 ;;
-        --svdlim1)         SVDLIM1="$2"; shift 2 ;;
+        --svdlim1)         SVDLIM1="$2"; USER_SVDLIM1_SET="1"; shift 2 ;;
         --svdlim2)         SVDLIM2="$2"; shift 2 ;;
         --svdlim3)         SVDLIM3="$2"; shift 2 ;;
         --no-lowfs)        ENABLE_LOWFS="0"; shift ;;
@@ -753,6 +867,14 @@ while (( $# > 0 )); do
         --pf-warmup-sec)   PF_WARMUP_SEC="$2"; shift 2 ;;
         --pf-mgain-exp)    PF_MGAIN_EXP="$2"; shift 2 ;;
         --pf-mgain-exp2)   PF_MGAIN_EXP2="$2"; shift 2 ;;
+        --pf-blend-mode)   PF_BLEND_MODE="$2"; shift 2 ;;
+        --modalopt)        MODALOPT="1"; shift ;;
+        --no-modalopt)     MODALOPT="0"; shift ;;
+        --modalopt-alpha-min)  MODALOPT_ALPHA_MIN="$2"; shift 2 ;;
+        --modalopt-pf-mix-max)  MODALOPT_PF_MIX_MAX="$2"; shift 2 ;;
+        --modalopt-pf-mix-max2) MODALOPT_PF_MIX_MAX2="$2"; shift 2 ;;
+        --modalopt-pf-prior)    MODALOPT_PF_PRIOR_W="$2"; shift 2 ;;
+        --no-modalopt-pfmix)   MODALOPT_APPLY_PFMIX="0"; shift ;;
         --nbloop)          NBLOOP="$2"; shift 2 ;;
         --selfrm-modes)    SELFRM_MODES="$2"; shift 2 ;;
         --selfrm-iter)     SELFRM_ONSKY_ITER="$2"; shift 2 ;;
@@ -800,7 +922,7 @@ while (( $# > 0 )); do
         --dmmask-rmax2)       DMMASK_RMAX2="$2"; shift 2 ;;
         --dmmask-rmin)        DMMASK_RMIN="$2"; shift 2 ;;
         --no-dmmask-cobs-slave) DMMASK_COBS_SLAVE="0"; shift ;;
-        --dmmask-spider-thr)  DMMASK_SPIDER_THR="$2"; shift 2 ;;
+        --dmmask-spider-thr)  DMMASK_SPIDER_THR="$2"; USER_SPIDER_THR_SET="1"; shift 2 ;;
         --wfsmask-dilate)     WFSMASK_DILATE="$2"; shift 2 ;;
         --wfsmask-dilate2)    WFSMASK_DILATE2="$2"; shift 2 ;;
         --pf-mix-tt)          PF_MIX_TT="$2"; shift 2 ;;
@@ -831,9 +953,11 @@ while (( $# > 0 )); do
         --wind-burst-scale)   WIND_BURST_SCALE="$2"; shift 2 ;;
         --no-vib)             VIB_ENABLE="0"; shift ;;
         --vib-rms-nm)         VIB_RMS_NM="$2"; shift 2 ;;
+        --vib-freq-scale)     VIB_FREQ_SCALE="$2"; shift 2 ;;
+        --disturb-speed)      DISTURB_SPEED="$2"; shift 2 ;;
         --no-petal)           PETAL_ENABLE="0"; shift ;;
         --petal-rms-nm)       PETAL_RMS_NM="$2"; shift 2 ;;
-        --petal-tau-s)        PETAL_TAU_S="$2"; shift 2 ;;
+        --petal-tau-s)        PETAL_TAU_S="$2"; USER_PETAL_TAU_SET="1"; shift 2 ;;
         --no-perturb)
             REGIME_PROFILE="none"; WIND_VAR="0"; WIND_BURST="0"; VIB_ENABLE="0"; PETAL_ENABLE="0"; shift ;;
         --modalwhite)         RUN_MODALWHITE="1"; shift ;;
@@ -965,6 +1089,10 @@ TELEM_DIR="$(realpath -m "${TELEM_DIR}")"
 [[ -n "${LOAD_RM_DIR}" ]]  && LOAD_RM_DIR="$(realpath -m "${LOAD_RM_DIR}")"
 [[ -n "${COMPARE_JSON}" ]] && COMPARE_JSON="$(realpath -m "${COMPARE_JSON}")"
 [[ -n "${DM1_PRESHAPER}" ]] && DM1_PRESHAPER="$(realpath -m "${DM1_PRESHAPER}")"
+if [[ -n "${DM1_PRESHAPER}" && ! -f "${DM1_PRESHAPER}" ]]; then
+    echo "[ao3k-scexao] ERROR: --dm1-preshaper file not found: ${DM1_PRESHAPER}" >&2
+    exit 2
+fi
 [[ -n "${DYNPSOL1}" ]]      && DYNPSOL1="$(realpath -m "${DYNPSOL1}")"
 [[ -n "${DYNPSOL2}" ]]      && DYNPSOL2="$(realpath -m "${DYNPSOL2}")"
 [[ -n "${PF_FX1}" ]]        && PF_FX1="$(realpath -m "${PF_FX1}")"
@@ -1019,6 +1147,12 @@ fi
 EFF_REGIME_RAMP_S="0.0"
 if (( REGIME_ACTIVE )); then
     EFF_REGIME_RAMP_S="${REGIME_RAMP_S}"
+fi
+EFF_VIB_FREQ_SCALE="${VIB_FREQ_SCALE:-${DISTURB_SPEED}}"
+if (( ! USER_PETAL_TAU_SET )) && \
+   awk -v s="${DISTURB_SPEED}" 'BEGIN { exit !(s > 0.0 && (s < 0.9999 || s > 1.0001)) }'; then
+    PETAL_TAU_S="$(awk -v t="${PETAL_TAU_S}" -v s="${DISTURB_SPEED}" \
+        'BEGIN { printf "%.4g", t / s }')"
 fi
 if [[ -n "${PF_GRAM_HALFLIFE2}" ]]; then
     PF_GRAM_HALFLIFE2_EFF="${PF_GRAM_HALFLIFE2}"
@@ -1379,8 +1513,15 @@ cleanup_tlm_loggers() {
 }
 
 start_tlm_loggers() {
-    [[ "${SAVE_TELEMETRY}" == "none" ]] && return 0
-    ln -sfn "${TELEM_DIR}" "${TLM_LINK}"
+    if [[ "${SAVE_TELEMETRY}" == "none" && "${MODALOPT}" == "0" ]]; then
+        return 0
+    fi
+    local tlm_target="${TELEM_DIR}"
+    if [[ "${SAVE_TELEMETRY}" == "none" ]]; then
+        tlm_target="${WORK_ROOT}/mopt_tlm"
+        mkdir -p "${tlm_target}"
+    fi
+    ln -sfn "${tlm_target}" "${TLM_LINK}"
     local n_s2="${MASTER_TICKS}"
     local n_s1=$(( MASTER_TICKS / WFS1_DECIM ))
     local n_dm1="${n_s1}"
@@ -1390,69 +1531,94 @@ start_tlm_loggers() {
     local n_s3=$(( MASTER_TICKS / 4 ))
     local n_pd=$(( MASTER_TICKS / 20 ))
     local n_ps=$(( MASTER_TICKS / EFF_PSF_NAVG ))
+    local n_mo1=$(( n_s1 / 128 + 64 ))
+    local n_mo2=$(( n_s2 / 128 + 64 ))
     (( n_s1 < 1 )) && n_s1=1
     (( n_dm1 < 1 )) && n_dm1=1
     (( n_s3 < 1 )) && n_s3=1
     (( n_pd < 1 )) && n_pd=1
     (( n_ps < 1 )) && n_ps=1
 
-    local -a specs=(
-        "csim_wfs_nir:${n_s1}:-1"
-        "csim_wfs_vis:${n_s2}:-1"
-        "csim_wfs_lowfs:${n_s3}:-1"
-        "psf_vis_raw:${n_pd}:-1"
-        "psf_nir_raw:${n_pd}:-1"
-        "psf_vis_stg1:${n_ps}:-1"
-        "psf_nir_stg1:${n_ps}:-1"
-        "psf_vis_final:${n_ps}:-1"
-        "psf_nir_final:${n_ps}:-1"
-        "psf_nir_coro:${n_ps}:-1"
-        "coro_pre_lyot:${n_s3}:-1"
-        "aol1_dmC:${n_dm1}:-1"
-        "dm01disp:${n_dm1}:-1"
-        "aol2_dmC:${n_s2}:-1"
-        "aol3_dmC:${n_s3}:-1"
-        "dm02disp:${n_s2}:-1"
-        "aol1_modevalWFS:${n_s1}:-1"
-        "aol1_modevalDM:${n_dm1}:-1"
-        "aol1_modevalOL:${n_s1}:-1"
-        "aol2_modevalWFS:${n_s2}:-1"
-        "aol2_modevalDM:${n_s2}:-1"
-        "aol2_modevalOL:${n_s2}:-1"
-        "aol3_modevalWFS:${n_s3}:-1"
-        "aol3_modevalDM:${n_s3}:-1"
-        "aol3_modevalOL:${n_s3}:-1"
-    )
-    if [[ -n "${DM1_PRESHAPER}" ]]; then
-        specs+=("dm01shaped:${n_s2}:-1")
-    fi
-    if (( PREDICTIVE )); then
+    local -a specs=()
+    if [[ "${SAVE_TELEMETRY}" != "none" ]]; then
         specs+=(
-            "aol1_modevalPF:${n_s1}:-1"
-            "aol2_modevalPF:${n_s2}:-1"
+            "csim_wfs_nir:${n_s1}:-1"
+            "csim_wfs_vis:${n_s2}:-1"
+            "csim_wfs_lowfs:${n_s3}:-1"
+            "psf_vis_raw:${n_pd}:-1"
+            "psf_nir_raw:${n_pd}:-1"
+            "psf_vis_stg1:${n_ps}:-1"
+            "psf_nir_stg1:${n_ps}:-1"
+            "psf_vis_final:${n_ps}:-1"
+            "psf_nir_final:${n_ps}:-1"
+            "psf_nir_coro:${n_ps}:-1"
+            "coro_pre_lyot:${n_s3}:-1"
+            "aol1_dmC:${n_dm1}:-1"
+            "dm01disp:${n_dm1}:-1"
+            "aol2_dmC:${n_s2}:-1"
+            "aol3_dmC:${n_s3}:-1"
+            "dm02disp:${n_s2}:-1"
+            "aol1_modevalWFS:${n_s1}:-1"
+            "aol1_modevalDM:${n_dm1}:-1"
+            "aol1_modevalOL:${n_s1}:-1"
+            "aol2_modevalWFS:${n_s2}:-1"
+            "aol2_modevalDM:${n_s2}:-1"
+            "aol2_modevalOL:${n_s2}:-1"
+            "aol3_modevalWFS:${n_s3}:-1"
+            "aol3_modevalDM:${n_s3}:-1"
+            "aol3_modevalOL:${n_s3}:-1"
         )
-        if (( MR_DM1 )); then
+        if [[ -n "${DM1_PRESHAPER}" ]]; then
+            specs+=("dm01shaped:${n_s2}:-1")
+        fi
+        if (( PREDICTIVE )); then
             specs+=(
-                "aol1_modevalPF_vel:${n_s1}:-1"
-                "aol1_modevalDM_traj:${n_s1}:-1"
+                "aol1_modevalPF:${n_s1}:-1"
+                "aol2_modevalPF:${n_s2}:-1"
+            )
+            if (( MR_DM1 )); then
+                specs+=(
+                    "aol1_modevalPF_vel:${n_s1}:-1"
+                    "aol1_modevalDM_traj:${n_s1}:-1"
+                )
+            fi
+        fi
+        if (( PETAL_CTRL_ACTIVE )); then
+            specs+=(
+                "aol1_petal_raw:${n_s1}:-1"
+                "aol1_petal_ema:${n_s1}:-1"
+                "aol1_petal_cmd:${n_s1}:-1"
+                "aol1_petal_v2:${n_s1}:-1"
+                "aol1_petal_off:${n_s1}:-1"
+            )
+        fi
+        if [[ "${SAVE_TELEMETRY}" == "truth" ]]; then
+            specs+=(
+                "b_pup:${n_s2}:0"
+                "b_post_stg1:${n_s2}:0"
+                "b_post_stg2:${n_s2}:0"
             )
         fi
     fi
-    if (( PETAL_CTRL_ACTIVE )); then
+    if (( MODALOPT )); then
         specs+=(
-            "aol1_petal_raw:${n_s1}:-1"
-            "aol1_petal_ema:${n_s1}:-1"
-            "aol1_petal_cmd:${n_s1}:-1"
-            "aol1_petal_v2:${n_s1}:-1"
-            "aol1_petal_off:${n_s1}:-1"
+            "aol1_mopt_geff:${n_mo1}:-1"
+            "aol1_mopt_bw:${n_mo1}:-1"
+            "aol1_mopt_dcuncorr:${n_mo1}:-1"
+            "aol1_mopt_gain:${n_mo1}:-1"
+            "aol1_mopt_mult:${n_mo1}:-1"
+            "aol1_mopt_pfmix:${n_mo1}:-1"
         )
-    fi
-    if [[ "${SAVE_TELEMETRY}" == "truth" ]]; then
-        specs+=(
-            "b_pup:${n_s2}:0"
-            "b_post_stg1:${n_s2}:0"
-            "b_post_stg2:${n_s2}:0"
-        )
+        if (( ENABLE_STAGE2 )); then
+            specs+=(
+                "aol2_mopt_geff:${n_mo2}:-1"
+                "aol2_mopt_bw:${n_mo2}:-1"
+                "aol2_mopt_dcuncorr:${n_mo2}:-1"
+                "aol2_mopt_gain:${n_mo2}:-1"
+                "aol2_mopt_mult:${n_mo2}:-1"
+                "aol2_mopt_pfmix:${n_mo2}:-1"
+            )
+        fi
     fi
 
     TLM_UNITS=()
@@ -1489,7 +1655,7 @@ start_tlm_loggers() {
     if (( ${#TLM_UNITS[@]} > 0 )); then
         milk-fps-runstart -q "${TLM_UNITS[@]}"
         sleep 0.15
-        echo "[ao3k-scexao]      Armed ${#TLM_UNITS[@]} SHM stream loggers -> ${TELEM_DIR}"
+        echo "[ao3k-scexao]      Armed ${#TLM_UNITS[@]} SHM stream loggers -> ${tlm_target}"
     fi
 }
 
@@ -1497,9 +1663,9 @@ cleanup_sim() {
     sysmon.stop >/dev/null 2>&1 || true
     cleanup_tlm_loggers
     milk-fps-runstop -q petal-1 vis_tt-2 vistt_log mvalpacer-1 dmpreshaper-01 modalog-1 wl-1 csim_wfstat \
-        pyrwfstlm-1 pyrwfstlm-2 >/dev/null 2>&1 || true
+        pyrwfstlm-1 pyrwfstlm-2 modalopt-1 modalopt-2 >/dev/null 2>&1 || true
     milk-fps-rm -f -q --ignore-missing petal-1 vis_tt-2 vistt_log mvalpacer-1 dmpreshaper-01 modalog-1 wl-1 csim_wfstat \
-        pyrwfstlm-1 pyrwfstlm-2 >/dev/null 2>&1 || true
+        pyrwfstlm-1 pyrwfstlm-2 modalopt-1 modalopt-2 >/dev/null 2>&1 || true
     CACAO_LOOPROOTDIR="${STG3_ROOT}" "${LOOP_CTRL}" --stage 3 teardown \
         >/dev/null 2>&1 || true
     CACAO_LOOPROOTDIR="${STG2_ROOT}" "${LOOP_CTRL}" --stage 2 teardown --purge-dm \
@@ -1507,7 +1673,8 @@ cleanup_sim() {
     CACAO_LOOPROOTDIR="${STG1_ROOT}" "${LOOP_CTRL}" --stage 1 teardown --purge-dm \
         >/dev/null 2>&1 || true
     cacaosim.teardown "${CSIM_DIR}" >/dev/null 2>&1 || true
-    milk-stream-rm -q --ignore-missing b_pup b_adc b_post_stg1 b_post_stg2 dm01shaped \
+    milk-stream-rm -q --ignore-missing b_pup b_adc b_post_stg1 b_post_stg2 dm01shaped dm01actual \
+        dm01deficit dm01diffmask \
         ao188_adc_cmd ao188_adc_state dm_nir_pyrwfs_tt dm_vis_pyrwfs_tt \
         aol1_nirtt_bx aol1_nirtt_by \
         aol2_visttM aol2_vistt_bx aol2_vistt_by aol2_vistt_err aol2_vistt_step \
@@ -1602,9 +1769,9 @@ if (( CALIB_2WFS1DM )); then
     echo "   2-WFS/1-DM  : Enabled (milk-mlt-calib2wfs1dm, modes=${SYSID_MODES}," \
          "W(z)=AR(${SYSID_WHITEN_ORDER}))"
 fi
-echo "   Perturb.    : wind_var=${WIND_VAR}(x${WIND_VAR_SCALE}) |" \
+echo "   Perturb.    : speed=x${DISTURB_SPEED} | wind_var=${WIND_VAR}(x${WIND_VAR_SCALE}) |" \
      "wind_burst=${WIND_BURST}(x${WIND_BURST_SCALE}) |" \
-     "vib=${VIB_ENABLE}(${VIB_RMS_NM}nm) |" \
+     "vib=${VIB_ENABLE}(${VIB_RMS_NM}nm,fx${EFF_VIB_FREQ_SCALE}) |" \
      "petal=${PETAL_ENABLE}(${PETAL_RMS_NM}nm,tau=${PETAL_TAU_S}s)"
 echo "   Atm & ADC   : zenith=${ZENITH_DEG} deg, PA=${DISP_PA_DEG} deg (IMR=${IMR_MODE})," \
      "chrom_turb=${CHROM_TURB}(${CHROM_LAMBDAS} um), fresnel=${ATMTURB_FRESNEL} | AO188 ADC=${ADC_PRESET}/${ADC_MODE}(band=${ADC_OPT_BAND}," \
@@ -1612,6 +1779,12 @@ echo "   Atm & ADC   : zenith=${ZENITH_DEG} deg, PA=${DISP_PA_DEG} deg (IMR=${IM
 if (( PETAL_CTRL )); then
     echo "   Petal Ctrl  : Stage-1 passive JIT (petal-1 -> dm01disp06, sign=${PETAL_USE_SIGN}," \
          "alpha=${PETAL_ALPHA}, warmup=${PETAL_WARMUP}fr, th=${PETAL_TH_EVEN}/${PETAL_TH_SIGN}, at=${PETAL_ENABLE_AT})"
+fi
+if (( MODALOPT )); then
+    _mo_mu2_disp="${MODALOPT_PF_MIX_MAX2:-min(${MODALOPT_PF_MIX_MAX},0.75)}"
+    echo "   Modal Opt   : Stage 1 & 2 online coordinated (g,a,mu) (pf_blend=${PF_BLEND_MODE}," \
+         "alpha_min=${MODALOPT_ALPHA_MIN}, mu_max=${MODALOPT_PF_MIX_MAX}/${_mo_mu2_disp}," \
+         "apply_pfmix=${MODALOPT_APPLY_PFMIX})"
 fi
 echo "================================================================================"
 
@@ -1736,7 +1909,54 @@ export CACAO_SELFLEARN_ENABLE="${SELFLEARN}"
 export CACAO_SELFLEARN_MODES="${SELFLEARN_MODES}"
 export CACAO_SELFLEARN_KMAX="${SELFLEARN_KMAX}"
 
+DM1_HAS_SSTAT=0
+if [[ -n "${DM1_PRESHAPER}" && -f "${DM1_PRESHAPER}" ]]; then
+    DM1_HAS_SSTAT="$("${PYTHON_BIN:-python3}" -c \
+        "import sys; from astropy.io import fits; \
+print(int(fits.getheader(sys.argv[1]).get('SSTATON', 0)))" \
+        "${DM1_PRESHAPER}" 2>/dev/null || echo 0)"
+fi
+STG1_MODALOPT_LAM_SLEW="0.0"
+STG1_MODALOPT_ALPHA_MAX="${MODALOPT_ALPHA_MAX}"
+STG1_MODALOPT_ALPHA_MAX_HI="${CACAO_MODALOPT_ALPHA_MAX_HI:-0.88}"
+STG1_MODALOPT_PF_MIX_MAX="${MODALOPT_PF_MIX_MAX}"
+STG1_MODALOPT_LAM_DM="${CACAO_MODALOPT_LAM_DM:-0.004}"
+STG1_DMCLIP_ACTSTREAM=""
+STG1_DMCLIP_DEFSTREAM=""
+STG1_DMCLIP_GAIN="${CACAO_DMCLIP_GAIN:-0.38}"
+STG1_DMCLIP_START="${CACAO_DMCLIP_START:-160}"
+if [[ -n "${DM1_PRESHAPER}" && -f "${DM1_PRESHAPER}" ]]; then
+    if (( DM1_HAS_SSTAT )); then
+        STG1_MODALOPT_LAM_SLEW="0.0"
+        STG1_MODALOPT_ALPHA_MAX="${MODALOPT_ALPHA_MAX}"
+        STG1_MODALOPT_ALPHA_MAX_HI="${CACAO_MODALOPT_ALPHA_MAX_HI:-0.88}"
+        STG1_MODALOPT_PF_MIX_MAX="$(awk -v m="${MODALOPT_PF_MIX_MAX}" \
+            'BEGIN { printf "%.3f", (m + 0 > 0.88 ? 0.88 : m + 0) }')"
+        STG1_MODALOPT_LAM_DM="${CACAO_MODALOPT_LAM_DM:-0.025}"
+        STG1_DMCLIP_ACTSTREAM="dm01actual"
+        STG1_DMCLIP_DEFSTREAM="dm01deficit"
+        STG1_DMCLIP_GAIN="${CACAO_DMCLIP_GAIN:-0.35}"
+        STG1_DMCLIP_START="0"
+        if (( ! USER_SVDLIM1_SET )); then
+            SVDLIM1="0.0005"
+        fi
+        if (( ! USER_SPIDER_THR_SET )); then
+            DMMASK_SPIDER_THR="0.35"
+        fi
+        if [[ -z "${DMMASK_RMIN}" ]]; then
+            DMMASK_RMIN="9.05"
+        fi
+    else
+        STG1_MODALOPT_LAM_SLEW="14.0"
+    fi
+fi
+
 CACAO_LOOPROOTDIR="${STG1_ROOT}" \
+CACAO_DMCLIP_ACTSTREAM="${STG1_DMCLIP_ACTSTREAM}" \
+CACAO_DMCLIP_DEFSTREAM="${STG1_DMCLIP_DEFSTREAM}" \
+CACAO_DMCLIP_GAIN="${STG1_DMCLIP_GAIN}" \
+CACAO_DMCLIP_START="${STG1_DMCLIP_START}" \
+CACAO_DMCLIP_PSOL_GAIN="1.0" \
 CACAO_WFSFRATE="${CAL_WFS1_RATE}" \
 CACAO_TBUFF_SIZE="${STG1_TBUFF_SIZE}" \
 CACAO_LOOPGAIN="${GAIN1}" \
@@ -1765,25 +1985,75 @@ CACAO_PF_MINSAMPLES="${PF_MINSAMPLES1}" \
 CACAO_PF_DIAGMINSAMPLES="${STG1_PF_DIAGMIN}" \
 CACAO_PF_UPDATEPERIOD="${STG1_PF_UPD}" \
 CACAO_PF_MGAIN_EXP="${PF_MGAIN_EXP}" \
+CACAO_PF_BLEND_MODE="${PF_BLEND_MODE}" \
+CACAO_MODALOPT_ENABLE="${MODALOPT}" \
+CACAO_MODALOPT_ALPHA_MIN="${MODALOPT_ALPHA_MIN}" \
+CACAO_MODALOPT_ALPHA_MAX="${STG1_MODALOPT_ALPHA_MAX}" \
+CACAO_MODALOPT_ALPHA_MAX_HI="${STG1_MODALOPT_ALPHA_MAX_HI}" \
+CACAO_MODALOPT_G_MIN="${MODALOPT_G_MIN}" \
+CACAO_MODALOPT_G_MAX="${MODALOPT_G_MAX}" \
+CACAO_MODALOPT_LAM_DM="${STG1_MODALOPT_LAM_DM}" \
+CACAO_MODALOPT_PF_MIX_MAX="${STG1_MODALOPT_PF_MIX_MAX}" \
+CACAO_MODALOPT_PF_PRIOR_W="${MODALOPT_PF_PRIOR_W}" \
+CACAO_MODALOPT_APPLY_PFMIX="${MODALOPT_APPLY_PFMIX}" \
+CACAO_MODALOPT_TAU_FAST="${MODALOPT_TAU_FAST}" \
+CACAO_MODALOPT_TAU_FAINT="${MODALOPT_TAU_FAINT}" \
+CACAO_MODALOPT_LAM_SLEW="${CACAO_MODALOPT_LAM_SLEW:-${STG1_MODALOPT_LAM_SLEW}}" \
+CACAO_MODALOPT_FRATE_HZ="${WFS1_RATE}.0" \
     "${LOOP_CTRL}" --stage 1 deploy
 
 if [[ -n "${DM1_PRESHAPER}" && -f "${DM1_PRESHAPER}" ]]; then
     ln -sfn "$(realpath "${DM1_PRESHAPER}")" "/tmp/.p15_ps_${$}.fits"
     milk-fps-rm -f -q --ignore-missing dmpreshaper-01 >/dev/null 2>&1 || true
     milk-fps-init -q dmpreshaper-01 cacao-fpsexec-dmpreshaper >/dev/null
+    declare -a _ps_extra=()
+    if (( DM1_HAS_SSTAT )); then
+        _ps_extra=(
+            "dmpreshaper-01.streamactual=dm01actual"
+            "dmpreshaper-01.streamdeficit=dm01deficit"
+            "dmpreshaper-01.static_enable=ON"
+            "dmpreshaper-01.clip_enable=ON"
+            "dmpreshaper-01.clip_prio_dyn=ON"
+            "dmpreshaper-01.clip_min=-16.0"
+            "dmpreshaper-01.clip_max=16.0"
+            "dmpreshaper-01.clip_diff_max=${CACAO_DM1_CLIP_DIFF_MAX:-${DM1_CLIP_DIFF_MAX:-0.60}}"
+            "dmpreshaper-01.clip_diff_gap=${CACAO_DM1_CLIP_DIFF_GAP:-2.80}"
+            "dmpreshaper-01.clip_diff_mask=dm01diffmask"
+            "dmpreshaper-01.clip_slew_max=${CACAO_DM1_CLIP_SLEW_MAX:-0.16}"
+            "dmpreshaper-01.obs_maxiter=24"
+            "dmpreshaper-01.obs_tol=1e-4"
+        )
+    fi
     milk-fps-set -q \
         "dmpreshaper-01.streamin=dm01disp" \
         "dmpreshaper-01.streamout=dm01shaped" \
         "dmpreshaper-01.kernelfile=/tmp/.p15_ps_${$}.fits" \
         "dmpreshaper-01.trigstream=csim_wfs_vis" \
+        "dmpreshaper-01.trig_sync=${CACAO_DM1_TRIG_SYNC:-ON}" \
         "dmpreshaper-01.rate_hz=2000.0" \
         "dmpreshaper-01.enable=ON" \
         "dmpreshaper-01.gain=1.0" \
+        "${_ps_extra[@]}" \
         "dmpreshaper-01.procinfo.loopcntMax=-1"
     milk-fps-runstart -q dmpreshaper-01
     sleep 0.15
-    echo "[ao3k-scexao]   -> Stage-1 DM Pre-Shaper ON (2 kHz lockstep: dm01disp -> dm01shaped)"
+    if (( DM1_HAS_SSTAT )); then
+        echo "[ao3k-scexao]   -> Stage-1 Zonal MIMO Pre-Shaper ON" \
+             "(S_STAT+KMODE4 2 kHz: dm01disp -> dm01shaped | dm01actual)"
+    else
+        echo "[ao3k-scexao]   -> Stage-1 DM Pre-Shaper ON (2 kHz lockstep: dm01disp -> dm01shaped)"
+    fi
 fi
+
+STG2_MODALOPT_ALPHA_MAX="$(awk -v a="${MODALOPT_ALPHA_MAX}" \
+    'BEGIN { printf "%.4f", (a + 0 > 0.96 ? 0.96 : a + 0) }')"
+if [[ -n "${MODALOPT_PF_MIX_MAX2}" ]]; then
+    STG2_MODALOPT_PF_MIX_MAX="${MODALOPT_PF_MIX_MAX2}"
+else
+    STG2_MODALOPT_PF_MIX_MAX="$(awk -v m="${MODALOPT_PF_MIX_MAX}" \
+        'BEGIN { printf "%.3f", (m + 0 > 0.75 ? 0.75 : m + 0) }')"
+fi
+STG2_MODALOPT_LAM_DM="0.025"
 
 CACAO_LOOPROOTDIR="${STG2_ROOT}" \
 CACAO_WFSFRATE="${CAL_RATE}" \
@@ -1803,6 +2073,20 @@ CACAO_PF_MAXNORM2="${PF_MAXNORM2}" \
 CACAO_PF_NBTRAIN="${PF_NBTRAIN2}" \
 CACAO_PF_MINSAMPLES="${PF_MINSAMPLES2}" \
 CACAO_PF_MGAIN_EXP="${PF_MGAIN_EXP2}" \
+CACAO_PF_BLEND_MODE="${PF_BLEND_MODE}" \
+CACAO_MODALOPT_ENABLE="${MODALOPT}" \
+CACAO_MODALOPT_ALPHA_MIN="${MODALOPT_ALPHA_MIN}" \
+CACAO_MODALOPT_ALPHA_MAX="${STG2_MODALOPT_ALPHA_MAX}" \
+CACAO_MODALOPT_G_MIN="${MODALOPT_G_MIN}" \
+CACAO_MODALOPT_G_MAX="${MODALOPT_G_MAX}" \
+CACAO_MODALOPT_LAM_DM="${STG2_MODALOPT_LAM_DM}" \
+CACAO_MODALOPT_PF_MIX_MAX="${STG2_MODALOPT_PF_MIX_MAX}" \
+CACAO_MODALOPT_PF_PRIOR_W="${MODALOPT_PF_PRIOR_W}" \
+CACAO_MODALOPT_APPLY_PFMIX="${MODALOPT_APPLY_PFMIX}" \
+CACAO_MODALOPT_TAU_FAST="${MODALOPT_TAU_FAST}" \
+CACAO_MODALOPT_TAU_FAINT="${MODALOPT_TAU_FAINT}" \
+CACAO_MODALOPT_LAM_SLEW="0.0" \
+CACAO_MODALOPT_FRATE_HZ="2000.0" \
     "${LOOP_CTRL}" --stage 2 deploy
 
 CACAO_LOOPROOTDIR="${STG3_ROOT}" \
@@ -1859,20 +2143,30 @@ CALIB_TRIG1="dm01disp"
 if [[ -n "${DM1_PRESHAPER}" ]] && @exists "f.dmpreshaper-01"; then
     CALIB_TRIG1="dm01shaped"
     if (( USE_FAST_CALIB1 )); then
-        # Temporarily put dmpreshaper-01 into zero-latency streamin-triggered passthrough
-        # so lockstep .calib_fast RM calibration pokes dm01disp -> dm01shaped -> csim_htsim
-        # with exact 1:1 frame lock (unity DC gain, zero wall-clock drift or plate ringing).
+        # Temporarily put dmpreshaper-01 into zero-latency streamin-triggered mode for
+        # lockstep .calib_fast RM calibration (dm01disp -> dm01shaped -> csim_htsim).
+        # When S_STAT is present, keep static OPD->force inversion ON with gain=0.0!
         milk-fps-runstop -q dmpreshaper-01
         milk-fps-wait -q -t 10 dmpreshaper-01 >/dev/null 2>&1 || true
-        milk-fps-set -q \
-            "dmpreshaper-01.trigstream=none" \
-            "dmpreshaper-01.enable=OFF"
+        if (( DM1_HAS_SSTAT )); then
+            milk-fps-set -q \
+                "dmpreshaper-01.trigstream=none" \
+                "dmpreshaper-01.enable=ON" \
+                "dmpreshaper-01.static_enable=ON" \
+                "dmpreshaper-01.clip_slew_max=0.0" \
+                "dmpreshaper-01.gain=0.0"
+        else
+            milk-fps-set -q \
+                "dmpreshaper-01.trigstream=none" \
+                "dmpreshaper-01.enable=OFF"
+        fi
         milk-fps-runstart -q dmpreshaper-01
         sleep 0.08
     fi
 fi
 
 CACAO_LOOPROOTDIR="${STG1_ROOT}" \
+CACAO_DM1_OPD_PRESHAPED="${DM1_HAS_SSTAT}" \
 CACAO_WFSFRATE="${CAL_WFS1_RATE}" \
 CACAO_FAST_CALIB="${USE_FAST_CALIB1}" \
 CACAO_CALIB_TRIG="${CALIB_TRIG1}" \
@@ -1927,14 +2221,27 @@ if (( WFS_BIAS && WFS1_IS_UNMOD )) && [[ ! -f "${STG1_ROOT}/conf/wfsbias_out.fit
     if [[ -n "${DM1_PRESHAPER}" ]] && (( BIAS_FAST1 && ! USE_FAST_CALIB1 )) && @exists "f.dmpreshaper-01"; then
         milk-fps-runstop -q dmpreshaper-01
         milk-fps-wait -q -t 10 dmpreshaper-01 >/dev/null 2>&1 || true
-        milk-fps-set -q \
-            "dmpreshaper-01.trigstream=none" \
-            "dmpreshaper-01.enable=OFF"
+        if (( DM1_HAS_SSTAT )); then
+            milk-fps-set -q \
+                "dmpreshaper-01.trigstream=none" \
+                "dmpreshaper-01.enable=ON" \
+                "dmpreshaper-01.static_enable=ON" \
+                "dmpreshaper-01.clip_slew_max=0.0" \
+                "dmpreshaper-01.gain=0.0"
+        else
+            milk-fps-set -q \
+                "dmpreshaper-01.trigstream=none" \
+                "dmpreshaper-01.enable=OFF"
+        fi
         milk-fps-runstart -q dmpreshaper-01
         sleep 0.08
         BIAS1_TEMP_PASSTHRU=1
     fi
-    read -r DM1_PLATE_K2 DM1_PLATE_K4 < <(awk '
+    if (( DM1_HAS_SSTAT )); then
+        DM1_PLATE_K2="0.0"
+        DM1_PLATE_K4="0.0"
+    else
+        read -r DM1_PLATE_K2 DM1_PLATE_K4 < <(awk '
         /^\[dm\.ao3k\]/ { in_dm=1; next }
         /^\[/ { in_dm=0 }
         in_dm {
@@ -1949,7 +2256,7 @@ if (( WFS_BIAS && WFS1_IS_UNMOD )) && [[ ! -f "${STG1_ROOT}/conf/wfsbias_out.fit
         }
         END {
             if ((dyn=="plate" || dyn=="3") && (drv=="force" || drv=="1")) {
-                if (f0<=0) f0=1000.0
+                if (f0<=0) f0=1355.0
                 if (pitch_mm<=0) pitch_mm=1.5
                 p = pitch_mm * 1e-3
                 w0 = 2.0 * 3.14159265358979323846 * f0
@@ -1959,6 +2266,7 @@ if (( WFS_BIAS && WFS1_IS_UNMOD )) && [[ ! -f "${STG1_ROOT}/conf/wfsbias_out.fit
             }
         }
     ' "${ACTIVE_BENCH}")
+    fi
     BIAS1_SAVE_ARGS=()
     [[ -n "${SAVE_RM_DIR}" ]] && BIAS1_SAVE_ARGS=(--save-rm "${SAVE_RM_DIR}/stage1")
     echo "[ao3k-scexao]   -> Calibrating Stage-1 dynamic unmodulated-PyWFS bias template (DM pokes)..."
@@ -1973,12 +2281,24 @@ fi
 if [[ -f "${STG1_ROOT}/conf/wfsbias_meta.json" ]]; then
     cp -f "${STG1_ROOT}/conf/wfsbias_meta.json" "${OUT_DIR}/wfsbias_stg1_meta.json"
 fi
+if (( DM1_HAS_SSTAT )) && [[ -f "${STG1_ROOT}/conf/dmmask.fits" ]]; then
+    # Use active illuminated pupil mask only: every active actuator has >=1 active
+    # 4-neighbor in its own petal (bound by clip_diff_max <= 0.60 um), while dark
+    # CO-interior harmonic slaves and spider gaps use clip_diff_gap (2.80 um).
+    cp -f "${STG1_ROOT}/conf/dmmask.fits" "${STG1_ROOT}/conf/dm01diffmask.fits"
+    (cd "${STG1_ROOT}/conf" && \
+        milk-FITS2shm --no-procinfo -n ld_dm1diff exec dm01diffmask.fits @S:dm01diffmask >/dev/null)
+fi
 if [[ -n "${DM1_PRESHAPER}" ]] && (( USE_FAST_CALIB1 || BIAS1_TEMP_PASSTHRU )) && @exists "f.dmpreshaper-01"; then
     milk-fps-runstop -q dmpreshaper-01
     milk-fps-wait -q -t 10 dmpreshaper-01 >/dev/null 2>&1 || true
     milk-fps-set -q \
         "dmpreshaper-01.trigstream=csim_wfs_vis" \
-        "dmpreshaper-01.enable=ON"
+        "dmpreshaper-01.trig_sync=${CACAO_DM1_TRIG_SYNC:-ON}" \
+        "dmpreshaper-01.clip_slew_max=${CACAO_DM1_CLIP_SLEW_MAX:-0.16}" \
+        "dmpreshaper-01.enable=ON" \
+        "dmpreshaper-01.static_enable=ON" \
+        "dmpreshaper-01.gain=1.0"
     milk-fps-runstart -q dmpreshaper-01
     sleep 0.12
 fi
@@ -2101,6 +2421,7 @@ if (( PETAL_CTRL )); then
         fi
     fi
     PETAL_GOPT_EFF="${PETAL_GOPT1:-${PSOL_OG1:-1.0}}"
+    (( DM1_HAS_SSTAT )) && PETAL_CM_ARG+=(--opd-preshaped)
     "${PYTHON_BIN:-python3}" "${CACAO_WORK_ROOT}/benches/ao3k_scexao/calib_petal_ctrl.py" \
         --bench "${ACTIVE_BENCH}" \
         --pup "${OUT_DIR}/csim_pup.fits" \
@@ -2353,11 +2674,12 @@ if (( PREDICTIVE )); then
     sysmon.mark "testol_calib" "Closed-loop PSOL latency & optical gain calibration (testOL)"
     echo "[ao3k-scexao] Step 4c/7: Calibrating closed-loop PSOL latency & gain (testOL)..."
     if [[ "${BENCH_MODE}" == "fused" ]]; then
-        # Pace testOL at min(300 Hz, WALL_RATE) WFS2 wall-clock (matching closed-loop lockstep rate)
-        # so measured IPC/pipeline latency matches science telemetry to <0.05 fr.
-        TOL_BASE_RATE="300.0"
+        # Pace testOL at min(100 Hz, WALL_RATE) WFS2 wall-clock so 1 sub-tick (>=2.5 ms at 4x)
+        # exceeds Stage-2 cold-TURBO compute (~1.65 ms) and measured lag matches lockstep exact.
+        TOL_BASE_RATE="100.0"
         if (( USER_WALL_RATE_SET )); then
-            TOL_BASE_RATE="$(awk -v r="${WALL_RATE}" 'BEGIN { printf "%.2f", (r < 300.0 ? r : 300.0) }')"
+            TOL_BASE_RATE="$(awk -v r="${WALL_RATE}" \
+                'BEGIN { printf "%.2f", (r < 100.0 ? r : 100.0) }')"
         fi
         TOL_MASTER_RATE="$(awk -v r="${TOL_BASE_RATE}" -v k="${EFF_OV}" 'BEGIN { printf "%.2f", r * k }')"
         milk-fps-set -q \
@@ -2562,7 +2884,7 @@ sysmon.mark "closed_loop_warmup" "Enable turbulence & lock Stage 1 + Stage 2 clo
 echo "[ao3k-scexao] Step 5/7: Enabling 1:${EFF_OV} lockstep turbulence (${SEEING}\", dt=0.5 ms)..."
 milk-fps-runstop -q "${MASTER_UNIT}" csim_atmturb
 milk-fps-wait -q -t 10 "${MASTER_UNIT}" csim_atmturb >/dev/null 2>&1 || true
-ATM_STEP_S="0.0005"
+ATM_STEP_S="$(awk -v s="${DISTURB_SPEED}" 'BEGIN { printf "%.8f", 0.0005 * s }')"
 ATM_LOCK_STREAM="csim_wfs_vis"
 if [[ "${BENCH_MODE}" == "fused" ]] && (( ! USER_WALL_RATE_SET )); then
     ATM_TRIG_DT="0.0"
@@ -2570,7 +2892,8 @@ else
     ATM_TRIG_DT="${WALL_DT}"
 fi
 if [[ "${BENCH_MODE}" == "modular" ]] && (( EFF_OV > 1 )); then
-    ATM_STEP_S="$(awk -v k="${EFF_OV}" 'BEGIN { printf "%.8f", 0.0005 / k }')"
+    ATM_STEP_S="$(awk -v k="${EFF_OV}" -v s="${DISTURB_SPEED}" \
+        'BEGIN { printf "%.8f", 0.0005 * s / k }')"
     ATM_TRIG_DT="$(awk -v d="${WALL_DT}" -v k="${EFF_OV}" 'BEGIN { printf "%.7f", d / k }')"
     ATM_LOCK_STREAM="b_pup"
 fi
@@ -2630,6 +2953,7 @@ milk-fps-set -q \
     "${MASTER_UNIT}.turb_gain=0.10" \
     "${MASTER_UNIT}.vib_enable=${VIB_STR}" \
     "${MASTER_UNIT}.vib_rms_nm=${VIB_RMS_NM}" \
+    "${MASTER_UNIT}.vib_freq_scale=${EFF_VIB_FREQ_SCALE}" \
     "${MASTER_UNIT}.petal_enable=${PETAL_STR}" \
     "${MASTER_UNIT}.petal_rms_nm=${PETAL_RMS_NM}" \
     "${MASTER_UNIT}.petal_tau_s=${PETAL_TAU_S}" \
@@ -3064,7 +3388,11 @@ if (( WINDLAYERS1 )); then
         WL1_LAM="0.50"
     fi
     # Extract Stage-1 force-driven plate DM stiffness (k2, k4) from active bench [dm.ao3k]
-    read -r WL1_PLATE_K2 WL1_PLATE_K4 < <(awk '
+    if (( DM1_HAS_SSTAT )); then
+        WL1_PLATE_K2="0.0"
+        WL1_PLATE_K4="0.0"
+    else
+        read -r WL1_PLATE_K2 WL1_PLATE_K4 < <(awk '
         /^\[dm\.ao3k\]/ { in_dm=1; next }
         /^\[/ { in_dm=0 }
         in_dm {
@@ -3091,6 +3419,7 @@ if (( WINDLAYERS1 )); then
             }
         }
     ' "${ACTIVE_BENCH}")
+    fi
     milk-fps-rm -f -q --ignore-missing wl-1 >/dev/null 2>&1 || true
     milk-fps-init -q wl-1 milk-fpsexec-mlt-windlayers >/dev/null
     milk-fps-set -q \
@@ -3131,6 +3460,50 @@ if (( WINDLAYERS1 )); then
     milk-fps-runstart -q wl-1
     WL1_STREAM="wl1_layers"
     echo "[ao3k-scexao]   -> Phase 5a live mlt-windlayers ON (csim_wfs_nir + aol1_dmC -> wl1_layers, bg=${WL1_BG_ARG}, autocal=ON, in_pupgeom=${WL1_PUP_ARG#*=}, lam=${WL1_LAM}um, plate_k=${WL1_PLATE_K2}/${WL1_PLATE_K4})"
+fi
+
+if (( MODALOPT )); then
+    echo "[ao3k-scexao]   -> Starting online coordinated modalopt (Stage 1 & Stage 2," \
+         "pf_blend=${PF_BLEND_MODE}, alpha_min=${MODALOPT_ALPHA_MIN}," \
+         "alpha_max=${STG1_MODALOPT_ALPHA_MAX}/${STG2_MODALOPT_ALPHA_MAX}," \
+         "mu_max=${STG1_MODALOPT_PF_MIX_MAX}/${STG2_MODALOPT_PF_MIX_MAX})..."
+    CACAO_LOOPROOTDIR="${STG1_ROOT}" \
+    CACAO_PF_BLEND_MODE="${PF_BLEND_MODE}" \
+    CACAO_MODALOPT_ENABLE="1" \
+    CACAO_MODALOPT_ALPHA_MIN="${MODALOPT_ALPHA_MIN}" \
+    CACAO_MODALOPT_ALPHA_MAX="${STG1_MODALOPT_ALPHA_MAX}" \
+    CACAO_MODALOPT_ALPHA_MAX_HI="${STG1_MODALOPT_ALPHA_MAX_HI}" \
+    CACAO_MODALOPT_G_MIN="${MODALOPT_G_MIN}" \
+    CACAO_MODALOPT_G_MAX="${MODALOPT_G_MAX}" \
+    CACAO_MODALOPT_LAM_DM="${STG1_MODALOPT_LAM_DM}" \
+    CACAO_MODALOPT_PF_MIX_MAX="${STG1_MODALOPT_PF_MIX_MAX}" \
+    CACAO_MODALOPT_PF_PRIOR_W="${MODALOPT_PF_PRIOR_W}" \
+    CACAO_MODALOPT_APPLY_PFMIX="${MODALOPT_APPLY_PFMIX}" \
+    CACAO_MODALOPT_TAU_FAST="${MODALOPT_TAU_FAST}" \
+    CACAO_MODALOPT_TAU_FAINT="${MODALOPT_TAU_FAINT}" \
+    CACAO_MODALOPT_FRATE_HZ="${WFS1_RATE}.0" \
+    CACAO_PF_ORDER="${PF_ORDER}" \
+    CACAO_PF_BLOCKSIZE="${PF_BLOCKSIZE}" \
+        "${LOOP_CTRL}" --stage 1 mopt-on
+    if (( ENABLE_STAGE2 )); then
+        CACAO_LOOPROOTDIR="${STG2_ROOT}" \
+        CACAO_PF_BLEND_MODE="${PF_BLEND_MODE}" \
+        CACAO_MODALOPT_ENABLE="1" \
+        CACAO_MODALOPT_ALPHA_MIN="${MODALOPT_ALPHA_MIN}" \
+        CACAO_MODALOPT_ALPHA_MAX="${STG2_MODALOPT_ALPHA_MAX}" \
+        CACAO_MODALOPT_G_MIN="${MODALOPT_G_MIN}" \
+        CACAO_MODALOPT_G_MAX="${MODALOPT_G_MAX}" \
+        CACAO_MODALOPT_LAM_DM="${STG2_MODALOPT_LAM_DM}" \
+        CACAO_MODALOPT_PF_MIX_MAX="${STG2_MODALOPT_PF_MIX_MAX}" \
+        CACAO_MODALOPT_PF_PRIOR_W="${MODALOPT_PF_PRIOR_W}" \
+        CACAO_MODALOPT_APPLY_PFMIX="${MODALOPT_APPLY_PFMIX}" \
+        CACAO_MODALOPT_TAU_FAST="${MODALOPT_TAU_FAST}" \
+        CACAO_MODALOPT_TAU_FAINT="${MODALOPT_TAU_FAINT}" \
+        CACAO_MODALOPT_FRATE_HZ="2000.0" \
+        CACAO_PF_ORDER="${PF_ORDER}" \
+        CACAO_PF_BLOCKSIZE="${PF_BLOCKSIZE}" \
+            "${LOOP_CTRL}" --stage 2 mopt-on
+    fi
 fi
 
 if (( PREDICTIVE )); then
@@ -3204,6 +3577,9 @@ CACAO_LOOPROOTDIR="${STG1_ROOT}" \
     CACAO_PF_MR_VELGAIN="${MR_VEL_GAIN}" \
     CACAO_PF_MR_VEL_REG_MULT="${MR_VEL_REG_MULT}" \
     CACAO_PF_MR_PACER_OUT="${PF1_MR_PO}" \
+    CACAO_PF_BLEND_MODE="${PF_BLEND_MODE}" \
+    CACAO_MODALOPT_ENABLE="${MODALOPT}" \
+    CACAO_MODALOPT_APPLY_PFMIX="${MODALOPT_APPLY_PFMIX}" \
         "${LOOP_CTRL}" --stage 1 pf-on "${PF_MIX}"
     milk-stream-wait -q -t 180 "aol1_${PF_MAT_SFX}+1"
 fi
@@ -3301,6 +3677,9 @@ if (( PREDICTIVE )); then
         CACAO_PF_WL_SWITCH_DECAY="${PF_WL_SWITCH_DECAY}" \
         CACAO_PF_FRATE_HZ="2000.0" \
         CACAO_PF_N_PRIOR="0.0" \
+        CACAO_PF_BLEND_MODE="${PF_BLEND_MODE}" \
+        CACAO_MODALOPT_ENABLE="${MODALOPT}" \
+        CACAO_MODALOPT_APPLY_PFMIX="${MODALOPT_APPLY_PFMIX}" \
             "${LOOP_CTRL}" --stage 2 pf-on "${PF_MIX2}"
         milk-stream-wait -q -t 180 "aol2_${PF_MAT_SFX}+2"
     fi
@@ -3357,9 +3736,19 @@ if (( PREDICTIVE )); then
                          _pww="f.petal-1.w_w" _pws="f.petal-1.w_s" 2>/dev/null || true
                     _pet_tag=" | Petal[j=${_pjw} rb=${_prbw} w=(${_pwe},${_pwn},${_pww},${_pws})]"
                 fi
+                _mopt_tag=""
+                if (( MODALOPT )); then
+                    _mg1=0 _ma1=0 _mmu1=0 _mg2=0 _ma2=0 _mmu2=0
+                    @get _mg1="f.modalopt-1.out.g_med" _ma1="f.modalopt-1.out.a_med" \
+                         _mmu1="f.modalopt-1.out.mu_med" _mg2="f.modalopt-2.out.g_med" \
+                         _ma2="f.modalopt-2.out.a_med" _mmu2="f.modalopt-2.out.mu_med" \
+                         2>/dev/null || true
+                    _mopt_tag=" | MOPT[S1:${_mg1}/${_ma1}/${_mmu1} S2:${_mg2}/${_ma2}/${_mmu2}]"
+                fi
                 echo "[ao3k-scexao]      warmup t=${w_sec}/${PF_WARMUP_SEC}s${_reg_tag} |" \
                      "Stg1: N=${ns1} eff=${eff1%.*} st=${ea1} K=${rk1}(@${rck1}) dVar=${vr1}% |" \
-                     "Stg2: N=${ns2} eff=${eff2%.*} st=${ea2} K=${rk2}(@${rck2}) dVar=${vr2}%${_pet_tag}"
+                     "Stg2: N=${ns2} eff=${eff2%.*} st=${ea2} K=${rk2}(@${rck2})" \
+                     "dVar=${vr2}%${_mopt_tag}${_pet_tag}"
             else
                 echo "[ao3k-scexao]      warmup t=${w_sec}/${PF_WARMUP_SEC}s |" \
                      "Stg1: N=${ns1} dVar=${vr1}% | Stg2: N=${ns2} dVar=${vr2}%"
@@ -4111,10 +4500,12 @@ EOF
     rm -f "${PYRTLM_LINK}" >/dev/null 2>&1 || true
     echo "[ao3k-scexao]      Saved Pyramid WFS telemetry (Stg1 N=${pyr1_nf}, f_pup0=${pyr1_fp0}; Stg2 N=${pyr2_nf}, f_pup0=${pyr2_fp0})"
 fi
-if [[ "${SAVE_TELEMETRY}" != "none" ]]; then
-    echo "[ao3k-scexao]      Flushing ${#TLM_UNITS[@]} telemetry cubes to ${TELEM_DIR}..."
-    cleanup_tlm_loggers
-    if @exists "s.csim_pup"; then
+    if (( ${#TLM_UNITS[@]} > 0 )); then
+        echo "[ao3k-scexao]      Flushing ${#TLM_UNITS[@]} SHM stream loggers..."
+        cleanup_tlm_loggers
+    fi
+    if [[ "${SAVE_TELEMETRY}" != "none" ]]; then
+        if @exists "s.csim_pup"; then
         fpspipe.savefits "csim_pup" "${TELEM_DIR}/csim_pup.fits"
     fi
     for stg_pair in "1:${STG1_ROOT}" "2:${STG2_ROOT}" "3:${STG3_ROOT}"; do
@@ -4248,13 +4639,235 @@ fi
 fpspipe.savefits "csim_wfs_lowfs" "${OUT_DIR}/det_wfs_lowfs.fits"
 
 for n in 1 2 3; do
-    for sfx in imWFS2 modevalWFS modevalDM modevalOL mgain mgainfact mmult dmC dmzpo wfszpo \
+    for sfx in imWFS2 modevalWFS modevalDM modevalOL mgain mgainfact mmult mmultfact dmC \
+               dmzpo wfszpo \
                mzpo mvalWFSrms mvalDMrms mvalOLrms wfsRecGain wfsRecVar; do
         if @exists "s.aol${n}_${sfx}"; then
             fpspipe.savefits "aol${n}_${sfx}" "${OUT_DIR}/aol${n}_${sfx}.fits"
         fi
     done
 done
+
+if (( MODALOPT )); then
+    for n in 1 2; do
+        for sfx in mopt_gain mopt_mult mopt_pfmix mopt_geff mopt_bw mopt_dcuncorr \
+                   mopt_snr mopt_taumem mopt_ring; do
+            if @exists "s.aol${n}_${sfx}"; then
+                fpspipe.savefits "aol${n}_${sfx}" "${OUT_DIR}/aol${n}_${sfx}.fits"
+            fi
+        done
+    done
+    _mopt_tlm_src="${TELEM_DIR}"
+    [[ "${SAVE_TELEMETRY}" == "none" ]] && _mopt_tlm_src="${WORK_ROOT}/mopt_tlm"
+    "${PYTHON_BIN}" - "${_mopt_tlm_src}" "${OUT_DIR}" \
+        "${t_int_0}" "${t_int_1}" "${PHYS_TIME}" "${WFS1_RATE}" << 'PYEOF'
+import json, pathlib, sys
+import numpy as np
+from astropy.io import fits
+
+tlm_dir = pathlib.Path(sys.argv[1])
+out_dir = pathlib.Path(sys.argv[2])
+t0, t1, t_phys = float(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5])
+fs1 = float(sys.argv[6])
+wall_span = max(t1 - t0, 1e-6)
+meta = {"phys_time_s": t_phys, "stages": {}}
+
+for stg, fs in ((1, fs1), (2, 2000.0)):
+    st_meta = {"fs_hz": fs, "streams": {}}
+    t_axis = None
+    for sfx in ("mopt_geff", "mopt_bw", "mopt_dcuncorr", "mopt_gain", "mopt_mult", "mopt_pfmix"):
+        prefix = f"aol{stg}_{sfx}_"
+        f_list = sorted(tlm_dir.glob(f"{prefix}*.fits")) if tlm_dir.is_dir() else []
+        if not f_list:
+            continue
+        chunks, ts_all, cnt_all = [], [], []
+        ts_ok = True
+        cnt_ok = True
+        for fp in f_list:
+            try:
+                arr = np.asarray(fits.getdata(fp), dtype=np.float32)
+            except Exception:
+                continue
+            if arr.ndim == 3:
+                arr = arr.reshape(arr.shape[0], -1)
+            elif arr.ndim == 2:
+                arr = arr.reshape(arr.shape[0], arr.shape[1])
+            elif arr.ndim == 1:
+                arr = arr.reshape(1, -1)
+            chunks.append(arr)
+            txt = fp.with_suffix(".txt")
+            t_ch, c_ch = [], []
+            if txt.is_file():
+                for ln in txt.read_text(errors="ignore").splitlines():
+                    s = ln.strip()
+                    if not s or s.startswith("#"):
+                        continue
+                    cols = s.split()
+                    if len(cols) >= 6:
+                        try:
+                            t_ch.append(float(cols[3]))
+                            c_ch.append(int(cols[5]))
+                        except ValueError:
+                            pass
+            if len(t_ch) == arr.shape[0]:
+                ts_all.extend(t_ch)
+            else:
+                ts_ok = False
+            if len(c_ch) == arr.shape[0]:
+                cnt_all.extend(c_ch)
+            else:
+                cnt_ok = False
+        if not chunks:
+            continue
+        cube = np.concatenate(chunks, axis=0)
+        n_fr, n_m = cube.shape
+        c_arr = np.asarray(cnt_all, dtype=np.float64) if cnt_ok and len(cnt_all) == n_fr else None
+        if ts_ok and len(ts_all) == n_fr and n_fr >= 2:
+            t_arr = np.asarray(ts_all, dtype=np.float64)
+            sci_mask = (t_arr >= t0 - 0.25) & (t_arr <= t1 + 1.5)
+            if int(np.sum(sci_mask)) >= 2:
+                cube = cube[sci_mask]
+                t_arr = t_arr[sci_mask]
+                if c_arr is not None:
+                    c_arr = c_arr[sci_mask]
+                n_fr = cube.shape[0]
+        if c_arr is not None and n_fr >= 2 and c_arr[-1] > c_arr[0]:
+            t_rel = ((c_arr - c_arr[0] + 0.5) / (c_arr[-1] - c_arr[0] + 1.0)) * t_phys
+        else:
+            t_rel = ((np.arange(n_fr, dtype=np.float64) + 0.5) / max(n_fr, 1)) * t_phys
+        fits.writeto(out_dir / f"aol{stg}_{sfx}_hist.fits", cube, overwrite=True)
+        if sfx in ("mopt_geff", "mopt_bw", "mopt_dcuncorr"):
+            if t_axis is None:
+                t_axis = t_rel.tolist()
+            st_meta["n_frames"] = int(n_fr)
+            st_meta["n_modes"] = int(n_m)
+            st_meta["streams"][sfx] = {
+                "med_all": float(np.nanmedian(cube)),
+                "med_lo": float(np.nanmedian(cube[:, :min(20, n_m)])),
+                "med_hi": float(np.nanmedian(cube[:, min(20, n_m):])) if n_m > 20 else 0.0,
+                "p10": float(np.nanpercentile(cube, 10)),
+                "p90": float(np.nanpercentile(cube, 90)),
+            }
+    if t_axis is not None:
+        st_meta["t_phys_s"] = [round(float(x), 4) for x in t_axis]
+        meta["stages"][f"stage{stg}"] = st_meta
+
+if meta["stages"]:
+    (out_dir / "mopt_ctrl_diag_meta.json").write_text(
+        json.dumps(meta, indent=2) + "\n", encoding="utf-8"
+    )
+PYEOF
+    mo1_nu=0 mo1_ac=0 mo1_cg=0 mo1_rs=0 mo1_rg=0 mo1_gm=0 mo1_gl=0 mo1_gh=0
+    mo1_am=0 mo1_al=0 mo1_ah=0 mo1_mm=0 mo1_ml=0 mo1_mh=0 mo1_sn=0 mo1_tm=0
+    mo1_ge=0 mo1_bw=0 mo1_dc=0 mo1_ol=0 mo1_pr=0 mo1_vr=0 mo1_ms=0
+    mo2_nu=0 mo2_ac=0 mo2_cg=0 mo2_rs=0 mo2_rg=0 mo2_gm=0 mo2_gl=0 mo2_gh=0
+    mo2_am=0 mo2_al=0 mo2_ah=0 mo2_mm=0 mo2_ml=0 mo2_mh=0 mo2_sn=0 mo2_tm=0
+    mo2_ge=0 mo2_bw=0 mo2_dc=0 mo2_ol=0 mo2_pr=0 mo2_vr=0 mo2_ms=0
+    if @exists "f.modalopt-1"; then
+        @get mo1_nu="f.modalopt-1.out.n_updates" mo1_ac="f.modalopt-1.out.applied_cnt" \
+             mo1_cg="f.modalopt-1.out.chg_cnt" mo1_rs="f.modalopt-1.out.reg_sw_cnt" \
+             mo1_rg="f.modalopt-1.out.ring_cnt" mo1_gm="f.modalopt-1.out.g_med" \
+             mo1_gl="f.modalopt-1.out.g_lo_med" mo1_gh="f.modalopt-1.out.g_hi_med" \
+             mo1_am="f.modalopt-1.out.a_med" mo1_al="f.modalopt-1.out.a_lo_med" \
+             mo1_ah="f.modalopt-1.out.a_hi_med" mo1_mm="f.modalopt-1.out.mu_med" \
+             mo1_ml="f.modalopt-1.out.mu_lo_med" mo1_mh="f.modalopt-1.out.mu_hi_med" \
+             mo1_ge="f.modalopt-1.out.geff_med" mo1_bw="f.modalopt-1.out.bw_med_hz" \
+             mo1_dc="f.modalopt-1.out.dc_uncorr_med" \
+             mo1_sn="f.modalopt-1.out.snr_med" mo1_tm="f.modalopt-1.out.tau_med_s" \
+             mo1_ol="f.modalopt-1.out.ol_rms" mo1_pr="f.modalopt-1.out.pred_rms" \
+             mo1_vr="f.modalopt-1.out.var_red_pct" mo1_ms="f.modalopt-1.out.solve_ms" \
+             2>/dev/null || true
+    fi
+    if (( ENABLE_STAGE2 )) && @exists "f.modalopt-2"; then
+        @get mo2_nu="f.modalopt-2.out.n_updates" mo2_ac="f.modalopt-2.out.applied_cnt" \
+             mo2_cg="f.modalopt-2.out.chg_cnt" mo2_rs="f.modalopt-2.out.reg_sw_cnt" \
+             mo2_rg="f.modalopt-2.out.ring_cnt" mo2_gm="f.modalopt-2.out.g_med" \
+             mo2_gl="f.modalopt-2.out.g_lo_med" mo2_gh="f.modalopt-2.out.g_hi_med" \
+             mo2_am="f.modalopt-2.out.a_med" mo2_al="f.modalopt-2.out.a_lo_med" \
+             mo2_ah="f.modalopt-2.out.a_hi_med" mo2_mm="f.modalopt-2.out.mu_med" \
+             mo2_ml="f.modalopt-2.out.mu_lo_med" mo2_mh="f.modalopt-2.out.mu_hi_med" \
+             mo2_ge="f.modalopt-2.out.geff_med" mo2_bw="f.modalopt-2.out.bw_med_hz" \
+             mo2_dc="f.modalopt-2.out.dc_uncorr_med" \
+             mo2_sn="f.modalopt-2.out.snr_med" mo2_tm="f.modalopt-2.out.tau_med_s" \
+             mo2_ol="f.modalopt-2.out.ol_rms" mo2_pr="f.modalopt-2.out.pred_rms" \
+             mo2_vr="f.modalopt-2.out.var_red_pct" mo2_ms="f.modalopt-2.out.solve_ms" \
+             2>/dev/null || true
+    fi
+    cat > "${OUT_DIR}/modalopt_stats.json" <<EOF
+{
+  "enabled": true,
+  "pf_blend_mode": "${PF_BLEND_MODE}",
+  "alpha_min": ${MODALOPT_ALPHA_MIN},
+  "alpha_max": ${MODALOPT_ALPHA_MAX},
+  "g_min": ${MODALOPT_G_MIN},
+  "g_max": ${MODALOPT_G_MAX},
+  "pf_mix_max": ${MODALOPT_PF_MIX_MAX},
+  "pf_mix_max2": ${STG2_MODALOPT_PF_MIX_MAX},
+  "pf_prior_w": ${MODALOPT_PF_PRIOR_W},
+  "apply_pfmix": ${MODALOPT_APPLY_PFMIX},
+  "stage1": {
+    "alpha_max": ${STG1_MODALOPT_ALPHA_MAX},
+    "pf_mix_max": ${STG1_MODALOPT_PF_MIX_MAX},
+    "lam_dm": ${STG1_MODALOPT_LAM_DM},
+    "n_updates": ${mo1_nu:-0},
+    "applied_cnt": ${mo1_ac:-0},
+    "chg_cnt": ${mo1_cg:-0},
+    "reg_sw_cnt": ${mo1_rs:-0},
+    "ring_cnt": ${mo1_rg:-0},
+    "g_med": ${mo1_gm:-0},
+    "g_lo_med": ${mo1_gl:-0},
+    "g_hi_med": ${mo1_gh:-0},
+    "a_med": ${mo1_am:-0},
+    "a_lo_med": ${mo1_al:-0},
+    "a_hi_med": ${mo1_ah:-0},
+    "mu_med": ${mo1_mm:-0},
+    "mu_lo_med": ${mo1_ml:-0},
+    "mu_hi_med": ${mo1_mh:-0},
+    "geff_med": ${mo1_ge:-0},
+    "bw_med_hz": ${mo1_bw:-0},
+    "dc_uncorr_med": ${mo1_dc:-0},
+    "snr_med": ${mo1_sn:-0},
+    "tau_med_s": ${mo1_tm:-0},
+    "ol_rms": ${mo1_ol:-0},
+    "pred_rms": ${mo1_pr:-0},
+    "var_red_pct": ${mo1_vr:-0},
+    "solve_ms": ${mo1_ms:-0}
+  },
+  "stage2": {
+    "alpha_max": ${STG2_MODALOPT_ALPHA_MAX},
+    "pf_mix_max": ${STG2_MODALOPT_PF_MIX_MAX},
+    "lam_dm": ${STG2_MODALOPT_LAM_DM},
+    "n_updates": ${mo2_nu:-0},
+    "applied_cnt": ${mo2_ac:-0},
+    "chg_cnt": ${mo2_cg:-0},
+    "reg_sw_cnt": ${mo2_rs:-0},
+    "ring_cnt": ${mo2_rg:-0},
+    "g_med": ${mo2_gm:-0},
+    "g_lo_med": ${mo2_gl:-0},
+    "g_hi_med": ${mo2_gh:-0},
+    "a_med": ${mo2_am:-0},
+    "a_lo_med": ${mo2_al:-0},
+    "a_hi_med": ${mo2_ah:-0},
+    "mu_med": ${mo2_mm:-0},
+    "mu_lo_med": ${mo2_ml:-0},
+    "mu_hi_med": ${mo2_mh:-0},
+    "geff_med": ${mo2_ge:-0},
+    "bw_med_hz": ${mo2_bw:-0},
+    "dc_uncorr_med": ${mo2_dc:-0},
+    "snr_med": ${mo2_sn:-0},
+    "tau_med_s": ${mo2_tm:-0},
+    "ol_rms": ${mo2_ol:-0},
+    "pred_rms": ${mo2_pr:-0},
+    "var_red_pct": ${mo2_vr:-0},
+    "solve_ms": ${mo2_ms:-0}
+  }
+}
+EOF
+    echo "[ao3k-scexao]      ModalOpt: Stg1(upd=${mo1_nu} g=${mo1_gm} a=${mo1_am}" \
+        "mu=${mo1_mm} geff=${mo1_ge} bw=${mo1_bw}Hz dc=${mo1_dc} ${mo1_ms}ms) |" \
+        "Stg2(upd=${mo2_nu} g=${mo2_gm} a=${mo2_am} mu=${mo2_mm}" \
+        "geff=${mo2_ge} bw=${mo2_bw}Hz dc=${mo2_dc} ${mo2_ms}ms)"
+fi
 
 if [[ "${WFS1_RECON}" == "fft" || "${WFS2_RECON}" == "fft" ]]; then
     ff1_fr=0 ff1_cold=0 ff1_cp=0 ff1_cf=0 ff1_rms=0 ff1_flx=0 ff1_coh=1 ff1_rg=1 ff1_dt=0
@@ -4510,12 +5123,17 @@ EOF
              mp1_out="f.mvalpacer-1.out.out_cnt" \
              mp1_pk="f.mvalpacer-1.out.peak_ramp" 2>/dev/null || true
     fi
-    ps1_in=0 ps1_out=0 ps1_pk=0 ps1_cl=0 ps1_hz=0
+    ps1_in=0 ps1_out=0 ps1_pk=0 ps1_cl=0 ps1_hz=0 ps1_sat=0 ps1_sfr=0 ps1_def=0 ps1_oit=0
     if [[ -n "${DM1_PRESHAPER}" ]] && @exists "f.dmpreshaper-01"; then
         @get ps1_in="f.dmpreshaper-01.out.in_cnt" \
              ps1_out="f.dmpreshaper-01.out.out_cnt" \
              ps1_pk="f.dmpreshaper-01.out.peak_corr" \
              ps1_cl="f.dmpreshaper-01.out.clip_cnt" \
+             ps1_sat="f.dmpreshaper-01.out.sat_act_cnt" \
+             ps1_sfr="f.dmpreshaper-01.out.sat_frames" \
+             ps1_dfr="f.dmpreshaper-01.out.diff_clip_frames" \
+             ps1_def="f.dmpreshaper-01.out.peak_deficit_um" \
+             ps1_oit="f.dmpreshaper-01.out.obs_iters" \
              ps1_hz="f.dmpreshaper-01.out.rate_hz" 2>/dev/null || true
     fi
     cat > "${OUT_DIR}/multirate_preshaper_stats.json" <<EOF
@@ -4535,15 +5153,26 @@ EOF
   },
   "dmpreshaper01": {
     "enabled": $( [[ -n "${DM1_PRESHAPER}" ]] && echo "true" || echo "false" ),
+    "has_sstat": $( (( DM1_HAS_SSTAT )) && echo "true" || echo "false" ),
     "rate_hz": ${ps1_hz:-0},
     "in_cnt": ${ps1_in:-0},
     "out_cnt": ${ps1_out:-0},
     "peak_corr": ${ps1_pk:-0},
-    "clip_cnt": ${ps1_cl:-0}
+    "clip_cnt": ${ps1_cl:-0},
+    "sat_act_cnt": ${ps1_sat:-0},
+    "sat_frames": ${ps1_sfr:-0},
+    "diff_clip_frames": ${ps1_dfr:-0},
+    "peak_deficit_um": ${ps1_def:-0},
+    "obs_iters": ${ps1_oit:-0}
   }
 }
 EOF
-    echo "[ao3k-scexao]      Multi-rate/Pre-shaper: WFS1=${WFS1_RATE}Hz, MR=${MR_DM1} (K=${MR_SUBSTEPS}, pacer in=${mp1_in} out=${mp1_out} pk_ramp=${mp1_pk}, vel_rms=${pf1_vr_mr}) | preshaper in=${ps1_in} out=${ps1_out} pk_corr=${ps1_pk} clip=${ps1_cl}"
+    echo "[ao3k-scexao]      Multi-rate/Pre-shaper: WFS1=${WFS1_RATE}Hz," \
+         "MR=${MR_DM1} (K=${MR_SUBSTEPS}, pacer in=${mp1_in} out=${mp1_out}" \
+         "pk_ramp=${mp1_pk}, vel_rms=${pf1_vr_mr}) |" \
+         "preshaper(sstat=${DM1_HAS_SSTAT}) in=${ps1_in} out=${ps1_out}" \
+         "pk_corr=${ps1_pk} clip=${ps1_cl} sat_fr=${ps1_sfr} diff_fr=${ps1_dfr:-0}" \
+         "pk_def=${ps1_def}um"
     if (( SELFLEARN )); then
         sl1_fr=0 sl1_up=0 sl1_gr=0 sl1_nc=0 sl1_a0=0 sl1_a1=0 sl1_v0=0 sl1_vt=0 sl1_tr=0 sl1_l1=0
         sl2_fr=0 sl2_up=0 sl2_gr=0 sl2_nc=0 sl2_a0=0 sl2_a1=0 sl2_v0=0 sl2_vt=0 sl2_tr=0 sl2_l1=0
@@ -4597,12 +5226,17 @@ EOF
 fi
 
 if (( ! PREDICTIVE )); then
-    ps1_in=0 ps1_out=0 ps1_pk=0 ps1_cl=0 ps1_hz=0
+    ps1_in=0 ps1_out=0 ps1_pk=0 ps1_cl=0 ps1_hz=0 ps1_sat=0 ps1_sfr=0 ps1_def=0 ps1_oit=0
     if [[ -n "${DM1_PRESHAPER}" ]] && @exists "f.dmpreshaper-01"; then
         @get ps1_in="f.dmpreshaper-01.out.in_cnt" \
              ps1_out="f.dmpreshaper-01.out.out_cnt" \
              ps1_pk="f.dmpreshaper-01.out.peak_corr" \
              ps1_cl="f.dmpreshaper-01.out.clip_cnt" \
+             ps1_sat="f.dmpreshaper-01.out.sat_act_cnt" \
+             ps1_sfr="f.dmpreshaper-01.out.sat_frames" \
+             ps1_dfr="f.dmpreshaper-01.out.diff_clip_frames" \
+             ps1_def="f.dmpreshaper-01.out.peak_deficit_um" \
+             ps1_oit="f.dmpreshaper-01.out.obs_iters" \
              ps1_hz="f.dmpreshaper-01.out.rate_hz" 2>/dev/null || true
     fi
     cat > "${OUT_DIR}/multirate_preshaper_stats.json" <<EOF
@@ -4618,11 +5252,17 @@ if (( ! PREDICTIVE )); then
   "mvalpacer1": {"in_cnt": 0, "out_cnt": 0, "peak_ramp": 0},
   "dmpreshaper01": {
     "enabled": $( [[ -n "${DM1_PRESHAPER}" ]] && echo "true" || echo "false" ),
+    "has_sstat": $( (( DM1_HAS_SSTAT )) && echo "true" || echo "false" ),
     "rate_hz": ${ps1_hz:-0},
     "in_cnt": ${ps1_in:-0},
     "out_cnt": ${ps1_out:-0},
     "peak_corr": ${ps1_pk:-0},
-    "clip_cnt": ${ps1_cl:-0}
+    "clip_cnt": ${ps1_cl:-0},
+    "sat_act_cnt": ${ps1_sat:-0},
+    "sat_frames": ${ps1_sfr:-0},
+    "diff_clip_frames": ${ps1_dfr:-0},
+    "peak_deficit_um": ${ps1_def:-0},
+    "obs_iters": ${ps1_oit:-0}
   }
 }
 EOF
@@ -4855,6 +5495,10 @@ if (( RUN_SELFRM )); then
     sysmon.mark "selfrm_onsky" "Closed-loop on-sky selfRM probing (Stage 1, 2 & 3)"
     echo "[ao3k-scexao] Step 6b/7: Acquiring on-sky closed-loop selfRM (${SEEING}\" seeing)..."
     t_srms_0="$(date +%s)"
+    if (( MODALOPT )); then
+        CACAO_LOOPROOTDIR="${STG1_ROOT}" "${LOOP_CTRL}" --stage 1 mopt-off
+        CACAO_LOOPROOTDIR="${STG2_ROOT}" "${LOOP_CTRL}" --stage 2 mopt-off
+    fi
     if (( PREDICTIVE )); then
         CACAO_LOOPROOTDIR="${STG1_ROOT}" CACAO_PF_MODE="${PF_MODE}" "${LOOP_CTRL}" --stage 1 pf-off
         CACAO_LOOPROOTDIR="${STG2_ROOT}" CACAO_PF_MODE="${PF_MODE}" "${LOOP_CTRL}" --stage 2 pf-off
@@ -4914,6 +5558,9 @@ CACAO_LOOPROOTDIR="${STG1_ROOT}" \
         CACAO_PF_REGIME_RLIM="${PF_REGIME_RLIM}" \
         CACAO_PF_WL_LAYERS="${WL1_STREAM}" \
         CACAO_PF_WL_SWITCH_DECAY="${PF_WL_SWITCH_DECAY}" \
+        CACAO_PF_BLEND_MODE="${PF_BLEND_MODE}" \
+        CACAO_MODALOPT_ENABLE="${MODALOPT}" \
+        CACAO_MODALOPT_APPLY_PFMIX="${MODALOPT_APPLY_PFMIX}" \
             "${LOOP_CTRL}" --stage 1 pf-on "${PF_MIX}"
         if (( ENABLE_STAGE2 )); then
             PF_ZOH_RIDGE2_EFF="${PF_ZOH_RIDGE2:-${PF_ZOH_RIDGE}}"
@@ -4943,6 +5590,9 @@ CACAO_LOOPROOTDIR="${STG1_ROOT}" \
             CACAO_PF_WL_LAYERS="${WL1_STREAM}" \
             CACAO_PF_WL_SWITCH_DECAY="${PF_WL_SWITCH_DECAY}" \
             CACAO_PF_N_PRIOR="0.0" \
+            CACAO_PF_BLEND_MODE="${PF_BLEND_MODE}" \
+            CACAO_MODALOPT_ENABLE="${MODALOPT}" \
+            CACAO_MODALOPT_APPLY_PFMIX="${MODALOPT_APPLY_PFMIX}" \
                 "${LOOP_CTRL}" --stage 2 pf-on "${PF_MIX2}"
         fi
     fi
@@ -5077,6 +5727,13 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "pf_warmup_sec=${PF_WARMUP_SEC}" \
     "pf_mgain_exp=${PF_MGAIN_EXP}" \
     "pf_mgain_exp2=${PF_MGAIN_EXP2}" \
+    "pf_blend_mode=${PF_BLEND_MODE}" \
+    "modalopt=${MODALOPT}" \
+    "modalopt_alpha_min=${MODALOPT_ALPHA_MIN}" \
+    "modalopt_pf_mix_max=${MODALOPT_PF_MIX_MAX}" \
+    "modalopt_pf_mix_max2=${STG2_MODALOPT_PF_MIX_MAX}" \
+    "modalopt_pf_prior_w=${MODALOPT_PF_PRIOR_W}" \
+    "modalopt_apply_pfmix=${MODALOPT_APPLY_PFMIX}" \
     "pf_zoh_ridge=${PF_ZOH_RIDGE}" \
     "pf_zoh_ridge2=${PF_ZOH_RIDGE2}" \
     "pf_gram_halflife=${PF_GRAM_HALFLIFE}" \
@@ -5119,8 +5776,10 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "wind_burst_scale=${WIND_BURST_SCALE}" \
     "wind_switch_sec=${WIND_SWITCH_SEC}" \
     "wind_switch_deg=${WIND_SWITCH_DEG}" \
+    "disturb_speed=${DISTURB_SPEED}" \
     "vib_enable=${VIB_ENABLE}" \
     "vib_rms_nm=${VIB_RMS_NM}" \
+    "vib_freq_scale=${EFF_VIB_FREQ_SCALE}" \
     "petal_enable=${PETAL_ENABLE}" \
     "petal_rms_nm=${PETAL_RMS_NM}" \
     "petal_tau_s=${PETAL_TAU_S}" \
@@ -5132,6 +5791,8 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "wfs2_recon=${WFS2_RECON}" \
     "fft_threads=${FFT_THREADS}" \
     "fft_hotstart=${FFT_HOTSTART}" \
+    "fft_reg_mode=${FFT_REG_MODE}" \
+    "fft_lam_null=${FFT_LAM_NULL}" \
     "fft_lap1=${FFT_LAP1}" \
     "fft_lap2=${FFT_LAP2}" \
     "fft_l2=${FFT_L2}" \
@@ -5206,7 +5867,8 @@ PY
 if (( REGIME_ACTIVE )); then
     "${PYTHON_BIN:-python3}" - "${OUT_DIR}/regime_schedule.json" \
         "${REGIME_PROFILE}" "${EFF_REGIME_RAMP_S}" "${SEEING}" \
-        "${PF_WARMUP_SEC}" "${PHYS_TIME}" "${REG_SCI_ACTUAL_T1}" "${REG_SCI_ACTUAL_T2}" <<'PY'
+        "${PF_WARMUP_SEC}" "${PHYS_TIME}" "${REG_SCI_ACTUAL_T1}" \
+        "${REG_SCI_ACTUAL_T2}" "${DISTURB_SPEED}" <<'PY'
 import json, pathlib, sys
 
 out_path = pathlib.Path(sys.argv[1])
@@ -5217,6 +5879,10 @@ warmup_sec = float(sys.argv[5])
 phys_time = float(sys.argv[6])
 sci_t1 = float(sys.argv[7])
 sci_t2 = float(sys.argv[8])
+d_spd = float(sys.argv[9]) if len(sys.argv) > 9 else 1.0
+if not (d_spd > 0.0):
+    d_spd = 1.0
+eff_ramp_s = round(ramp_s / d_spd, 3)
 
 regimes = [
     ("R0", "Nominal", 1.00, 0.0, 1.00),
@@ -5233,7 +5899,7 @@ if warmup_sec > 0.0:
             "label": rlab,
             "t_start_s": wt[i],
             "t_end_s": wt[i + 1],
-            "wind_spd_scale": spd,
+            "wind_spd_scale": round(spd * d_spd, 4),
             "wind_rot_deg": rot,
             "seeing_scale": see_sc,
             "seeing_arcsec": round(base_seeing * see_sc, 3),
@@ -5248,7 +5914,7 @@ for i, (rid, rlab, spd, rot, see_sc) in enumerate(regimes):
         "label": rlab,
         "t_start_s": st[i],
         "t_end_s": st[i + 1],
-        "wind_spd_scale": spd,
+        "wind_spd_scale": round(spd * d_spd, 4),
         "wind_rot_deg": rot,
         "seeing_scale": see_sc,
         "seeing_arcsec": round(base_seeing * see_sc, 3),
@@ -5258,7 +5924,8 @@ for i, (rid, rlab, spd, rot, see_sc) in enumerate(regimes):
 payload = {
     "schema_version": 1,
     "profile": profile,
-    "ramp_s": ramp_s,
+    "ramp_s": eff_ramp_s,
+    "disturb_speed_scale": d_spd,
     "base_seeing_arcsec": base_seeing,
     "warmup_sec": warmup_sec,
     "science_sec": phys_time,

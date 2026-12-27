@@ -114,12 +114,21 @@ def build_dm_to_wf_operator(
     plate_k2: float = 0.0,
     plate_k4: float = 0.0,
 ) -> tuple[csc_matrix, object]:
-    """Build exact cacaosim 4x4 Gaussian gather matrix G and optional plate compliance solver."""
+    """Build exact cacaosim 4x4 gather matrix G (Catmull-Rom if if_coupling<=0, else Gaussian)."""
     span = dm_diam * float(n_wf)
     ctr = 0.5 * float(n_wf - 1)
     px = span / float(nact - 1)
     x0 = ctr - 0.5 * span
-    alpha = -math.log(max(0.005, min(0.45, if_coupling)))
+    use_bicubic = if_coupling <= 0.0
+    alpha = -math.log(max(0.005, min(0.45, if_coupling))) if not use_bicubic else 0.0
+
+    def _cr(d: float) -> float:
+        t = abs(d)
+        if t < 1.0:
+            return ((1.5 * t - 2.5) * t) * t + 1.0
+        if t < 2.0:
+            return (((-0.5 * t + 2.5) * t) - 4.0) * t + 2.0
+        return 0.0
 
     rows: list[int] = []
     cols: list[int] = []
@@ -130,6 +139,20 @@ def build_dm_to_wf_operator(
         for ix in range(n_wf):
             fx = (float(ix) - x0) / px
             ax0 = int(math.floor(fx)) - 1
+            p = jy * n_wf + ix
+            if use_bicubic:
+                wy = [_cr(fy - float(ay0 + d)) for d in range(4)]
+                wx = [_cr(fx - float(ax0 + d)) for d in range(4)]
+                for dy in range(4):
+                    ay = ay0 + dy
+                    if 0 <= ay < nact:
+                        for dx in range(4):
+                            ax = ax0 + dx
+                            if 0 <= ax < nact:
+                                rows.append(p)
+                                cols.append(ay * nact + ax)
+                                vals.append(wy[dy] * wx[dx])
+                continue
             lat_sum = 0.0
             for dy in range(4):
                 ry = fy - float(ay0 + dy)
@@ -137,7 +160,6 @@ def build_dm_to_wf_operator(
                     rx = fx - float(ax0 + dx)
                     lat_sum += math.exp(-alpha * (rx * rx + ry * ry))
             inv_s = 1.0 / lat_sum
-            p = jy * n_wf + ix
             for dy in range(4):
                 ay = ay0 + dy
                 if 0 <= ay < nact:
@@ -185,6 +207,7 @@ def calibrate_stage(
     proj_ridge: float = 1e-4,
     gain_cal_enable: bool = True,
     null_petals: bool = False,
+    opd_preshaped: bool = False,
 ) -> dict[str, object]:
     """Run full Fourier reconstructor calibration for Stage 1 (AO3k) or Stage 2 (SCExAO)."""
     t0 = time.time()
@@ -200,12 +223,16 @@ def calibrate_stage(
         dyn_mode = dm_sec.get("dyn_mode", "plate")
         plate_drv = dm_sec.get("plate_drive", "force")
         if dyn_mode in ("plate", "3") and plate_drv in ("force", "1"):
-            pitch_m = bfloat(dm_sec, "act_pitch_mm", 1.5) * 1e-3
-            w0 = 2.0 * math.pi * bfloat(dm_sec, "f0_hz", 1000.0)
-            wave_c = bfloat(dm_sec, "wave_c", 14.0)
-            bend_b = bfloat(dm_sec, "bend_beta", 0.0085)
-            plate_k2 = (wave_c / (pitch_m * w0)) ** 2
-            plate_k4 = (bend_b / (pitch_m * pitch_m * w0)) ** 2
+            if_coupl = 0.0  # Catmull-Rom bicubic render matching cacaosim_dm_engine.c
+            if opd_preshaped:
+                plate_k2, plate_k4 = 0.0, 0.0
+            else:
+                pitch_m = bfloat(dm_sec, "act_pitch_mm", 1.5) * 1e-3
+                w0 = 2.0 * math.pi * bfloat(dm_sec, "f0_hz", 1355.0)
+                wave_c = bfloat(dm_sec, "wave_c", 7.9)
+                bend_b = bfloat(dm_sec, "bend_beta", 0.0132)
+                plate_k2 = (wave_c / (pitch_m * w0)) ** 2
+                plate_k4 = (bend_b / (pitch_m * pitch_m * w0)) ** 2
         else:
             plate_k2, plate_k4 = 0.0, 0.0
     elif stage == 2:
@@ -525,6 +552,7 @@ def main() -> None:
     ap.add_argument("--proj-ridge", type=float, default=1e-4)
     ap.add_argument("--no-gain-cal", action="store_true")
     ap.add_argument("--null-petals", action="store_true")
+    ap.add_argument("--opd-preshaped", action="store_true")
     args = ap.parse_args()
     calibrate_stage(
         stage=args.stage,
@@ -535,6 +563,7 @@ def main() -> None:
         proj_ridge=args.proj_ridge,
         gain_cal_enable=(not args.no_gain_cal),
         null_petals=bool(args.null_petals),
+        opd_preshaped=bool(args.opd_preshaped),
     )
 
 
