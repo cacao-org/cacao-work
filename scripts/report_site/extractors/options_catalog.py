@@ -110,9 +110,10 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "label": "Standard Simulation Preset",
         "description": (
             "Apply maintained standard simulation preset before explicit CLI flags: "
-            "DEFAULT (m=8 R_null + modalopt/EOF), DEFAULT-BRIGHT (m=6), "
-            "DEFAULT-SLOW (m=8, 4x slower disturbances), "
-            "DEFAULT-BRIGHT-SLOW (m=6, 4x slower disturbances), "
+            "DEFAULT (m=8, 1x wind; dm-fourier + R_null + modalopt/EOF + CMODES), "
+            "DEFAULT-BRIGHT (m=6, 1x wind), "
+            "DEFAULT-SLOW (m=8, 0.05x / 20x slower disturbances), "
+            "DEFAULT-BRIGHT-SLOW (m=6, 0.05x / 20x slower disturbances), "
             "DEFAULT-MVM, DEFAULT-F, DEFAULT-F-NULL, or STAGE1"
         ),
     },

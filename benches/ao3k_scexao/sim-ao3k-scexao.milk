@@ -128,7 +128,8 @@ CM1_BASIS="auto"
 CM2_BASIS="auto"
 CM_L0_DIAM="3.14465"
 CM_NBMODE="0"
-CM_MODE_FRAC="0.88"
+CM1_MODE_FRAC="0.94"
+CM2_MODE_FRAC="0.88"
 CM_LAP_SIGMA="0.75"
 CMODES_ENABLE="0"
 CMODES_STAGE2="0"
@@ -278,9 +279,9 @@ Usage: $(basename "$0") [options]
 
 Options:
   --preset <name>     Apply maintained standard simulation preset before flags:
-                      DEFAULT (m=8), DEFAULT-BRIGHT (m=6), DEFAULT-SLOW (m=8, 4x slower),
-                      DEFAULT-BRIGHT-SLOW (m=6, 4x slower), DEFAULT-MVM, DEFAULT-F,
-                      DEFAULT-F-NULL, STAGE1
+                      DEFAULT (m=8, 1x wind), DEFAULT-BRIGHT (m=6, 1x wind),
+                      DEFAULT-SLOW (m=8, 0.05x wind), DEFAULT-BRIGHT-SLOW (m=6, 0.05x wind),
+                      DEFAULT-MVM, DEFAULT-F, DEFAULT-F-NULL, or STAGE1
   --wfs-recon <m>     PyWFS reconstructor for Stage 1 & 2: mvm (linear) or fft (Cal-FFT-GN)
   --wfs1-recon <m>    Stage-1 NIR PyWFS reconstructor: mvm or fft (default: ${WFS1_RECON})
   --wfs2-recon <m>    Stage-2 Vis PyWFS reconstructor: mvm or fft (default: ${WFS2_RECON})
@@ -371,7 +372,11 @@ Options:
   --cm1-basis <m>     Stage-1 outer control mode basis override
   --cm2-basis <m>     Stage-2 outer control mode basis override
   --cm-l0-diam <f>    von Karman L0/D ratio for dm-kl Track-B basis (def: ${CM_L0_DIAM})
-  --cm-nbmode <n>     Track-B mode count override (0 = auto 88% of active DM actuators)
+  --cm-nbmode <n>     Track-B mode count override (0 = auto via mode_frac)
+  --cm-mode-frac <f>  Controlled active DM fraction for both stages (def: Stg1=${CM1_MODE_FRAC}, Stg2=${CM2_MODE_FRAC})
+  --cm1-mode-frac <f> Stage-1 controlled active DM fraction override
+  --cm2-mode-frac <f> Stage-2 controlled active DM fraction override
+  --cm-lap-sigma <f>  dm-fourier Gaussian Laplacian width [act pitch] (def: ${CM_LAP_SIGMA})
   --cmodes            Enable decoupled inner CMODES rotation + selective AR(P) vibration notch
   --no-cmodes         Disable decoupled inner CMODES
   --cmodes-stage2     Also enable decoupled inner CMODES on Stage 2 (2 kHz)
@@ -694,7 +699,7 @@ apply_sim_preset() {
                 PETAL_GOPT1="0.75"
                 PETAL_GOPT2="0.70"
                 FFT_THREADS="8"
-                FFT_HOTSTART="1"
+                FFT_HOTSTART="0"
                 FFT_REG_MODE="1"
                 FFT_LAM_NULL="0.55"
                 FFT_FAINT_NOISE_MAX="0.0"
@@ -723,21 +728,24 @@ apply_sim_preset() {
                 OUT_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_scexao_2stage_fourier_rnull_mopt"
                 SAVE_RM_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_scexao_rm"
                 DM1_CLIP_DIFF_MAX="0.60"
+                CM1_BASIS="auto"
+                CM2_BASIS="auto"
                 CM_LAP_SIGMA="0.75"
+                CM1_MODE_FRAC="0.94"
+                CM2_MODE_FRAC="0.88"
                 CMODES_ENABLE="1"
                 CMODES_STAGE2="1"
                 if [[ "${pname_upper}" == "DEFAULT" ]]; then
-                    FFT_HOTSTART="0"
-                    CM_MODE_FRAC="0.94"
+                    :
                 elif [[ "${pname_upper}" == "DEFAULT-BRIGHT" ]]; then
                     STAR_MAG="6.0"
                     OUT_DIR="${CACAO_WORK_ROOT:-.}/_work/default-bright"
                 elif [[ "${pname_upper}" == "DEFAULT-SLOW" ]]; then
-                    DISTURB_SPEED="0.25"
+                    DISTURB_SPEED="0.05"
                     OUT_DIR="${CACAO_WORK_ROOT:-.}/_work/default-slow"
                 elif [[ "${pname_upper}" == "DEFAULT-BRIGHT-SLOW" ]]; then
                     STAR_MAG="6.0"
-                    DISTURB_SPEED="0.25"
+                    DISTURB_SPEED="0.05"
                     OUT_DIR="${CACAO_WORK_ROOT:-.}/_work/default-bright-slow"
                 fi
             elif [[ "${pname_upper}" == "DEFAULT-MVM" ]]; then
@@ -798,7 +806,7 @@ apply_sim_preset() {
                 PETAL_GOPT1="0.75"
                 PETAL_GOPT2="0.70"
                 FFT_THREADS="8"
-                FFT_HOTSTART="1"
+                FFT_HOTSTART="0"
                 FFT_REG_MODE="1"
                 FFT_LAM_NULL="0.55"
                 FFT_FAINT_NOISE_MAX="0.0"
@@ -959,7 +967,9 @@ while (( $# > 0 )); do
         --cm2-basis)           CM2_BASIS="$2"; shift 2 ;;
         --cm-l0-diam)          CM_L0_DIAM="$2"; shift 2 ;;
         --cm-nbmode)           CM_NBMODE="$2"; shift 2 ;;
-        --cm-mode-frac)        CM_MODE_FRAC="$2"; shift 2 ;;
+        --cm-mode-frac)        CM1_MODE_FRAC="$2"; CM2_MODE_FRAC="$2"; shift 2 ;;
+        --cm1-mode-frac)       CM1_MODE_FRAC="$2"; shift 2 ;;
+        --cm2-mode-frac)       CM2_MODE_FRAC="$2"; shift 2 ;;
         --cm-lap-sigma)        CM_LAP_SIGMA="$2"; shift 2 ;;
         --cmodes)              CMODES_ENABLE="1"; shift ;;
         --no-cmodes)           CMODES_ENABLE="0"; shift ;;
@@ -2398,7 +2408,7 @@ CACAO_FFT_PUB_PHI="${FFT_PUB_PHI}" \
 CACAO_CM_BASIS="${CM1_BASIS_EFF}" \
 CACAO_CM_L0_DIAM="${CM_L0_DIAM}" \
 CACAO_CM_NBMODE="${CM_NBMODE}" \
-CACAO_CM_MODE_FRAC="${CM_MODE_FRAC}" \
+CACAO_CM_MODE_FRAC="${CM1_MODE_FRAC}" \
 CACAO_CM_LAP_SIGMA="${CM_LAP_SIGMA}" \
     "${LOOP_CTRL}" --stage 1 calibrate "${CAL1_ARGS[@]}"
 CACAO_LOOPROOTDIR="${STG1_ROOT}" "${LOOP_CTRL}" --stage 1 zero
@@ -2550,7 +2560,7 @@ CACAO_FFT_PUB_PHI="${FFT_PUB_PHI}" \
 CACAO_CM_BASIS="${CM2_BASIS_EFF}" \
 CACAO_CM_L0_DIAM="${CM_L0_DIAM}" \
 CACAO_CM_NBMODE="${CM_NBMODE}" \
-CACAO_CM_MODE_FRAC="${CM_MODE_FRAC}" \
+CACAO_CM_MODE_FRAC="${CM2_MODE_FRAC}" \
 CACAO_CM_LAP_SIGMA="${CM_LAP_SIGMA}" \
     "${LOOP_CTRL}" --stage 2 calibrate "${CAL2_ARGS[@]}"
 CACAO_LOOPROOTDIR="${STG2_ROOT}" "${LOOP_CTRL}" --stage 2 zero
