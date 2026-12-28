@@ -248,6 +248,28 @@ FFT_LAM_L2="${CACAO_FFT_LAM_L2:-0.01}"
 FFT_RON_E="${CACAO_FFT_RON_E:-0.50}"
 FFT_GAMMA="${CACAO_FFT_GAMMA:-0.98}"
 FFT_EOF_BETA="${CACAO_FFT_EOF_BETA:-1.00}"
+CM_BASIS="${CACAO_CM_BASIS:-auto}"
+CM_L0_DIAM="${CACAO_CM_L0_DIAM:-3.14465}"
+CM_NBMODE="${CACAO_CM_NBMODE:-0}"
+CM_MODE_FRAC="${CACAO_CM_MODE_FRAC:-0.88}"
+CM_LAP_SIGMA="${CACAO_CM_LAP_SIGMA:-0.75}"
+CMODES_ENABLE="${CACAO_CMODES_ENABLE:-0}"
+CMODES_ROT_INT="${CACAO_CMODES_ROT_INT:-0}"
+CMODES_NOTCH="${CACAO_CMODES_NOTCH:-1}"
+CMODES_NBMODE="${CACAO_CMODES_NBMODE:-128}"
+CMODES_NBNOTCH="${CACAO_CMODES_NBNOTCH:-16}"
+CMODES_ORDER="${CACAO_CMODES_ORDER:-48}"
+CMODES_MAX_NOTCH="${CACAO_CMODES_MAX_NOTCH:-0.15}"
+CMODES_CL_HP_HZ="${CACAO_CMODES_CL_HP_HZ:-25.0}"
+CMODES_VIB_SNR_DB="${CACAO_CMODES_VIB_SNR_DB:-6.0}"
+CMODES_OOS_MIN="${CACAO_CMODES_OOS_MIN:-0.03}"
+CMODES_AR_REG="${CACAO_CMODES_AR_REG:-0.02}"
+CMODES_WHITEN="${CACAO_CMODES_WHITEN:-1}"
+CMODES_PSOL_PCA="${CACAO_CMODES_PSOL_PCA:-1}"
+CMODES_WIN_FRAMES="${CACAO_CMODES_WIN_FRAMES:-4096}"
+CMODES_MIN_FRAMES="${CACAO_CMODES_MIN_FRAMES:-1024}"
+CMODES_SWAP_THRESH="${CACAO_CMODES_SWAP_THRESH:-0.08}"
+CMODES_MIN_SWAP_SEC="${CACAO_CMODES_MIN_SWAP_SEC:-4.0}"
 FFT_CHI2_THR="${CACAO_FFT_CHI2_THR:-3.0}"
 FFT_ALPHA_EMA="${CACAO_FFT_ALPHA_EMA:-0.04}"
 FFT_PUB_PHI="${CACAO_FFT_PUB_PHI:-0}"
@@ -401,6 +423,7 @@ ALL_UNITS+=(
 (( USE_ZPO_MVM )) && [[ "${WFS_RECON}" == "fft" ]] && ALL_UNITS+=("zpo_m-${N}")
 (( SELFLEARN_ENABLE )) && ALL_UNITS+=("selflearn-${N}")
 (( MODALOPT_ENABLE )) && ALL_UNITS+=("modalopt-${N}")
+(( CMODES_ENABLE )) && ALL_UNITS+=("cmodes-${N}")
 
 ensure_stream_zeros() {
     local sfx="$1" dims="$2"
@@ -704,6 +727,12 @@ mfilt-${N}.selfRM.NBmode              = 2000
 mfilt-${N}.selfRM.pokeampl            = ${POKE_AMPL}
 mfilt-${N}.selfRM.nbiter              = 1
 mfilt-${N}.selfRM.nbsettle            = 2
+mfilt-${N}.cmodes.nbmode              = ${CMODES_NBMODE}
+mfilt-${N}.cmodes.nbnotch             = ${CMODES_NBNOTCH}
+mfilt-${N}.cmodes.notch_order         = ${CMODES_ORDER}
+mfilt-${N}.cmodes.max_notch           = ${CMODES_MAX_NOTCH}
+mfilt-${N}.cmodes.enable              = OFF
+mfilt-${N}.cmodes.notch_enable        = OFF
 mfilt-${N}.procinfo.loopcntMax        = -1
 mfilt-${N}.procinfo.triggermode       = 3
 mfilt-${N}.procinfo.triggersname      = ${PFX}modevalWFS
@@ -1083,6 +1112,19 @@ build_and_load_cm() {
         scale_cmds+='iofits.saveFITS zrespM "!../conf/zrespC.fits"'
     fi
 
+    local eff_cm_basis="${CM_BASIS}"
+    if [[ "${eff_cm_basis}" == "auto" ]]; then
+        if [[ "${WFS_RECON}" == "fft" && "${FFT_REG_MODE}" == "1" ]] && (( ! MODAL_DIRECT )); then
+            eff_cm_basis="dm-fourier"
+        else
+            eff_cm_basis="wfs-orth"
+        fi
+    fi
+    if [[ "${WFS_RECON}" != "fft" ]] && [[ "${eff_cm_basis}" == "dm-kl" || "${eff_cm_basis}" == "dm-fourier" ]]; then
+        echo "${SCRIPT_NAME}: ERROR: Track-B basis '${eff_cm_basis}' is forbidden under linear MVM (WFS_RECON=${WFS_RECON}, MODENORM=ON); use wfs-orth or --wfs-recon fft." >&2
+        return 2
+    fi
+
     if (( MODAL_DIRECT )); then
         t0="$(date +%s.%N)"
         if [[ -n "${scale_cmds}" ]]; then
@@ -1097,6 +1139,104 @@ EOF
         t2="$(date +%s.%N)"
         LAST_MASKEXTRAP_S="0.0"
         LAST_SGEMM_S="$(elapsed_s "${t0}" "${t2}")"
+    elif [[ "${eff_cm_basis}" == "dm-kl" || "${eff_cm_basis}" == "dm-fourier" ]]; then
+        rad_ext="$(awk -v r="${RAD}" -v n="${DMX}" \
+            'BEGIN { mx = 0.5 * n; v = r + 1.8; printf "%.4f", (v < mx ? v : mx) }')"
+        local rad_ext_mask="${rad_ext}"
+        if (( DM1_OPD_PRESHAPED && N == 1 )); then
+            rad_ext_mask="$(awk -v n="${DMX}" 'BEGIN { printf "%.4f", 0.5 * n + 0.5 }')"
+        fi
+        if [[ ! -f "../conf/dmmask_raw.fits" && -f "../conf/dmmask.fits" ]]; then
+            cp -f "../conf/dmmask.fits" "../conf/dmmask_raw.fits"
+        fi
+        local trim_cmds=""
+        if [[ -n "${DMMASK_RMAX}" ]]; then
+            trim_cmds+="imgen.mkdisk dmmask_rmax ${DMX} ${DMY} ${XCENT} ${YCENT} ${DMMASK_RMAX}"$'\n'
+            trim_cmds+=$'@calc "dmmask = dmmask * dmmask_rmax"\n'
+        fi
+        if [[ -n "${DMMASK_RMIN}" ]]; then
+            trim_cmds+="imgen.mkdisk dmmask_rmin ${DMX} ${DMY} ${XCENT} ${YCENT} ${DMMASK_RMIN}"$'\n'
+            trim_cmds+=$'@calc "dmmask = dmmask * (1.0 - dmmask_rmin)"\n'
+        fi
+        t0="$(date +%s.%N)"
+        cacao-cli -q >/dev/null 2>&1 <<EOF
+imgen.mkdisk dmmaskext ${DMX} ${DMY} ${XCENT} ${YCENT} ${rad_ext_mask}
+iofits.loadfits "../conf/dmmask_raw.fits" dmmask .
+${trim_cmds}
+iofits.saveFITS dmmask "!../conf/dmmask.fits"
+iofits.saveFITS dmmaskext "!../conf/dmmaskext.fits"
+exit
+EOF
+        if (( DMMASK_COBS_SLAVE )) && awk -v t="${DMMASK_SPIDER_THR:-0}" 'BEGIN { exit !(t + 0 > 1e-6) }' && \
+           [[ -f "../conf/dmmap.fits" ]]; then
+            "${PYTHON_BIN}" - "../conf/dmmask.fits" "../conf/dmmap.fits" "${DMMASK_SPIDER_THR}" <<'PYSPTR'
+import sys, numpy as np
+from astropy.io import fits
+sys.path.insert(0, str(__import__("pathlib").Path(sys.argv[1]).resolve().parent))
+dm_p, map_p, thr = sys.argv[1], sys.argv[2], float(sys.argv[3])
+cm = np.asarray(fits.getdata(dm_p), dtype=np.float64)
+dm = np.asarray(fits.getdata(map_p), dtype=np.float64)
+ny, nx = cm.shape
+am = cm > 0.5
+yy, xx = np.indices((ny, nx), dtype=np.float64)
+rr = np.hypot(xx - 0.5*(nx-1), yy - 0.5*(ny-1))
+mr = int(np.ceil(float(rr.max()))) + 2
+p75 = np.zeros(mr, dtype=np.float64)
+for ri in range(mr):
+    m = am & (np.abs(rr - ri) < 1.5)
+    if int(m.sum()) >= 5:
+        p75[ri] = float(np.percentile(dm[m], 75))
+den = p75[np.clip(np.rint(rr).astype(np.int64), 0, mr - 1)]
+keep = am & ((den <= 1e-12) | ((dm / np.maximum(den, 1e-12)) >= thr))
+fits.writeto(dm_p, keep.astype(np.float32), overwrite=True)
+PYSPTR
+        fi
+        local _null_pet_str="OFF"
+        (( DMMASK_NULL_PETALS )) && _null_pet_str="ON"
+        local _mkdm_fps="mkdmmodes-${N}"
+        milk-fps-rm -f -q --ignore-missing "${_mkdm_fps}" >/dev/null 2>&1 || true
+        milk-fps-init -q "${_mkdm_fps}" cacao-fpsexec-cacaocc-mkdmmodes >/dev/null
+        milk-fps-set -q \
+            "${_mkdm_fps}.indmmask=../conf/dmmask.fits" \
+            "${_mkdm_fps}.outcmdm=../conf/CMmodesDM_raw.fits" \
+            "${_mkdm_fps}.basis=${eff_cm_basis}" \
+            "${_mkdm_fps}.nbmode=${CM_NBMODE}" \
+            "${_mkdm_fps}.mode_frac=${CM_MODE_FRAC}" \
+            "${_mkdm_fps}.lap_sigma=${CM_LAP_SIGMA}" \
+            "${_mkdm_fps}.pup_diam=${PUP_DIAM_ACT}" \
+            "${_mkdm_fps}.L0_diam=${CM_L0_DIAM}" \
+            "${_mkdm_fps}.pin_tt=ON" \
+            "${_mkdm_fps}.null_petals=${_null_pet_str}" \
+            "${_mkdm_fps}.procinfo.loopcntMax=1"
+        OMP_NUM_THREADS=32 OPENBLAS_NUM_THREADS=32 milk-fps-runstart -q "${_mkdm_fps}"
+        milk-fps-wait -q -t 180 "${_mkdm_fps}"
+        milk-fps-rm -f -q --ignore-missing "${_mkdm_fps}" >/dev/null 2>&1 || true
+        if (( DMMASK_COBS_SLAVE )); then
+            "${PYTHON_BIN}" "${MASK_SLAVE_HELPER}" harmonic-slave-dm \
+                --modes "../conf/CMmodesDM_raw.fits" \
+                --ctrl-mask "../conf/dmmask.fits" \
+                --act-mask "../conf/dmmaskext.fits" \
+                --out "../conf/CMmodesDM.fits"
+            rm -f "../conf/CMmodesDM_raw.fits"
+            cp -f "../conf/dmmaskext.fits" "../conf/dmmask_act.fits"
+        else
+            mv -f "../conf/CMmodesDM_raw.fits" "../conf/CMmodesDM.fits"
+            cp -f "../conf/dmmask.fits" "../conf/dmmask_act.fits"
+        fi
+        t1="$(date +%s.%N)"
+        OMP_NUM_THREADS=32 OPENBLAS_NUM_THREADS=32 cacao-cli -q >/dev/null 2>&1 <<EOF
+iofits.loadfits "../conf/CMmodesDM.fits" CMdm .
+iofits.loadfits "../conf/zrespC.fits" zrespM .
+${scale_cmds}
+cacaocc.generateRMWFS zrespM CMdm CMwfs
+iofits.saveFITS CMwfs "!../conf/CMmodesWFS.fits"
+exit
+EOF
+        t2="$(date +%s.%N)"
+        t3="${t2}"
+        LAST_MASKEXTRAP_S="$(elapsed_s "${t0}" "${t1}")"
+        LAST_SGEMM_S="$(elapsed_s "${t1}" "${t2}")"
+        LAST_COMPSTRCM_S="0.0"
     else
         rad_ext="$(awk -v r="${RAD}" -v n="${DMX}" \
             'BEGIN { mx = 0.5 * n; v = r + 1.8; printf "%.4f", (v < mx ? v : mx) }')"
@@ -1194,18 +1334,20 @@ EOF
         LAST_SGEMM_S="$(elapsed_s "${t1}" "${t2}")"
     fi
 
-    milk-fps-set -q \
-        "compstrCM-${N}.svdlim=${svdlim}" \
-        "compstrCM-${N}.RMmodesDM=../conf/RMsyn_modesDM.fits" \
-        "compstrCM-${N}.RMmodesWFS=../conf/RMsyn_modesWFS.fits" \
-        "compstrCM-${N}.dmmask=../conf/dmmask.fits" \
-        "compstrCM-${N}.wfsmask=../conf/wfsmask.fits" \
-        "compstrCM-${N}.CMmodesDM=../conf/CMmodesDM.fits" \
-        "compstrCM-${N}.CMmodesWFS=../conf/CMmodesWFS.fits"
-    OMP_NUM_THREADS=32 OPENBLAS_NUM_THREADS=32 milk-fps-runstart -q "compstrCM-${N}"
-    milk-fps-wait -q -t 600 "compstrCM-${N}"
-    t3="$(date +%s.%N)"
-    LAST_COMPSTRCM_S="$(elapsed_s "${t2}" "${t3}")"
+    if [[ "${eff_cm_basis}" != "dm-kl" && "${eff_cm_basis}" != "dm-fourier" ]]; then
+        milk-fps-set -q \
+            "compstrCM-${N}.svdlim=${svdlim}" \
+            "compstrCM-${N}.RMmodesDM=../conf/RMsyn_modesDM.fits" \
+            "compstrCM-${N}.RMmodesWFS=../conf/RMsyn_modesWFS.fits" \
+            "compstrCM-${N}.dmmask=../conf/dmmask.fits" \
+            "compstrCM-${N}.wfsmask=../conf/wfsmask.fits" \
+            "compstrCM-${N}.CMmodesDM=../conf/CMmodesDM.fits" \
+            "compstrCM-${N}.CMmodesWFS=../conf/CMmodesWFS.fits"
+        OMP_NUM_THREADS=32 OPENBLAS_NUM_THREADS=32 milk-fps-runstart -q "compstrCM-${N}"
+        milk-fps-wait -q -t 600 "compstrCM-${N}"
+        t3="$(date +%s.%N)"
+        LAST_COMPSTRCM_S="$(elapsed_s "${t2}" "${t3}")"
+    fi
 
     milk-fps-runstop -q "${PF_MK_UNIT}" "${PF_APP_UNIT}" >/dev/null 2>&1 || true
     milk-fps-runstop -q "zpo_m-${N}" >/dev/null 2>&1 || true
@@ -2528,6 +2670,70 @@ cmd_mopt_off() {
     milk-fps-runstop -q "modalopt-${N}" >/dev/null 2>&1 || true
 }
 
+cmd_cmodes_on() {
+    enter_workdir 0
+    local cm_fps="cmodes-${N}"
+    local hlat=1.5 slat=1.0 cm_lat=2.5
+    if @exists "f.mfilt-${N}"; then
+        @get hlat="f.mfilt-${N}.comp.latencyhardwfr" slat="f.mfilt-${N}.comp.latencysoftwfr"
+        cm_lat="$(awk -v h="${hlat}" -v s="${slat}" 'BEGIN { printf "%.3f", h + s }')"
+    fi
+    local cm_fs="${MODALOPT_FRATE_HZ:-}"
+    if [[ -z "${cm_fs}" ]]; then
+        cm_fs="$(( N == 2 ? 2000 : 1000 )).0"
+    fi
+    local _wh_str="OFF" _pp_str="OFF" _nt_str="OFF" _ri_str="OFF"
+    (( CMODES_WHITEN ))   && _wh_str="ON"
+    (( CMODES_PSOL_PCA )) && _pp_str="ON"
+    (( CMODES_NOTCH ))    && _nt_str="ON"
+    (( CMODES_ROT_INT ))  && _ri_str="ON"
+
+    milk-fps-runstop -q "${cm_fps}" >/dev/null 2>&1 || true
+    milk-fps-rm -f -q --ignore-missing "${cm_fps}" >/dev/null 2>&1 || true
+    milk-fps-init -q "${cm_fps}" milk-fpsexec-mlt-cmodes >/dev/null
+    milk-fps-set -q \
+        "${cm_fps}.AOloopindex=${N}" \
+        "${cm_fps}.inol=${PFX}modevalOL_buff" \
+        "${cm_fps}.inwfs=${PFX}modevalWFS_buff" \
+        "${cm_fps}.inpfres=${PFX}modevalPFres_buff" \
+        "${cm_fps}.inpfstat=${PFX}outPFstat" \
+        "${cm_fps}.inrecvar=${PFX}wfsRecVar" \
+        "${cm_fps}.nbmode=${CMODES_NBMODE}" \
+        "${cm_fps}.nbnotch=${CMODES_NBNOTCH}" \
+        "${cm_fps}.notch_order=${CMODES_ORDER}" \
+        "${cm_fps}.win_frames=${CMODES_WIN_FRAMES}" \
+        "${cm_fps}.min_frames=${CMODES_MIN_FRAMES}" \
+        "${cm_fps}.fs_hz=${cm_fs}" \
+        "${cm_fps}.latency_fr=${cm_lat}" \
+        "${cm_fps}.cl_hp_hz=${CMODES_CL_HP_HZ}" \
+        "${cm_fps}.vib_snr_db=${CMODES_VIB_SNR_DB}" \
+        "${cm_fps}.oos_gain_min=${CMODES_OOS_MIN}" \
+        "${cm_fps}.ar_reg=${CMODES_AR_REG}" \
+        "${cm_fps}.swap_thresh=${CMODES_SWAP_THRESH}" \
+        "${cm_fps}.min_swap_sec=${CMODES_MIN_SWAP_SEC}" \
+        "${cm_fps}.use_whiten=${_wh_str}" \
+        "${cm_fps}.psol_pca=${_pp_str}" \
+        "${cm_fps}.procinfo.loopcntMax=-1" \
+        "${cm_fps}.procinfo.triggermode=3" \
+        "${cm_fps}.procinfo.triggersname=${PFX}modevalOL_buff" \
+        "${cm_fps}.procinfo.MeasureTiming=ON"
+    OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 milk-fps-runstart -q "${cm_fps}"
+    milk-stream-wait -q -t 15 "${PFX}cmodes_Q" "${PFX}cmodes_params"
+    milk-fps-set -q \
+        "mfilt-${N}.cmodes.nbnotch=${CMODES_NBNOTCH}" \
+        "mfilt-${N}.cmodes.notch_order=${CMODES_ORDER}" \
+        "mfilt-${N}.cmodes.max_notch=${CMODES_MAX_NOTCH}" \
+        "mfilt-${N}.cmodes.rot_int=${_ri_str}" \
+        "mfilt-${N}.cmodes.notch_enable=${_nt_str}" \
+        "mfilt-${N}.cmodes.enable=ON"
+}
+
+cmd_cmodes_off() {
+    milk-fps-set -q "mfilt-${N}.cmodes.notch_enable=OFF" "mfilt-${N}.cmodes.enable=OFF" \
+        >/dev/null 2>&1 || true
+    milk-fps-runstop -q "cmodes-${N}" >/dev/null 2>&1 || true
+}
+
 cmd_testol() {
     local tmode="${1:-2}" tampl="${2:-0.015}" tnbspl="${3:-200}" tgain="${4:-1.0}"
     local fft_hs_saved=0 fft_hs_prev=0
@@ -2674,6 +2880,8 @@ case "${subcmd}" in
     pf-off)    cmd_pf_off "$@" ;;
     mopt-on)   cmd_mopt_on "$@" ;;
     mopt-off)  cmd_mopt_off "$@" ;;
+    cmodes-on)  cmd_cmodes_on "$@" ;;
+    cmodes-off) cmd_cmodes_off "$@" ;;
     setog)     cmd_setog "$@" ;;
     testol)    cmd_testol "$@" ;;
     open)      cmd_open "$@" ;;

@@ -1,0 +1,624 @@
+# SPDX-FileCopyrightText: 2026 Olivier Guyon et al
+# SPDX-License-Identifier: LGPL-3.0-or-later
+"""Automated verification tests for Track-B outer bases (mkdmmodes) and decoupled inner CMODES.
+
+Covers:
+  1. `cacaocc-mkdmmodes` (`dm-kl` and `dm-fourier`): exact DM orthogonality (<1e-5),
+     unit pupil RMS (=1.000), zero piston (<1e-5), pinned Tip/Tilt (modes 0-1), and
+     exact Subaru V-spider petal nulling (`null_petals=ON`).
+  2. Fail-fast MVM interlock in `sim-ao3k-scexao.milk`: rejecting Track-B bases
+     (`dm-kl` / `dm-fourier`) under linear MVM (`--wfs-recon mvm`).
+  3. Live `mfilt` + `mlt-cmodes` 40 nm pure white-noise null gate (<= 1.01x noise
+     amplification and zero spurious AR(P) notch activation).
+  4. Live bumpless mid-run `Q` rotation swap with mandatory `AR(48)` history ring
+     re-projection (`H_new = T H_old`) + strict outer `modevalOL` invariance (<1e-4).
+  5. Live narrowband multi-mode vibration rejection via `mlt-cmodes` + `mfilt`
+     achieving >= 15% residual WFE reduction on correlated telescope vibrations.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+from astropy.io import fits
+
+CACAO_WORK_ROOT = Path(__file__).resolve().parent.parent
+SIM_SCRIPT = CACAO_WORK_ROOT / "benches" / "ao3k_scexao" / "sim-ao3k-scexao.milk"
+
+
+def _have_bin(name: str) -> bool:
+    return shutil.which(name) is not None
+
+
+def _make_private_env(shm_dir: Path) -> dict[str, str]:
+    proc_dir = shm_dir / "proc"
+    proc_dir.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    env["MILK_SHM_DIR"] = str(shm_dir)
+    env["MILK_SHM_DIR_ALT"] = str(shm_dir)
+    env["MILK_PROC_DIR"] = str(proc_dir)
+    return env
+
+
+def _make_subaru_dm_mask(n: int = 32, r_out: float = 14.5, r_in: float = 4.5) -> np.ndarray:
+    yy, xx = np.indices((n, n), dtype=np.float64)
+    cy = 0.5 * (n - 1)
+    cx = 0.5 * (n - 1)
+    rr = np.hypot(xx - cx, yy - cy)
+    mask = (rr <= r_out) & (rr >= r_in)
+    # Carve thin Subaru V-spiders (51.75 deg)
+    slope = np.tan(np.deg2rad(51.75))
+    dx = np.abs(xx - cx)
+    dy = np.abs(yy - cy)
+    dist_sp = np.abs(dy - slope * dx) / np.sqrt(1.0 + slope * slope)
+    mask &= dist_sp > 0.65
+    return mask.astype(np.float32)
+
+
+def _run_mkdmmodes(
+    workdir: Path,
+    mask_name: str,
+    out_name: str,
+    basis: str,
+    nbmode: int,
+    null_petals: bool,
+    env: dict[str, str],
+) -> None:
+    fps_name = f"t19_mkdm_{basis.replace('-', '_')}_{int(null_petals)}"
+    try:
+        subprocess.run(
+            ["milk-fps-rm", "-f", "-q", "--ignore-missing", fps_name],
+            cwd=workdir,
+            env=env,
+            check=False,
+        )
+        subprocess.run(
+            ["milk-fps-init", "-q", fps_name, "cacao-fpsexec-cacaocc-mkdmmodes"],
+            cwd=workdir,
+            env=env,
+            check=True,
+        )
+        subprocess.run(
+            [
+                "milk-fps-set",
+                "-q",
+                f"{fps_name}.indmmask={mask_name}",
+                f"{fps_name}.outcmdm={out_name}",
+                f"{fps_name}.basis={basis}",
+                f"{fps_name}.nbmode={nbmode}",
+                f"{fps_name}.pin_tt=ON",
+                f"{fps_name}.null_petals={'ON' if null_petals else 'OFF'}",
+                f"{fps_name}.procinfo.loopcntMax=1",
+            ],
+            cwd=workdir,
+            env=env,
+            check=True,
+        )
+        subprocess.run(["milk-fps-runstart", "-q", fps_name], cwd=workdir, env=env, check=True)
+        subprocess.run(["milk-fps-wait", "-q", "-t", "60", fps_name], cwd=workdir, env=env, check=True)
+    finally:
+        subprocess.run(
+            ["milk-fps-rm", "-f", "-q", "--ignore-missing", fps_name],
+            cwd=workdir,
+            env=env,
+            check=False,
+        )
+
+
+@pytest.mark.skipif(not _have_bin("cacao-fpsexec-cacaocc-mkdmmodes"), reason="mkdmmodes not built")
+@pytest.mark.parametrize("basis", ["dm-kl", "dm-fourier"])
+@pytest.mark.parametrize("null_petals", [False, True])
+def test_mkdmmodes_orthogonality_and_petals(tmp_path: Path, basis: str, null_petals: bool) -> None:
+    env = _make_private_env(tmp_path / "shm")
+    mask = _make_subaru_dm_mask(n=32)
+    mask_name = "dmmask.fits"
+    out_name = f"CM_{basis}_{int(null_petals)}.fits"
+    fits.writeto(tmp_path / mask_name, mask, overwrite=True)
+
+    nbmode = 120
+    _run_mkdmmodes(
+        tmp_path,
+        mask_name=mask_name,
+        out_name=out_name,
+        basis=basis,
+        nbmode=nbmode,
+        null_petals=null_petals,
+        env=env,
+    )
+    out_p = tmp_path / out_name
+    assert out_p.is_file()
+
+    cube = np.asarray(fits.getdata(out_p), dtype=np.float64)
+    hdr = fits.getheader(out_p)
+    assert cube.shape == (nbmode, 32, 32)
+    assert hdr["CMBASIS"].strip() == basis
+
+    act = mask > 0.5
+    n_act = int(act.sum())
+    V = cube[:, act]  # (nbmode, n_act)
+
+    # 1. Exact zero piston (<1e-5) and exact unit pupil RMS (=1.0000)
+    means = np.abs(V.mean(axis=1))
+    rms = np.sqrt(np.mean(V * V, axis=1))
+    assert means.max() < 1.0e-5, f"Piston leakage: {means.max()}"
+    assert np.allclose(rms, 1.0, atol=1.0e-5), f"RMS range: {rms.min()}..{rms.max()}"
+
+    # 2. Exact DM orthogonality and unit condition number
+    G = (V @ V.T) / float(n_act)
+    off = np.abs(G - np.eye(nbmode))
+    assert off.max() < 1.0e-5, f"Max off-diag DM overlap = {off.max()}"
+    svals = np.linalg.svd(V / np.sqrt(n_act), compute_uv=False)
+    assert (svals[0] / svals[-1]) < 1.001
+
+    # 3. Modes 0 and 1 pinned to pure X-tilt and Y-tilt
+    yy, xx = np.indices((32, 32), dtype=np.float64)
+    tx = (xx - 15.5)[act]
+    ty = (yy - 15.5)[act]
+    tx = (tx - tx.mean()) / np.linalg.norm(tx - tx.mean())
+    ty = (ty - ty.mean()) / np.linalg.norm(ty - ty.mean())
+    c0 = float(np.dot(V[0] / np.linalg.norm(V[0]), tx))
+    c1 = float(np.dot(V[1] / np.linalg.norm(V[1]), ty))
+    assert c0 > 0.9999, f"Mode 0 not pure X-tilt (corr={c0})"
+    assert c1 > 0.9999, f"Mode 1 not pure Y-tilt (corr={c1})"
+
+    # 4. Exact Subaru V-spider petal nulling when requested
+    if null_petals:
+        slope = np.tan(np.deg2rad(51.75))
+        dx = xx - 15.5
+        dy = yy - 15.5
+        qe = (dx >= 0.0) & (np.abs(dy) < slope * dx)
+        qw = (dx < 0.0) & (np.abs(dy) < slope * (-dx))
+        qn = (dy >= 0.0) & (~qe) & (~qw)
+        qs = (dy < 0.0) & (~qe) & (~qw)
+        tt = np.column_stack([np.ones(n_act), tx, ty])
+        u_tt, _, _ = np.linalg.svd(tt, full_matrices=False)
+        q4 = np.column_stack([qe[act], qn[act], qw[act], qs[act]]).astype(np.float64)
+        q_orth = q4 - u_tt @ (u_tt.T @ q4)
+        u_p, s_p, _ = np.linalg.svd(q_orth, full_matrices=False)
+        u_p = u_p[:, s_p > 1e-6 * s_p[0]]
+        pet_leak = np.max(np.abs((V / np.sqrt(n_act)) @ u_p))
+        assert pet_leak < 1.0e-5, f"Petal leakage under null_petals=ON: {pet_leak}"
+
+
+@pytest.mark.parametrize("bad_basis", ["dm-kl", "dm-fourier"])
+def test_mvm_fail_fast_interlock(tmp_path: Path, bad_basis: str) -> None:
+    proc = subprocess.run(
+        [
+            str(SIM_SCRIPT),
+            "--wfs-recon",
+            "mvm",
+            "--cm-basis",
+            bad_basis,
+            "--outdir",
+            str(tmp_path / "out"),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc.returncode == 2, f"Expected exit 2, got {proc.returncode}: {proc.stdout}\n{proc.stderr}"
+    combined = (proc.stdout + "\n" + proc.stderr).lower()
+    assert "mvm" in combined and bad_basis in combined
+
+
+CMODES_LOCKSTEP_DRIVER_C = r"""
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include "ImageStreamIO/ImageStreamIO.h"
+
+/* Args: <prefix> <nbmode> <nstep> <delay> <sleep_us_every_tb> <tbuff> <turb.bin> <res.bin> <dm.bin> <ol.bin> */
+int main(int argc, char **argv)
+{
+    if (argc < 11) {
+        fprintf(stderr, "usage: %s pfx nb nstep delay pause_us tbuff turb res dm ol\n", argv[0]);
+        return 2;
+    }
+    const char *pfx   = argv[1];
+    uint32_t    nb    = (uint32_t) atoi(argv[2]);
+    uint32_t    nstep = (uint32_t) atoi(argv[3]);
+    uint32_t    delay = (uint32_t) atoi(argv[4]);
+    int         p_us  = atoi(argv[5]);
+    uint32_t    tbuff = (uint32_t) atoi(argv[6]);
+
+    char nwfs[128], ndm[128], nol[128];
+    snprintf(nwfs, sizeof(nwfs), "%smodevalWFS", pfx);
+    snprintf(ndm, sizeof(ndm), "%smodevalDM", pfx);
+    snprintf(nol, sizeof(nol), "%smodevalOL", pfx);
+
+    IMAGE im_wfs, im_dm, im_ol;
+    if (ImageStreamIO_read_sharedmem_image_toIMAGE(nwfs, &im_wfs) != 0) return 10;
+    if (ImageStreamIO_read_sharedmem_image_toIMAGE(ndm, &im_dm) != 0) return 11;
+    if (ImageStreamIO_read_sharedmem_image_toIMAGE(nol, &im_ol) != 0) return 12;
+
+    int sem_dm = ImageStreamIO_getsemwaitindex(&im_dm, -1);
+    int sem_ol = ImageStreamIO_getsemwaitindex(&im_ol, -1);
+    ImageStreamIO_semflush(&im_dm, sem_dm);
+    ImageStreamIO_semflush(&im_ol, sem_ol);
+
+    size_t tot = (size_t) nstep * nb;
+    float *turb = (float *) malloc(sizeof(float) * tot);
+    float *res  = (float *) calloc(tot, sizeof(float));
+    float *dm   = (float *) calloc(tot, sizeof(float));
+    float *ol   = (float *) calloc(tot, sizeof(float));
+    float *hist = (float *) calloc((size_t) (nstep + delay + 4u) * nb, sizeof(float));
+    if (!turb || !res || !dm || !ol || !hist) return 13;
+
+    FILE *ft = fopen(argv[7], "rb");
+    if (!ft || fread(turb, sizeof(float), tot, ft) != tot) return 14;
+    fclose(ft);
+
+    for (uint32_t t = 0; t < nstep; t++) {
+        uint64_t c_dm0 = im_dm.md[0].cnt0;
+        uint64_t c_ol0 = im_ol.md[0].cnt0;
+        float *w = im_wfs.array.F;
+        im_wfs.md[0].write = 1;
+        for (uint32_t m = 0; m < nb; m++) {
+            float v = turb[(size_t) t * nb + m] + hist[(size_t) t * nb + m];
+            w[m] = v;
+            res[(size_t) t * nb + m] = v;
+        }
+        im_wfs.md[0].cnt0++;
+        im_wfs.md[0].write = 0;
+        ImageStreamIO_sempost(&im_wfs, -1);
+
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_sec += 2;
+        while (im_dm.md[0].cnt0 <= c_dm0) {
+            if (ImageStreamIO_semtimedwait(&im_dm, sem_dm, &ts) != 0) return 20;
+        }
+        while (im_ol.md[0].cnt0 <= c_ol0) {
+            if (ImageStreamIO_semtimedwait(&im_ol, sem_ol, &ts) != 0) return 21;
+        }
+        /* Wait briefly if loopZERO posted imgout before the same-frame loopON write completed */
+        while (im_dm.md[0].write != 0 || im_ol.md[0].write != 0) {
+            usleep(1);
+        }
+
+        memcpy(&dm[(size_t) t * nb], im_dm.array.F, sizeof(float) * nb);
+        memcpy(&ol[(size_t) t * nb], im_ol.array.F, sizeof(float) * nb);
+        memcpy(&hist[(size_t) (t + delay) * nb], im_dm.array.F, sizeof(float) * nb);
+
+        if (p_us > 0 && tbuff > 0 && ((t + 1u) % tbuff) == 0u) {
+            usleep((useconds_t) p_us);
+        }
+    }
+
+    FILE *f1 = fopen(argv[8], "wb");
+    FILE *f2 = fopen(argv[9], "wb");
+    FILE *f3 = fopen(argv[10], "wb");
+    if (!f1 || !f2 || !f3) return 22;
+    fwrite(res, sizeof(float), tot, f1);
+    fwrite(dm, sizeof(float), tot, f2);
+    fwrite(ol, sizeof(float), tot, f3);
+    fclose(f1);
+    fclose(f2);
+    fclose(f3);
+
+    free(hist);
+    free(ol);
+    free(dm);
+    free(res);
+    free(turb);
+    return 0;
+}
+"""
+
+
+def _compile_driver(tmp_path: Path) -> Path:
+    milk_root = os.environ.get("MILK_INSTALL_ROOT", "")
+    assert milk_root, "MILK_INSTALL_ROOT must be set (source env.sh)"
+    src = tmp_path / "cmodes_driver.c"
+    exe = tmp_path / "cmodes_driver"
+    src.write_text(CMODES_LOCKSTEP_DRIVER_C, encoding="utf-8")
+    inc = Path(milk_root) / "include"
+    lib = Path(milk_root) / "lib"
+    subprocess.run(
+        [
+            "gcc",
+            "-O2",
+            str(src),
+            "-o",
+            str(exe),
+            f"-I{inc}",
+            f"-I{inc / 'ImageStreamIO'}",
+            f"-L{lib}",
+            f"-Wl,-rpath,{lib}",
+            "-lImageStreamIO",
+            "-lpthread",
+            "-lm",
+        ],
+        check=True,
+    )
+    return exe
+
+
+@pytest.mark.skipif(
+    not (_have_bin("cacao-fpsexec-mfilt") and _have_bin("milk-fpsexec-mlt-cmodes")),
+    reason="mfilt or mlt-cmodes not built",
+)
+def test_cmodes_live_whitenoise_bumpless_and_vibration(tmp_path: Path) -> None:
+    """End-to-end live SHM verification of mfilt + mlt-cmodes across 3 gates:
+      Gate A: 40 nm pure white-noise null safety (<= 1.01x amp, 0 active notches)
+      Gate B: Bumpless mid-run Q rotation swap with AR(48) history re-projection
+              and strict outer modevalOL invariance (< 1e-4)
+      Gate C: Correlated multi-mode narrowband vibration rejection (>= 15% WFE drop)
+    """
+    env = _make_private_env(tmp_path / "shm")
+    driver = _compile_driver(tmp_path)
+
+    loop_idx = 79
+    pfx = f"aol{loop_idx}_"
+    mfilt_fps = f"mfilt-{loop_idx}"
+    cm_fps = f"cmodes-{loop_idx}"
+    NB = 48
+    M_ROT = 32
+    P_ORD = 48
+    TBUFF = 128
+
+    def _cleanup() -> None:
+        for fps in (cm_fps, mfilt_fps):
+            subprocess.run(["milk-fps-runstop", "-q", fps], env=env, check=False)
+            subprocess.run(["milk-fps-rm", "-f", "-q", "--ignore-missing", fps], env=env, check=False)
+        subprocess.run(
+            ["milk-stream-rm", "-r", "-f", "-q", "--ignore-missing", f"^{pfx}"],
+            env=env,
+            check=False,
+        )
+
+    _cleanup()
+    try:
+        # Create WFS modal input stream via cacao-cli @calc
+        subprocess.run(
+            ["cacao-cli", "-q"],
+            input=f'@calc "@S:{pfx}modevalWFS = zeros({NB}, 1)"\nexit\n',
+            text=True,
+            env=env,
+            check=True,
+        )
+        subprocess.run(["milk-fps-init", "-q", mfilt_fps, "cacao-fpsexec-mfilt"], env=env, check=True)
+        subprocess.run(
+            [
+                "milk-fps-set",
+                "-q",
+                f"{mfilt_fps}.AOloopindex={loop_idx}",
+                f"{mfilt_fps}.inmval={pfx}modevalWFS",
+                f"{mfilt_fps}.outmval={pfx}modevalDM",
+                f"{mfilt_fps}.loopgain=0.30",
+                f"{mfilt_fps}.loopmult=0.98",
+                f"{mfilt_fps}.looplimit=2.0",
+                f"{mfilt_fps}.comp.OLmodes=ON",
+                f"{mfilt_fps}.comp.WFSfact=1.0",
+                f"{mfilt_fps}.comp.latencyhardwfr=1.0",
+                f"{mfilt_fps}.comp.latencysoftwfr=1.0",
+                f"{mfilt_fps}.comp.tbuff=ON",
+                f"{mfilt_fps}.comp.tbuffsize={TBUFF}",
+                f"{mfilt_fps}.cmodes.nbmode={M_ROT}",
+                f"{mfilt_fps}.cmodes.nbnotch=8",
+                f"{mfilt_fps}.cmodes.notch_order={P_ORD}",
+                f"{mfilt_fps}.cmodes.max_notch=0.20",
+                f"{mfilt_fps}.cmodes.enable=OFF",
+                f"{mfilt_fps}.cmodes.notch_enable=OFF",
+                f"{mfilt_fps}.loopON=ON",
+                f"{mfilt_fps}.procinfo.loopcntMax=-1",
+                f"{mfilt_fps}.procinfo.triggermode=3",
+                f"{mfilt_fps}.procinfo.triggersname={pfx}modevalWFS",
+            ],
+            env=env,
+            check=True,
+        )
+        subprocess.run(["milk-fps-runstart", "-q", mfilt_fps], env=env, check=True)
+        subprocess.run(
+            ["milk-stream-wait", "-q", "-t", "15", f"{pfx}modevalDM", f"{pfx}modevalOL_buff"],
+            env=env,
+            check=True,
+        )
+
+        # Launch async mlt-cmodes solver
+        subprocess.run(["milk-fps-init", "-q", cm_fps, "milk-fpsexec-mlt-cmodes"], env=env, check=True)
+        subprocess.run(
+            [
+                "milk-fps-set",
+                "-q",
+                f"{cm_fps}.AOloopindex={loop_idx}",
+                f"{cm_fps}.inol={pfx}modevalOL_buff",
+                f"{cm_fps}.inwfs={pfx}modevalWFS_buff",
+                f"{cm_fps}.inpfres=none",
+                f"{cm_fps}.inpfstat=none",
+                f"{cm_fps}.inrecvar=none",
+                f"{cm_fps}.nbmode={M_ROT}",
+                f"{cm_fps}.nbnotch=8",
+                f"{cm_fps}.notch_order={P_ORD}",
+                f"{cm_fps}.win_frames=1024",
+                f"{cm_fps}.min_frames=512",
+                f"{cm_fps}.update_stride=1",
+                f"{cm_fps}.fs_hz=1000.0",
+                f"{cm_fps}.latency_fr=2.0",
+                f"{cm_fps}.cl_hp_hz=20.0",
+                f"{cm_fps}.vib_snr_db=6.0",
+                f"{cm_fps}.oos_gain_min=0.05",
+                f"{cm_fps}.min_swap_sec=0.05",
+                f"{cm_fps}.swap_thresh=0.02",
+                f"{cm_fps}.procinfo.loopcntMax=-1",
+                f"{cm_fps}.procinfo.triggermode=3",
+                f"{cm_fps}.procinfo.triggersname={pfx}modevalOL_buff",
+            ],
+            env=env,
+            check=True,
+        )
+        subprocess.run(["milk-fps-runstart", "-q", cm_fps], env=env, check=True)
+        subprocess.run(
+            ["milk-stream-wait", "-q", "-t", "15", f"{pfx}cmodes_Q", f"{pfx}cmodes_params"],
+            env=env,
+            check=True,
+        )
+
+        def run_sequence(
+            turb: np.ndarray, tag: str, pause_us: int = 15000
+        ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+            tb = tmp_path / f"{tag}_turb.bin"
+            rb = tmp_path / f"{tag}_res.bin"
+            db = tmp_path / f"{tag}_dm.bin"
+            ob = tmp_path / f"{tag}_ol.bin"
+            np.ascontiguousarray(turb, dtype=np.float32).tofile(tb)
+            subprocess.run(
+                [
+                    str(driver),
+                    pfx,
+                    str(NB),
+                    str(turb.shape[0]),
+                    "2",
+                    str(pause_us),
+                    str(TBUFF),
+                    str(tb),
+                    str(rb),
+                    str(db),
+                    str(ob),
+                ],
+                env=env,
+                check=True,
+                timeout=30,
+            )
+            res = np.fromfile(rb, dtype=np.float32).reshape(turb.shape)
+            dm = np.fromfile(db, dtype=np.float32).reshape(turb.shape)
+            ol = np.fromfile(ob, dtype=np.float32).reshape(turb.shape)
+            return res, dm, ol
+
+        def fps_get(key: str) -> str:
+            import re
+
+            fps_name, sub = key.split(".", 1)
+            out = subprocess.check_output(["milk-fps-info", fps_name], env=env, text=True)
+            clean = re.sub(r"\x1b\[[0-9;]*m", "", out)
+            for line in clean.splitlines():
+                parts = line.split()
+                for idx, tok in enumerate(parts):
+                    if tok in (sub, "." + sub) and idx + 2 < len(parts):
+                        return parts[idx + 2]
+            raise KeyError(f"FPS key {key} not found in milk-fps-info {fps_name}:\n{clean}")
+
+        # --- GATE A: 40 nm pure white noise null test ---
+        rng = np.random.default_rng(12345)
+        sig_m = 0.020 / np.sqrt(NB)  # 40 nm OPD total = 0.020 um DM total
+        wn_turb = rng.normal(0.0, sig_m, size=(1536, NB)).astype(np.float32)
+
+        subprocess.run(["milk-fps-set", "-q", f"{mfilt_fps}.loopZERO=ON"], env=env, check=True)
+        res_off, _, _ = run_sequence(wn_turb, "wn_off", pause_us=0)
+        rms_off = float(np.sqrt(np.mean(np.sum(res_off[640:] ** 2, axis=1))))
+
+        subprocess.run(
+            [
+                "milk-fps-set",
+                "-q",
+                f"{cm_fps}.reset_hist=ON",
+                f"{mfilt_fps}.loopZERO=ON",
+                f"{mfilt_fps}.cmodes.enable=ON",
+                f"{mfilt_fps}.cmodes.notch_enable=ON",
+            ],
+            env=env,
+            check=True,
+        )
+        res_on, _, _ = run_sequence(wn_turb, "wn_on", pause_us=20000)
+        time.sleep(0.15)
+        rms_on = float(np.sqrt(np.mean(np.sum(res_on[640:] ** 2, axis=1))))
+        ratio = rms_on / max(rms_off, 1e-12)
+        n_act_wn = int(fps_get(f"{cm_fps}.out.n_notch_active"))
+        print(f"[Gate A] White-noise ratio={ratio:.5f} (limit 1.01), active_notches={n_act_wn}")
+        assert ratio <= 1.01, f"White-noise amplification violated: {ratio:.4f} > 1.01"
+        assert n_act_wn == 0, f"Spurious AR notch activated on pure white noise: {n_act_wn}"
+
+        # --- GATE B & C: Correlated multi-mode narrowband vibration + bumpless live Q swap ---
+        n_vib = 2560
+        t_ax = np.arange(n_vib, dtype=np.float64) / 1000.0
+        v1 = np.zeros(NB, dtype=np.float64)
+        v2 = np.zeros(NB, dtype=np.float64)
+        v1[:16] = np.cos(np.linspace(0.0, 2.3, 16))
+        v1 /= np.linalg.norm(v1)
+        v2[4:24] = np.sin(np.linspace(0.3, 3.1, 20))
+        v2 -= np.dot(v2, v1) * v1
+        v2 /= np.linalg.norm(v2)
+
+        turb_v = np.zeros((n_vib, NB), dtype=np.float64)
+        for m in range(NB):
+            e = rng.normal(0.0, 0.002, size=n_vib)
+            for t in range(1, n_vib):
+                turb_v[t, m] = 0.96 * turb_v[t - 1, m] + e[t]
+        vib_sig = (
+            np.outer(0.035 * np.sin(2.0 * np.pi * 31.2 * t_ax), v1)
+            + np.outer(0.025 * np.sin(2.0 * np.pi * 49.3 * t_ax + 0.7), v2)
+        )
+        turb_v = (turb_v + vib_sig).astype(np.float32)
+
+        # Baseline: CMODES OFF
+        subprocess.run(
+            [
+                "milk-fps-set",
+                "-q",
+                f"{mfilt_fps}.cmodes.enable=OFF",
+                f"{mfilt_fps}.cmodes.notch_enable=OFF",
+                f"{mfilt_fps}.loopZERO=ON",
+            ],
+            env=env,
+            check=True,
+        )
+        res_v_off, _, ol_v_off = run_sequence(turb_v, "vib_off", pause_us=0)
+        wfe_off = float(np.sqrt(np.mean(np.sum(res_v_off[1400:] ** 2, axis=1))))
+
+        # CMODES ON (live mid-run Q swap + AR(48) history re-projection)
+        subprocess.run(
+            [
+                "milk-fps-set",
+                "-q",
+                f"{cm_fps}.reset_hist=ON",
+                f"{mfilt_fps}.loopZERO=ON",
+                f"{mfilt_fps}.cmodes.enable=ON",
+                f"{mfilt_fps}.cmodes.notch_enable=ON",
+            ],
+            env=env,
+            check=True,
+        )
+        res_v_on, dm_v_on, ol_v_on = run_sequence(turb_v, "vib_on", pause_us=25000)
+        time.sleep(0.15)
+        wfe_on = float(np.sqrt(np.mean(np.sum(res_v_on[1400:] ** 2, axis=1))))
+
+        swaps = int(fps_get(f"{mfilt_fps}.cmodes.swaps"))
+        k_cl = int(fps_get(f"{cm_fps}.out.k_cl"))
+        n_notch = int(fps_get(f"{cm_fps}.out.n_notch_active"))
+        max_db = float(fps_get(f"{cm_fps}.out.max_vib_db"))
+        vr_pct = float(fps_get(f"{cm_fps}.out.notch_vr_pct"))
+        orth_err = float(fps_get(f"{mfilt_fps}.cmodes.orth_err"))
+
+        ol_diff = float(np.sqrt(np.mean(np.sum((ol_v_on[1400:] - ol_v_off[1400:]) ** 2, axis=1))))
+        dm_step_rms = np.sqrt(np.sum(np.diff(dm_v_on[400:], axis=0) ** 2, axis=1))
+        med_step = float(np.median(dm_step_rms))
+        max_step = float(np.max(dm_step_rms))
+        red_pct = 100.0 * (wfe_off - wfe_on) / max(wfe_off, 1e-12)
+
+        print(
+            f"[Gate B/C] swaps={swaps} orth_err={orth_err:.2e} k_cl={k_cl} notch={n_notch} "
+            f"max_db={max_db:.1f}dB vr={vr_pct:.1f}% ol_diff={ol_diff:.2e} "
+            f"dm_step(med/max)={med_step:.4f}/{max_step:.4f}um WFE_red={red_pct:.2f}%"
+        )
+
+        assert swaps >= 1, f"Expected >= 1 live atomic Q swap, got {swaps}"
+        assert orth_err < 1.0e-3, f"High orthogonality error: {orth_err}"
+        assert ol_diff < 1.0e-4, f"Outer modevalOL drifted under CMODES rotation: {ol_diff}"
+        assert max_step < max(0.055, 4.0 * med_step), (
+            f"Swap transient spike: max_step={max_step:.4f} um vs med={med_step:.4f} um"
+        )
+        assert red_pct >= 15.0, (
+            f"Expected >= 15% vibration WFE cut, got {red_pct:.2f}% "
+            f"(off={wfe_off:.5f}, on={wfe_on:.5f})"
+        )
+    finally:
+        _cleanup()

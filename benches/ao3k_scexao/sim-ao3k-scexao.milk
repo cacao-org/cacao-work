@@ -124,6 +124,30 @@ MODALOPT_PF_PRIOR_W="0.0"
 MODALOPT_APPLY_PFMIX="1"
 MODALOPT_TAU_FAST="3.0"
 MODALOPT_TAU_FAINT="15.0"
+CM1_BASIS="auto"
+CM2_BASIS="auto"
+CM_L0_DIAM="3.14465"
+CM_NBMODE="0"
+CM_MODE_FRAC="0.88"
+CM_LAP_SIGMA="0.75"
+CMODES_ENABLE="0"
+CMODES_STAGE2="0"
+CMODES_ROT_INT="0"
+CMODES_NOTCH="1"
+CMODES_NBMODE="128"
+CMODES_NBNOTCH="16"
+CMODES_ORDER="96"
+CMODES_MAX_NOTCH="0.15"
+CMODES_CL_HP_HZ="8.0"
+CMODES_VIB_SNR_DB="6.0"
+CMODES_OOS_MIN="0.03"
+CMODES_AR_REG="0.02"
+CMODES_WHITEN="0"
+CMODES_PSOL_PCA="0"
+CMODES_WIN_FRAMES="4096"
+CMODES_MIN_FRAMES="1024"
+CMODES_SWAP_THRESH="0.08"
+CMODES_MIN_SWAP_SEC="6.0"
 NBLOOP="1"
 RUN_SELFRM="1"
 SELFRM_MODES="256"
@@ -343,6 +367,28 @@ Options:
   --modalopt-pf-mix-max2 <f> Stage-2 max predictive mix mu (def: min(mu_max, 0.75))
   --modalopt-pf-prior <f> Faint-mode eofPFmat->IIR prior weight (def: ${MODALOPT_PF_PRIOR_W})
   --no-modalopt-pfmix Let modalopt tune (gain, leak) only without writing mPFmixfact
+  --cm-basis <m>      Outer control mode basis: auto, wfs-orth, dm-kl, dm-fourier (def: ${CM1_BASIS})
+  --cm1-basis <m>     Stage-1 outer control mode basis override
+  --cm2-basis <m>     Stage-2 outer control mode basis override
+  --cm-l0-diam <f>    von Karman L0/D ratio for dm-kl Track-B basis (def: ${CM_L0_DIAM})
+  --cm-nbmode <n>     Track-B mode count override (0 = auto 88% of active DM actuators)
+  --cmodes            Enable decoupled inner CMODES rotation + selective AR(P) vibration notch
+  --no-cmodes         Disable decoupled inner CMODES
+  --cmodes-stage2     Also enable decoupled inner CMODES on Stage 2 (2 kHz)
+  --no-cmodes-stage2  Disable CMODES on Stage 2
+  --cmodes-modes <n>  Inner rotated subspace size M_rot (max 256, def: ${CMODES_NBMODE})
+  --cmodes-notch <n>  Max rotated channels eligible for AR(P) notch (def: ${CMODES_NBNOTCH})
+  --cmodes-order <n>  AR(P) notch tap depth P (1..128, def: ${CMODES_ORDER})
+  --cmodes-max-notch <f> Per-mode notch delta clamp [um DM] (def: ${CMODES_MAX_NOTCH})
+  --cmodes-hp-hz <f>  H1hp high-pass cutoff [Hz] for CL-PCA (0=H1 full-band, def: ${CMODES_CL_HP_HZ})
+  --cmodes-vib-db <f> Narrowband spectral-line threshold [dB] (def: ${CMODES_VIB_SNR_DB})
+  --cmodes-oos-min <f> Min Fold-2 OOS fractional MSE reduction (def: ${CMODES_OOS_MIN})
+  --cmodes-ar-reg <f> Relative trace ridge for AR(P) notch solve (def: ${CMODES_AR_REG})
+  --cmodes-win <n>    Sliding telemetry window length [frames] (def: ${CMODES_WIN_FRAMES})
+  --cmodes-min <n>    Min frames before first CMODES solve (def: ${CMODES_MIN_FRAMES})
+  --no-cmodes-notch   Disable inner AR(P) notch while keeping inner Q rotation
+  --no-cmodes-whiten  Disable bounded noise whitening in CMODES (pure orthogonal Q)
+  --no-cmodes-psol-pca Disable shrunk PSOL-PCA complement (rotate CL-PCA vibration modes only)
   --nbloop <int>      Hadamard RM averaging cycles per stage (default: ${NBLOOP})
   --selfrm-modes <n>  Max modes probed in selfRM (default: ${SELFRM_MODES})
   --selfrm-iter <n>   On-sky selfRM averaging iterations (default: ${SELFRM_ONSKY_ITER})
@@ -632,7 +678,7 @@ apply_sim_preset() {
                 PF_MGAIN_EXP2="0.44"
                 PF_BLEND_MODE="parallel"
                 MODALOPT="1"
-                MODALOPT_ALPHA_MIN="0.85"
+                MODALOPT_ALPHA_MIN="0.75"
                 MODALOPT_ALPHA_MAX="0.9995"
                 MODALOPT_G_MIN="0.005"
                 MODALOPT_G_MAX="0.80"
@@ -650,7 +696,7 @@ apply_sim_preset() {
                 FFT_THREADS="8"
                 FFT_HOTSTART="1"
                 FFT_REG_MODE="1"
-                FFT_LAM_NULL="0.35"
+                FFT_LAM_NULL="0.55"
                 FFT_FAINT_NOISE_MAX="0.0"
                 FFT_WS_JACOBI="2"
                 FFT_WS_EMA="0.0"
@@ -677,8 +723,12 @@ apply_sim_preset() {
                 OUT_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_scexao_2stage_fourier_rnull_mopt"
                 SAVE_RM_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_scexao_rm"
                 DM1_CLIP_DIFF_MAX="0.60"
+                CM_LAP_SIGMA="0.75"
+                CMODES_ENABLE="1"
+                CMODES_STAGE2="1"
                 if [[ "${pname_upper}" == "DEFAULT" ]]; then
                     FFT_HOTSTART="0"
+                    CM_MODE_FRAC="0.94"
                 elif [[ "${pname_upper}" == "DEFAULT-BRIGHT" ]]; then
                     STAR_MAG="6.0"
                     OUT_DIR="${CACAO_WORK_ROOT:-.}/_work/default-bright"
@@ -750,7 +800,7 @@ apply_sim_preset() {
                 FFT_THREADS="8"
                 FFT_HOTSTART="1"
                 FFT_REG_MODE="1"
-                FFT_LAM_NULL="0.35"
+                FFT_LAM_NULL="0.55"
                 FFT_FAINT_NOISE_MAX="0.0"
                 FFT_WS_JACOBI="2"
                 FFT_WS_EMA="0.0"
@@ -904,6 +954,35 @@ while (( $# > 0 )); do
         --modalopt-pf-mix-max2) MODALOPT_PF_MIX_MAX2="$2"; shift 2 ;;
         --modalopt-pf-prior)    MODALOPT_PF_PRIOR_W="$2"; shift 2 ;;
         --no-modalopt-pfmix)   MODALOPT_APPLY_PFMIX="0"; shift ;;
+        --cm-basis)            CM1_BASIS="$2"; CM2_BASIS="$2"; shift 2 ;;
+        --cm1-basis)           CM1_BASIS="$2"; shift 2 ;;
+        --cm2-basis)           CM2_BASIS="$2"; shift 2 ;;
+        --cm-l0-diam)          CM_L0_DIAM="$2"; shift 2 ;;
+        --cm-nbmode)           CM_NBMODE="$2"; shift 2 ;;
+        --cm-mode-frac)        CM_MODE_FRAC="$2"; shift 2 ;;
+        --cm-lap-sigma)        CM_LAP_SIGMA="$2"; shift 2 ;;
+        --cmodes)              CMODES_ENABLE="1"; shift ;;
+        --no-cmodes)           CMODES_ENABLE="0"; shift ;;
+        --cmodes-stage2)       CMODES_STAGE2="1"; shift ;;
+        --no-cmodes-stage2)    CMODES_STAGE2="0"; shift ;;
+        --cmodes-rot-int)      CMODES_ROT_INT="1"; shift ;;
+        --no-cmodes-rot-int)   CMODES_ROT_INT="0"; shift ;;
+        --cmodes-modes)        CMODES_NBMODE="$2"; shift 2 ;;
+        --cmodes-notch)        CMODES_NBNOTCH="$2"; shift 2 ;;
+        --cmodes-order)        CMODES_ORDER="$2"; shift 2 ;;
+        --cmodes-max-notch)    CMODES_MAX_NOTCH="$2"; shift 2 ;;
+        --cmodes-hp-hz)        CMODES_CL_HP_HZ="$2"; shift 2 ;;
+        --cmodes-vib-db)       CMODES_VIB_SNR_DB="$2"; shift 2 ;;
+        --cmodes-oos-min)      CMODES_OOS_MIN="$2"; shift 2 ;;
+        --cmodes-ar-reg)       CMODES_AR_REG="$2"; shift 2 ;;
+        --cmodes-win)          CMODES_WIN_FRAMES="$2"; shift 2 ;;
+        --cmodes-min)          CMODES_MIN_FRAMES="$2"; shift 2 ;;
+        --cmodes-min-swap)     CMODES_MIN_SWAP_SEC="$2"; shift 2 ;;
+        --no-cmodes-notch)     CMODES_NOTCH="0"; shift ;;
+        --cmodes-whiten)       CMODES_WHITEN="1"; shift ;;
+        --no-cmodes-whiten)    CMODES_WHITEN="0"; shift ;;
+        --cmodes-psol-pca)     CMODES_PSOL_PCA="1"; shift ;;
+        --no-cmodes-psol-pca)  CMODES_PSOL_PCA="0"; shift ;;
         --nbloop)          NBLOOP="$2"; shift 2 ;;
         --selfrm-modes)    SELFRM_MODES="$2"; shift 2 ;;
         --selfrm-iter)     SELFRM_ONSKY_ITER="$2"; shift 2 ;;
@@ -1077,6 +1156,42 @@ if [[ "${BENCH_MODE}" != "fused" && "${BENCH_MODE}" != "modular" ]]; then
     echo "[ao3k-scexao] Invalid --bench-mode '${BENCH_MODE}' (expected fused or modular)" >&2
     exit 2
 fi
+
+# Validate --cm-basis and enforce fail-fast MVM interlock before booting any GPU processes
+for _cm_chk in "${CM1_BASIS}" "${CM2_BASIS}"; do
+    case "${_cm_chk}" in
+        auto|wfs-orth|dm-kl|dm-fourier) ;;
+        *)
+            echo "[ao3k-scexao] Invalid --cm-basis '${_cm_chk}' (expected: auto, wfs-orth, dm-kl, or dm-fourier)" >&2
+            exit 2
+            ;;
+    esac
+done
+if [[ "${WFS1_RECON}" != "fft" ]] && [[ "${CM1_BASIS}" == "dm-kl" || "${CM1_BASIS}" == "dm-fourier" ]]; then
+    echo "[ao3k-scexao] ERROR: Track-B basis '${CM1_BASIS}' is incompatible with Stage-1 linear MVM (--wfs1-recon ${WFS1_RECON}, MODENORM=ON causes cross-talk blowup). Use --cm-basis wfs-orth or --wfs-recon fft." >&2
+    exit 2
+fi
+if (( ENABLE_STAGE2 )) && [[ "${WFS2_RECON}" != "fft" ]] && [[ "${CM2_BASIS}" == "dm-kl" || "${CM2_BASIS}" == "dm-fourier" ]]; then
+    echo "[ao3k-scexao] ERROR: Track-B basis '${CM2_BASIS}' is incompatible with Stage-2 linear MVM (--wfs2-recon ${WFS2_RECON}, MODENORM=ON causes cross-talk blowup). Use --cm2-basis wfs-orth or --wfs2-recon fft." >&2
+    exit 2
+fi
+CM1_BASIS_EFF="${CM1_BASIS}"
+if [[ "${CM1_BASIS_EFF}" == "auto" ]]; then
+    if [[ "${WFS1_RECON}" == "fft" && "${FFT_REG_MODE}" == "1" ]]; then
+        CM1_BASIS_EFF="dm-fourier"
+    else
+        CM1_BASIS_EFF="wfs-orth"
+    fi
+fi
+CM2_BASIS_EFF="${CM2_BASIS}"
+if [[ "${CM2_BASIS_EFF}" == "auto" ]]; then
+    if [[ "${WFS2_RECON}" == "fft" && "${FFT_REG_MODE}" == "1" ]]; then
+        CM2_BASIS_EFF="dm-fourier"
+    else
+        CM2_BASIS_EFF="wfs-orth"
+    fi
+fi
+unset _cm_chk
 MASTER_UNIT="csim_mkbeam"
 [[ "${BENCH_MODE}" == "fused" ]] && MASTER_UNIT="csim_htsim"
 
@@ -1709,9 +1824,9 @@ cleanup_sim() {
     sysmon.stop >/dev/null 2>&1 || true
     cleanup_tlm_loggers
     milk-fps-runstop -q petal-1 vis_tt-2 vistt_log mvalpacer-1 dmpreshaper-01 modalog-1 wl-1 csim_wfstat \
-        pyrwfstlm-1 pyrwfstlm-2 modalopt-1 modalopt-2 >/dev/null 2>&1 || true
+        pyrwfstlm-1 pyrwfstlm-2 modalopt-1 modalopt-2 cmodes-1 cmodes-2 >/dev/null 2>&1 || true
     milk-fps-rm -f -q --ignore-missing petal-1 vis_tt-2 vistt_log mvalpacer-1 dmpreshaper-01 modalog-1 wl-1 csim_wfstat \
-        pyrwfstlm-1 pyrwfstlm-2 modalopt-1 modalopt-2 >/dev/null 2>&1 || true
+        pyrwfstlm-1 pyrwfstlm-2 modalopt-1 modalopt-2 cmodes-1 cmodes-2 >/dev/null 2>&1 || true
     CACAO_LOOPROOTDIR="${STG3_ROOT}" "${LOOP_CTRL}" --stage 3 teardown \
         >/dev/null 2>&1 || true
     CACAO_LOOPROOTDIR="${STG2_ROOT}" "${LOOP_CTRL}" --stage 2 teardown --purge-dm \
@@ -2052,6 +2167,11 @@ CACAO_MODALOPT_TAU_FAST="${MODALOPT_TAU_FAST}" \
 CACAO_MODALOPT_TAU_FAINT="${MODALOPT_TAU_FAINT}" \
 CACAO_MODALOPT_LAM_SLEW="${CACAO_MODALOPT_LAM_SLEW:-${STG1_MODALOPT_LAM_SLEW}}" \
 CACAO_MODALOPT_FRATE_HZ="${WFS1_RATE}.0" \
+CACAO_CMODES_ENABLE="${CMODES_ENABLE}" \
+CACAO_CMODES_NBMODE="${CMODES_NBMODE}" \
+CACAO_CMODES_NBNOTCH="${CMODES_NBNOTCH}" \
+CACAO_CMODES_ORDER="${CMODES_ORDER}" \
+CACAO_CMODES_MAX_NOTCH="${CMODES_MAX_NOTCH}" \
     "${LOOP_CTRL}" --stage 1 deploy
 
 if [[ -n "${DM1_PRESHAPER}" && -f "${DM1_PRESHAPER}" ]]; then
@@ -2140,6 +2260,11 @@ CACAO_MODALOPT_TAU_FAST="${MODALOPT_TAU_FAST}" \
 CACAO_MODALOPT_TAU_FAINT="${MODALOPT_TAU_FAINT}" \
 CACAO_MODALOPT_LAM_SLEW="0.0" \
 CACAO_MODALOPT_FRATE_HZ="2000.0" \
+CACAO_CMODES_ENABLE="${CMODES_STAGE2}" \
+CACAO_CMODES_NBMODE="${CMODES_NBMODE}" \
+CACAO_CMODES_NBNOTCH="${CMODES_NBNOTCH}" \
+CACAO_CMODES_ORDER="${CMODES_ORDER}" \
+CACAO_CMODES_MAX_NOTCH="${CMODES_MAX_NOTCH}" \
     "${LOOP_CTRL}" --stage 2 deploy
 
 CACAO_LOOPROOTDIR="${STG3_ROOT}" \
@@ -2266,6 +2391,11 @@ CACAO_FFT_EOF_BETA="${FFT_EOF_BETA}" \
 CACAO_FFT_CHI2_THR="${FFT_CHI2_THR}" \
 CACAO_FFT_ALPHA_EMA="${FFT_ALPHA_EMA}" \
 CACAO_FFT_PUB_PHI="${FFT_PUB_PHI}" \
+CACAO_CM_BASIS="${CM1_BASIS_EFF}" \
+CACAO_CM_L0_DIAM="${CM_L0_DIAM}" \
+CACAO_CM_NBMODE="${CM_NBMODE}" \
+CACAO_CM_MODE_FRAC="${CM_MODE_FRAC}" \
+CACAO_CM_LAP_SIGMA="${CM_LAP_SIGMA}" \
     "${LOOP_CTRL}" --stage 1 calibrate "${CAL1_ARGS[@]}"
 CACAO_LOOPROOTDIR="${STG1_ROOT}" "${LOOP_CTRL}" --stage 1 zero
 
@@ -2413,6 +2543,11 @@ CACAO_FFT_EOF_BETA="${FFT_EOF_BETA}" \
 CACAO_FFT_CHI2_THR="${FFT_CHI2_THR}" \
 CACAO_FFT_ALPHA_EMA="${FFT_ALPHA_EMA}" \
 CACAO_FFT_PUB_PHI="${FFT_PUB_PHI}" \
+CACAO_CM_BASIS="${CM2_BASIS_EFF}" \
+CACAO_CM_L0_DIAM="${CM_L0_DIAM}" \
+CACAO_CM_NBMODE="${CM_NBMODE}" \
+CACAO_CM_MODE_FRAC="${CM_MODE_FRAC}" \
+CACAO_CM_LAP_SIGMA="${CM_LAP_SIGMA}" \
     "${LOOP_CTRL}" --stage 2 calibrate "${CAL2_ARGS[@]}"
 CACAO_LOOPROOTDIR="${STG2_ROOT}" "${LOOP_CTRL}" --stage 2 zero
 if (( WFS_BIAS && ENABLE_STAGE2 && WFS2_IS_UNMOD )) && [[ ! -f "${STG2_ROOT}/conf/wfsbias_out.fits" ]]; then
@@ -3581,6 +3716,58 @@ if (( MODALOPT )); then
         CACAO_PF_ORDER="${PF_ORDER}" \
         CACAO_PF_BLOCKSIZE="${PF_BLOCKSIZE}" \
             "${LOOP_CTRL}" --stage 2 mopt-on
+    fi
+fi
+
+if (( CMODES_ENABLE )); then
+    echo "[ao3k-scexao]   -> Starting decoupled inner CMODES (Stage 1: M=${CMODES_NBMODE}," \
+         "notch=${CMODES_NBNOTCH}xAR(${CMODES_ORDER}), hp=${CMODES_CL_HP_HZ}Hz," \
+         "vib_db=${CMODES_VIB_SNR_DB}dB, oos_min=${CMODES_OOS_MIN}," \
+         "whiten=${CMODES_WHITEN}, psol_pca=${CMODES_PSOL_PCA}, stg2=${CMODES_STAGE2})..."
+    CACAO_LOOPROOTDIR="${STG1_ROOT}" \
+    CACAO_MODALOPT_FRATE_HZ="${WFS1_RATE}.0" \
+    CACAO_CMODES_ENABLE="1" \
+    CACAO_CMODES_ROT_INT="${CMODES_ROT_INT}" \
+    CACAO_CMODES_NOTCH="${CMODES_NOTCH}" \
+    CACAO_CMODES_NBMODE="${CMODES_NBMODE}" \
+    CACAO_CMODES_NBNOTCH="${CMODES_NBNOTCH}" \
+    CACAO_CMODES_ORDER="${CMODES_ORDER}" \
+    CACAO_CMODES_MAX_NOTCH="${CMODES_MAX_NOTCH}" \
+    CACAO_CMODES_CL_HP_HZ="${CMODES_CL_HP_HZ}" \
+    CACAO_CMODES_VIB_SNR_DB="${CMODES_VIB_SNR_DB}" \
+    CACAO_CMODES_OOS_MIN="${CMODES_OOS_MIN}" \
+    CACAO_CMODES_AR_REG="${CMODES_AR_REG}" \
+    CACAO_CMODES_WHITEN="${CMODES_WHITEN}" \
+    CACAO_CMODES_PSOL_PCA="${CMODES_PSOL_PCA}" \
+    CACAO_CMODES_WIN_FRAMES="${CMODES_WIN_FRAMES}" \
+    CACAO_CMODES_MIN_FRAMES="${CMODES_MIN_FRAMES}" \
+    CACAO_CMODES_SWAP_THRESH="${CMODES_SWAP_THRESH}" \
+    CACAO_CMODES_MIN_SWAP_SEC="${CMODES_MIN_SWAP_SEC}" \
+        "${LOOP_CTRL}" --stage 1 cmodes-on
+    if (( ENABLE_STAGE2 && CMODES_STAGE2 )); then
+        local_cm2_ord=$(( CMODES_ORDER < 128 ? 128 : CMODES_ORDER ))
+        local_cm2_win=$(( CMODES_WIN_FRAMES * 2 ))
+        (( local_cm2_win > 16384 )) && local_cm2_win=16384
+        CACAO_LOOPROOTDIR="${STG2_ROOT}" \
+        CACAO_MODALOPT_FRATE_HZ="2000.0" \
+        CACAO_CMODES_ENABLE="1" \
+        CACAO_CMODES_ROT_INT="${CMODES_ROT_INT}" \
+        CACAO_CMODES_NOTCH="${CMODES_NOTCH}" \
+        CACAO_CMODES_NBMODE="${CMODES_NBMODE}" \
+        CACAO_CMODES_NBNOTCH="${CMODES_NBNOTCH}" \
+        CACAO_CMODES_ORDER="${local_cm2_ord}" \
+        CACAO_CMODES_MAX_NOTCH="${CMODES_MAX_NOTCH}" \
+        CACAO_CMODES_CL_HP_HZ="${CMODES_CL_HP_HZ}" \
+        CACAO_CMODES_VIB_SNR_DB="${CMODES_VIB_SNR_DB}" \
+        CACAO_CMODES_OOS_MIN="${CMODES_OOS_MIN}" \
+        CACAO_CMODES_AR_REG="${CMODES_AR_REG}" \
+        CACAO_CMODES_WHITEN="${CMODES_WHITEN}" \
+        CACAO_CMODES_PSOL_PCA="${CMODES_PSOL_PCA}" \
+        CACAO_CMODES_WIN_FRAMES="${local_cm2_win}" \
+        CACAO_CMODES_MIN_FRAMES="$(( CMODES_MIN_FRAMES * 2 ))" \
+        CACAO_CMODES_SWAP_THRESH="${CMODES_SWAP_THRESH}" \
+        CACAO_CMODES_MIN_SWAP_SEC="${CMODES_MIN_SWAP_SEC}" \
+            "${LOOP_CTRL}" --stage 2 cmodes-on
     fi
 fi
 
@@ -4972,6 +5159,79 @@ EOF
         "geff=${mo2_ge} bw=${mo2_bw}Hz dc=${mo2_dc} ${mo2_ms}ms)"
 fi
 
+if (( CMODES_ENABLE )); then
+    cm1_nu=0 cm1_qs=0 cm1_kc=0 cm1_nn=0 cm1_db=0 cm1_vr=0 cm1_dr=0 cm1_oe=0 cm1_ms=0 cm1_sw=0 cm1_rj=0 cm1_nr=0
+    cm2_nu=0 cm2_qs=0 cm2_kc=0 cm2_nn=0 cm2_db=0 cm2_vr=0 cm2_dr=0 cm2_oe=0 cm2_ms=0 cm2_sw=0 cm2_rj=0 cm2_nr=0
+    if @exists "f.cmodes-1"; then
+        @get cm1_nu="f.cmodes-1.out.n_updates" cm1_qs="f.cmodes-1.out.q_swaps" \
+             cm1_kc="f.cmodes-1.out.k_cl" cm1_nn="f.cmodes-1.out.n_notch_active" \
+             cm1_db="f.cmodes-1.out.max_vib_db" cm1_vr="f.cmodes-1.out.notch_vr_pct" \
+             cm1_dr="f.cmodes-1.out.drift" cm1_oe="f.cmodes-1.out.orth_err" \
+             cm1_ms="f.cmodes-1.out.solve_ms" 2>/dev/null || true
+    fi
+    if @exists "f.mfilt-1"; then
+        @get cm1_sw="f.mfilt-1.cmodes.swaps" cm1_rj="f.mfilt-1.cmodes.rejects" \
+             cm1_nr="f.mfilt-1.cmodes.notch_rms" 2>/dev/null || true
+    fi
+    if (( ENABLE_STAGE2 && CMODES_STAGE2 )) && @exists "f.cmodes-2"; then
+        @get cm2_nu="f.cmodes-2.out.n_updates" cm2_qs="f.cmodes-2.out.q_swaps" \
+             cm2_kc="f.cmodes-2.out.k_cl" cm2_nn="f.cmodes-2.out.n_notch_active" \
+             cm2_db="f.cmodes-2.out.max_vib_db" cm2_vr="f.cmodes-2.out.notch_vr_pct" \
+             cm2_dr="f.cmodes-2.out.drift" cm2_oe="f.cmodes-2.out.orth_err" \
+             cm2_ms="f.cmodes-2.out.solve_ms" 2>/dev/null || true
+        @get cm2_sw="f.mfilt-2.cmodes.swaps" cm2_rj="f.mfilt-2.cmodes.rejects" \
+             cm2_nr="f.mfilt-2.cmodes.notch_rms" 2>/dev/null || true
+    fi
+    cat > "${OUT_DIR}/cmodes_stats.json" <<EOF
+{
+  "enabled": true,
+  "cm1_basis": "${CM1_BASIS_EFF}",
+  "cm2_basis": "${CM2_BASIS_EFF}",
+  "nbmode": ${CMODES_NBMODE},
+  "nbnotch": ${CMODES_NBNOTCH},
+  "notch_order": ${CMODES_ORDER},
+  "max_notch": ${CMODES_MAX_NOTCH},
+  "cl_hp_hz": ${CMODES_CL_HP_HZ},
+  "vib_snr_db": ${CMODES_VIB_SNR_DB},
+  "oos_gain_min": ${CMODES_OOS_MIN},
+  "use_whiten": ${CMODES_WHITEN},
+  "psol_pca": ${CMODES_PSOL_PCA},
+  "stage1": {
+    "n_updates": ${cm1_nu:-0},
+    "q_swaps": ${cm1_qs:-0},
+    "mfilt_swaps": ${cm1_sw:-0},
+    "mfilt_rejects": ${cm1_rj:-0},
+    "k_cl": ${cm1_kc:-0},
+    "n_notch_active": ${cm1_nn:-0},
+    "max_vib_db": ${cm1_db:-0},
+    "notch_vr_pct": ${cm1_vr:-0},
+    "notch_rms_um": ${cm1_nr:-0},
+    "drift": ${cm1_dr:-0},
+    "orth_err": ${cm1_oe:-0},
+    "solve_ms": ${cm1_ms:-0}
+  },
+  "stage2": {
+    "enabled": ${CMODES_STAGE2},
+    "n_updates": ${cm2_nu:-0},
+    "q_swaps": ${cm2_qs:-0},
+    "mfilt_swaps": ${cm2_sw:-0},
+    "mfilt_rejects": ${cm2_rj:-0},
+    "k_cl": ${cm2_kc:-0},
+    "n_notch_active": ${cm2_nn:-0},
+    "max_vib_db": ${cm2_db:-0},
+    "notch_vr_pct": ${cm2_vr:-0},
+    "notch_rms_um": ${cm2_nr:-0},
+    "drift": ${cm2_dr:-0},
+    "orth_err": ${cm2_oe:-0},
+    "solve_ms": ${cm2_ms:-0}
+  }
+}
+EOF
+    echo "[ao3k-scexao]      CMODES: Stg1(upd=${cm1_nu} sw=${cm1_sw}/${cm1_qs} kCL=${cm1_kc}" \
+        "notch=${cm1_nn} max=${cm1_db}dB vr=${cm1_vr}% ${cm1_ms}ms) |" \
+        "Stg2(en=${CMODES_STAGE2} upd=${cm2_nu} sw=${cm2_sw} kCL=${cm2_kc} notch=${cm2_nn})"
+fi
+
 if [[ "${WFS1_RECON}" == "fft" || "${WFS2_RECON}" == "fft" ]]; then
     ff1_fr=0 ff1_cold=0 ff1_cp=0 ff1_cf=0 ff1_rms=0 ff1_flx=0 ff1_coh=1 ff1_rg=1 ff1_dt=0
     ff2_fr=0 ff2_cold=0 ff2_cp=0 ff2_cf=0 ff2_rms=0 ff2_flx=0 ff2_coh=1 ff2_rg=1 ff2_dt=0
@@ -5889,6 +6149,20 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "modalopt_pf_mix_max2=${STG2_MODALOPT_PF_MIX_MAX}" \
     "modalopt_pf_prior_w=${MODALOPT_PF_PRIOR_W}" \
     "modalopt_apply_pfmix=${MODALOPT_APPLY_PFMIX}" \
+    "cm1_basis=${CM1_BASIS_EFF}" \
+    "cm2_basis=${CM2_BASIS_EFF}" \
+    "cm_l0_diam=${CM_L0_DIAM}" \
+    "cmodes_enable=${CMODES_ENABLE}" \
+    "cmodes_stage2=${CMODES_STAGE2}" \
+    "cmodes_nbmode=${CMODES_NBMODE}" \
+    "cmodes_nbnotch=${CMODES_NBNOTCH}" \
+    "cmodes_order=${CMODES_ORDER}" \
+    "cmodes_max_notch=${CMODES_MAX_NOTCH}" \
+    "cmodes_cl_hp_hz=${CMODES_CL_HP_HZ}" \
+    "cmodes_vib_snr_db=${CMODES_VIB_SNR_DB}" \
+    "cmodes_oos_min=${CMODES_OOS_MIN}" \
+    "cmodes_whiten=${CMODES_WHITEN}" \
+    "cmodes_psol_pca=${CMODES_PSOL_PCA}" \
     "pf_zoh_ridge=${PF_ZOH_RIDGE}" \
     "pf_zoh_ridge2=${PF_ZOH_RIDGE2}" \
     "pf_gram_halflife=${PF_GRAM_HALFLIFE}" \
