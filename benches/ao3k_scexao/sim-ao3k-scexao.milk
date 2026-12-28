@@ -2082,9 +2082,13 @@ if [[ -n "${DM1_PRESHAPER}" && -f "${DM1_PRESHAPER}" ]]; then
 print(int(fits.getheader(sys.argv[1]).get('SSTATON', 0)))" \
         "${DM1_PRESHAPER}" 2>/dev/null || echo 0)"
 fi
+_def_amax_hi="0.88"
+if [[ "${CM1_BASIS_EFF}" == "dm-fourier" || "${CM1_BASIS_EFF}" == "dm-kl" ]]; then
+    _def_amax_hi="0.99"
+fi
 STG1_MODALOPT_LAM_SLEW="0.0"
 STG1_MODALOPT_ALPHA_MAX="${MODALOPT_ALPHA_MAX}"
-STG1_MODALOPT_ALPHA_MAX_HI="${CACAO_MODALOPT_ALPHA_MAX_HI:-0.88}"
+STG1_MODALOPT_ALPHA_MAX_HI="${CACAO_MODALOPT_ALPHA_MAX_HI:-${_def_amax_hi}}"
 STG1_MODALOPT_PF_MIX_MAX="${MODALOPT_PF_MIX_MAX}"
 STG1_MODALOPT_LAM_DM="${CACAO_MODALOPT_LAM_DM:-0.004}"
 STG1_DMCLIP_ACTSTREAM=""
@@ -2095,7 +2099,7 @@ if [[ -n "${DM1_PRESHAPER}" && -f "${DM1_PRESHAPER}" ]]; then
     if (( DM1_HAS_SSTAT )); then
         STG1_MODALOPT_LAM_SLEW="0.0"
         STG1_MODALOPT_ALPHA_MAX="${MODALOPT_ALPHA_MAX}"
-        STG1_MODALOPT_ALPHA_MAX_HI="${CACAO_MODALOPT_ALPHA_MAX_HI:-0.88}"
+        STG1_MODALOPT_ALPHA_MAX_HI="${CACAO_MODALOPT_ALPHA_MAX_HI:-${_def_amax_hi}}"
         STG1_MODALOPT_PF_MIX_MAX="$(awk -v m="${MODALOPT_PF_MIX_MAX}" \
             'BEGIN { printf "%.3f", (m + 0 > 0.88 ? 0.88 : m + 0) }')"
         STG1_MODALOPT_LAM_DM="${CACAO_MODALOPT_LAM_DM:-0.025}"
