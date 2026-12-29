@@ -301,20 +301,87 @@ def _build_tt_orth_petal_basis(
     return u_po[:, keep]
 
 
+def _map_pup_islands_to_dm(
+    ctrl_mask: np.ndarray,
+    pup_path: Path | None,
+    dm_diam: float = 0.0,
+) -> tuple[np.ndarray, int, bool]:
+    """Map generic 4-neighbor BFS pupil islands (Voronoi-extended across spiders) onto DM grid.
+
+    Returns (dm_isl[ny, nx], n_isl, pup_checked). Returns n_isl=1 when the entrance pupil
+    is a single unobstructed island (no spiders).
+    """
+    ny, nx = ctrl_mask.shape
+    dm_isl = np.zeros((ny, nx), dtype=np.int32)
+    if pup_path is None or not pup_path.is_file():
+        return dm_isl, 0, False
+    pup = np.asarray(fits.getdata(pup_path), dtype=np.float64)
+    if pup.ndim != 2 or float(pup.max()) <= 1e-12:
+        return dm_isl, 0, False
+
+    npy, npx = pup.shape
+    bin_p = pup > (0.55 * float(pup.max()))
+    lbl, ncomp = label(bin_p)
+    min_area = max(4, int(0.02 * int(bin_p.sum())))
+    comps = [
+        (int((lbl == cid).sum()), cid)
+        for cid in range(1, ncomp + 1)
+        if int((lbl == cid).sum()) >= min_area
+    ]
+    comps.sort(reverse=True)
+    comps = comps[:32]
+    if len(comps) <= 1:
+        return dm_isl, len(comps), True
+
+    n_isl = len(comps)
+    isl_map = np.zeros((npy, npx), dtype=np.int32)
+    for j, (_, cid) in enumerate(comps, start=1):
+        isl_map[lbl == cid] = j
+    _, nearest = distance_transform_edt(isl_map == 0, return_indices=True)
+    isl_full = isl_map[nearest[0], nearest[1]]
+
+    yy, xx = np.indices((ny, nx), dtype=np.float64)
+    pcy, pcx = 0.5 * (npy - 1), 0.5 * (npx - 1)
+    if dm_diam > 0.05:
+        span_x = dm_diam * float(npx)
+        span_y = dm_diam * float(npy)
+    else:
+        a_mask = ctrl_mask > 0.5
+        py_on, px_on = np.where(bin_p)
+        r_pup = float(np.hypot(px_on - pcx, py_on - pcy).max())
+        r_dm = float(np.hypot(xx[a_mask] - 0.5 * (nx - 1), yy[a_mask] - 0.5 * (ny - 1)).max()) if np.any(a_mask) else 1.0
+        pitch = r_pup / max(r_dm, 1.0)
+        span_x = pitch * float(nx - 1)
+        span_y = pitch * float(ny - 1)
+    px_x = span_x / max(float(nx - 1), 1.0)
+    px_y = span_y / max(float(ny - 1), 1.0)
+    x0 = pcx - 0.5 * span_x
+    y0 = pcy - 0.5 * span_y
+    ix = np.clip(np.rint(x0 + xx * px_x).astype(np.int64), 0, npx - 1)
+    iy = np.clip(np.rint(y0 + yy * px_y).astype(np.int64), 0, npy - 1)
+    dm_isl = isl_full[iy, ix]
+    return dm_isl, n_isl, True
+
+
 def _trim_spider_mask_from_dmmap(
     ctrl_mask: np.ndarray,
     dmmap: np.ndarray,
     spider_thr: float,
+    pup_path: Path | None = None,
+    dm_diam: float = 0.0,
 ) -> tuple[np.ndarray, int]:
-    """Remove low-sensitivity opaque-spider / inner-CO-corner actuators from ctrl_mask.
+    """Remove low-sensitivity opaque spider-bridging actuators from ctrl_mask.
 
     Normalizes each active actuator's RM sensitivity `dmmap` by the 75th percentile
     in its radial annulus `|r - r_i| < 1.5` around the DM grid center so radial
-    illumination / PyWFS-gain falloff cancels out. Actuators with normalized
-    sensitivity `< spider_thr` (typically 0.55..0.62 on a force-driven plate DM
-    under Subaru V-spiders) are moved from active mask A to the harmonically slaved
-    set S = D \\ A, eliminating spider-crossing dipole amplification and ±max_stroke
-    saturation windup while leaving all open-pupil interior actuators untouched.
+    illumination / PyWFS-gain falloff cancels out.
+
+    When an entrance pupil `pup_path` is provided, generic BFS island segmentation
+    restricts trimming strictly to actuators whose 3x3 active neighborhood bridges
+    >= 2 distinct pupil islands (genuine spider-vane actuators). This keeps all
+    partially-illuminated single-island CO-rim / outer-rim actuators active (preventing
+    cross-CO harmonic slaving from pulling rim tips toward the global CO average) and
+    is an exact no-op on unobstructed 1-island pupils.
     """
     if spider_thr <= 0.0:
         return ctrl_mask, 0
@@ -332,7 +399,23 @@ def _trim_spider_mask_from_dmmap(
             rad_p75[ri] = float(np.percentile(dmmap[m_r], 75))
     r_idx = np.clip(np.rint(rr).astype(np.int64), 0, max_r - 1)
     denom = rad_p75[r_idx]
-    keep = a_mask & ((denom <= 1e-12) | ((dmmap / np.maximum(denom, 1e-12)) >= spider_thr))
+    low_sens = a_mask & (denom > 1e-12) & ((dmmap / np.maximum(denom, 1e-12)) < spider_thr)
+
+    dm_isl, n_isl, pup_checked = _map_pup_islands_to_dm(ctrl_mask, pup_path, dm_diam=dm_diam)
+    if pup_checked:
+        if n_isl <= 1:
+            return ctrl_mask.astype(np.float64), 0
+        drop = np.zeros_like(a_mask)
+        for ay, ax in np.argwhere(low_sens):
+            y0b, y1b = max(0, int(ay) - 1), min(ny, int(ay) + 2)
+            x0b, x1b = max(0, int(ax) - 1), min(nx, int(ax) + 2)
+            sub_isl = dm_isl[y0b:y1b, x0b:x1b][a_mask[y0b:y1b, x0b:x1b]]
+            if np.unique(sub_isl).size >= 2:
+                drop[ay, ax] = True
+    else:
+        drop = low_sens
+
+    keep = a_mask & (~drop)
     n_drop = int(a_mask.sum()) - int(keep.sum())
     return keep.astype(np.float64), n_drop
 
@@ -368,7 +451,9 @@ def harmonic_slave_dm(
     if spider_thr > 0.0 and dmmap_path is not None and dmmap_path.is_file():
         dmmap = np.asarray(fits.getdata(dmmap_path), dtype=np.float64)
         if dmmap.shape == (ny, nx):
-            ctrl_mask, n_sp_drop = _trim_spider_mask_from_dmmap(ctrl_mask, dmmap, spider_thr)
+            ctrl_mask, n_sp_drop = _trim_spider_mask_from_dmmap(
+                ctrl_mask, dmmap, spider_thr, pup_path=pup_path, dm_diam=dm_diam
+            )
             if out_ctrl_mask_path is not None and n_sp_drop > 0:
                 fits.writeto(out_ctrl_mask_path, ctrl_mask.astype(np.float32), overwrite=True)
 
@@ -437,9 +522,31 @@ def main() -> None:
     p_slv.add_argument("--spider-thr", type=float, default=0.0, help="Radially-normalized dmmap/p75(r) threshold below which actuators are harmonically slaved (0=off)")
     p_slv.add_argument("--out-ctrl-mask", type=Path, default=None, help="Optional path to write updated ctrl-mask after spider trimming")
 
+    p_sp = sub.add_parser("trim-spider-mask", help="Trim spider-bridging low-sensitivity actuators from ctrl_mask")
+    p_sp.add_argument("--ctrl-mask", required=True, type=Path)
+    p_sp.add_argument("--dmmap", required=True, type=Path)
+    p_sp.add_argument("--spider-thr", required=True, type=float)
+    p_sp.add_argument("--out", required=True, type=Path)
+    p_sp.add_argument("--pup", type=Path, default=None, help="Optional 2D entrance pupil FITS for multi-island spider-bridge gating")
+    p_sp.add_argument("--dm-diam", type=float, default=0.0, help="Optional DM span fraction of --pup box (0=auto)")
+
     args = ap.parse_args()
     if args.cmd == "dilate-wfsmask":
         dilate_wfsmask(args.in_path, args.out_path, args.radius, mode=args.mode, cobs_scale=args.cobs_scale)
+    elif args.cmd == "trim-spider-mask":
+        cm = np.asarray(fits.getdata(args.ctrl_mask), dtype=np.float64)
+        dm = np.asarray(fits.getdata(args.dmmap), dtype=np.float64)
+        if cm.shape != dm.shape:
+            raise ValueError(f"ctrl-mask shape {cm.shape} != dmmap shape {dm.shape}")
+        kept, n_drop = _trim_spider_mask_from_dmmap(
+            cm, dm, float(args.spider_thr), pup_path=args.pup, dm_diam=float(args.dm_diam)
+        )
+        fits.writeto(args.out, kept.astype(np.float32), overwrite=True)
+        print(
+            f"[calib_masks_slave] trim-spider-mask thr={args.spider_thr:.2f} "
+            f"(pup={'yes' if (args.pup is not None and args.pup.is_file()) else 'no'}): "
+            f"{int((cm > 0.5).sum())} -> {int((kept > 0.5).sum())} active (-{n_drop} spider-bridging)"
+        )
     elif args.cmd == "harmonic-slave-dm":
         harmonic_slave_dm(
             args.modes,

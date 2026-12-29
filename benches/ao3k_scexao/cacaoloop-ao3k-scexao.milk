@@ -1168,37 +1168,10 @@ iofits.saveFITS dmmask "!../conf/dmmask.fits"
 iofits.saveFITS dmmaskext "!../conf/dmmaskext.fits"
 exit
 EOF
-        if (( DMMASK_COBS_SLAVE )) && awk -v t="${DMMASK_SPIDER_THR:-0}" 'BEGIN { exit !(t + 0 > 1e-6) }' && \
-           [[ -f "../conf/dmmap.fits" ]]; then
-            "${PYTHON_BIN}" - "../conf/dmmask.fits" "../conf/dmmap.fits" "${DMMASK_SPIDER_THR}" <<'PYSPTR'
-import sys, numpy as np
-from astropy.io import fits
-sys.path.insert(0, str(__import__("pathlib").Path(sys.argv[1]).resolve().parent))
-dm_p, map_p, thr = sys.argv[1], sys.argv[2], float(sys.argv[3])
-cm = np.asarray(fits.getdata(dm_p), dtype=np.float64)
-dm = np.asarray(fits.getdata(map_p), dtype=np.float64)
-ny, nx = cm.shape
-am = cm > 0.5
-yy, xx = np.indices((ny, nx), dtype=np.float64)
-rr = np.hypot(xx - 0.5*(nx-1), yy - 0.5*(ny-1))
-mr = int(np.ceil(float(rr.max()))) + 2
-p75 = np.zeros(mr, dtype=np.float64)
-for ri in range(mr):
-    m = am & (np.abs(rr - ri) < 1.5)
-    if int(m.sum()) >= 5:
-        p75[ri] = float(np.percentile(dm[m], 75))
-den = p75[np.clip(np.rint(rr).astype(np.int64), 0, mr - 1)]
-keep = am & ((den <= 1e-12) | ((dm / np.maximum(den, 1e-12)) >= thr))
-fits.writeto(dm_p, keep.astype(np.float32), overwrite=True)
-PYSPTR
-        fi
-        local _null_pet_str="OFF"
-        local _pin_pet_str="OFF"
-        (( DMMASK_NULL_PETALS )) && _null_pet_str="ON"
-        (( DMMASK_PIN_PETALS && ! DMMASK_NULL_PETALS )) && _pin_pet_str="ON"
         local _mkdm_pup_args=()
+        local _mkdm_dmdiam="0.0"
+        local _sp_pup_args=()
         if [[ -n "${FFT_PUP:-}" && -f "${FFT_PUP}" ]]; then
-            local _mkdm_dmdiam="0.0"
             if [[ -n "${FFT_BENCH:-}" && -f "${FFT_BENCH}" ]]; then
                 _mkdm_dmdiam="$("${PYTHON_BIN}" - "${FFT_BENCH}" "${N}" <<'PYDMD'
 import sys
@@ -1221,7 +1194,21 @@ PYDMD
                 "mkdmmodes-${N}.inpup=../conf/inpup.fits"
                 "mkdmmodes-${N}.dm_diam=${_mkdm_dmdiam}"
             )
+            _sp_pup_args=(--pup "../conf/inpup.fits" --dm-diam "${_mkdm_dmdiam}")
         fi
+        if (( DMMASK_COBS_SLAVE )) && awk -v t="${DMMASK_SPIDER_THR:-0}" 'BEGIN { exit !(t + 0 > 1e-6) }' && \
+           [[ -f "../conf/dmmap.fits" ]]; then
+            "${PYTHON_BIN}" "${MASK_SLAVE_HELPER}" trim-spider-mask \
+                --ctrl-mask "../conf/dmmask.fits" \
+                --dmmap "../conf/dmmap.fits" \
+                --spider-thr "${DMMASK_SPIDER_THR}" \
+                --out "../conf/dmmask.fits" \
+                "${_sp_pup_args[@]}"
+        fi
+        local _null_pet_str="OFF"
+        local _pin_pet_str="OFF"
+        (( DMMASK_NULL_PETALS )) && _null_pet_str="ON"
+        (( DMMASK_PIN_PETALS && ! DMMASK_NULL_PETALS )) && _pin_pet_str="ON"
         local _mkdm_fps="mkdmmodes-${N}"
         milk-fps-rm -f -q --ignore-missing "${_mkdm_fps}" >/dev/null 2>&1 || true
         milk-fps-init -q "${_mkdm_fps}" cacao-fpsexec-cacaocc-mkdmmodes >/dev/null
@@ -1317,9 +1304,9 @@ EOF
             local -a slv_extra=()
             if (( DMMASK_NULL_PETALS )); then
                 slv_extra+=(--null-petals)
-                if [[ -n "${FFT_PUP:-}" && -f "${FFT_PUP}" ]]; then
-                    slv_extra+=(--pup "${FFT_PUP}")
-                fi
+            fi
+            if [[ -n "${FFT_PUP:-}" && -f "${FFT_PUP}" ]]; then
+                slv_extra+=(--pup "${FFT_PUP}")
             fi
             if awk -v t="${DMMASK_SPIDER_THR:-0}" 'BEGIN { exit !(t + 0 > 1e-6) }' && [[ -f "../conf/dmmap.fits" ]]; then
                 slv_extra+=(--dmmap "../conf/dmmap.fits" --spider-thr "${DMMASK_SPIDER_THR}" --out-ctrl-mask "../conf/dmmask.fits")

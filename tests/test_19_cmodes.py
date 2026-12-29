@@ -865,3 +865,107 @@ def test_cmodes_live_whitenoise_bumpless_and_vibration(tmp_path: Path) -> None:
         )
     finally:
         _cleanup()
+
+
+def test_trim_spider_mask_multi_island_generic(tmp_path: Path) -> None:
+    """Generic BFS multi-island spider-bridge trimming in calib_masks_slave.py:
+      1. 1-island unobstructed pupil -> exact 0 actuators trimmed (even with low-dmmap CO rim).
+      2. 4-vane spider pupil -> trims low-dmmap spider-bridging actuators while sparing
+         low-dmmap single-island CO-rim actuators (prevents cross-CO slaving cliffs).
+      3. 3-vane (120-deg) spider pupil & 90-deg rotated 4-vane pupil -> exact multi-geometry
+         generality and rotation invariance.
+    """
+    helper = Path(__file__).resolve().parent.parent / "benches" / "ao3k_scexao" / "calib_masks_slave.py"
+    nact = 32
+    npup = 128
+    yy, xx = np.indices((nact, nact), dtype=np.float64)
+    c = 0.5 * (nact - 1)
+    rr = np.hypot(xx - c, yy - c)
+    ctrl = ((rr <= 13.5) & (rr >= 4.5)).astype(np.float32)
+
+    py, px = np.indices((npup, npup), dtype=np.float64)
+    pc = 0.5 * (npup - 1)
+    pr = np.hypot(px - pc, py - pc)
+    base_pup = (pr <= 0.44 * npup) & (pr >= 0.14 * npup)
+
+    def _run_trim(tag: str, pup_mask: np.ndarray, dmmap: np.ndarray) -> np.ndarray:
+        cm_p = tmp_path / f"ctrl_{tag}.fits"
+        dm_p = tmp_path / f"dmmap_{tag}.fits"
+        pu_p = tmp_path / f"pup_{tag}.fits"
+        out_p = tmp_path / f"out_{tag}.fits"
+        fits.writeto(cm_p, ctrl, overwrite=True)
+        fits.writeto(dm_p, dmmap.astype(np.float32), overwrite=True)
+        fits.writeto(pu_p, pup_mask.astype(np.float32), overwrite=True)
+        subprocess.run(
+            [
+                sys.executable,
+                str(helper),
+                "trim-spider-mask",
+                "--ctrl-mask",
+                str(cm_p),
+                "--dmmap",
+                str(dm_p),
+                "--spider-thr",
+                "0.35",
+                "--pup",
+                str(pu_p),
+                "--dm-diam",
+                "0.96",
+                "--out",
+                str(out_p),
+            ],
+            check=True,
+        )
+        return np.asarray(fits.getdata(out_p), dtype=np.float64) > 0.5
+
+    # Case 1: 1-island unobstructed pupil with artificially low CO-rim sensitivity -> 0 dropped
+    dmmap_1 = np.where(ctrl > 0.5, 1.0, 0.0)
+    co_rim = (ctrl > 0.5) & (rr < 5.2)
+    dmmap_1[co_rim] = 0.20
+    kept_1 = _run_trim("1isl", base_pup, dmmap_1)
+    assert np.array_equal(kept_1, ctrl > 0.5), "1-island unobstructed pupil must trim 0 actuators"
+
+    # Case 2: 4-vane diagonal spider pupil with low dmmap on BOTH spider vanes AND single-island CO rim
+    dy_p = py - pc
+    dx_p = px - pc
+    pup_4 = base_pup & (np.abs(np.abs(dx_p) - np.abs(dy_p)) > 2.2)
+    dy_a = yy - c
+    dx_a = xx - c
+    dmmap_4 = np.where(ctrl > 0.5, 1.0, 0.0)
+    spider_act = (ctrl > 0.5) & (np.abs(np.abs(dx_a) - np.abs(dy_a)) <= 0.7)
+    # Single-island E/W CO-rim actuators (far from diagonal spiders!)
+    ew_co_rim = (ctrl > 0.5) & (rr < 5.2) & (np.abs(dy_a) <= 1.2)
+    dmmap_4[spider_act] = 0.15
+    dmmap_4[ew_co_rim] = 0.20
+    kept_4 = _run_trim("4vane", pup_4, dmmap_4)
+    assert int((spider_act & (~kept_4)).sum()) == int(spider_act.sum()), (
+        "All low-sensitivity multi-island spider-bridging actuators must be trimmed"
+    )
+    assert int((ew_co_rim & kept_4).sum()) == int(ew_co_rim.sum()), (
+        "All low-sensitivity single-island E/W CO-rim actuators must be spared"
+    )
+
+    # Case 2b: 90-degree rotation invariance on 4-vane pupil
+    kept_4_rot = _run_trim("4vane_rot90", np.rot90(pup_4, 1), np.rot90(dmmap_4, 1))
+    assert np.array_equal(kept_4_rot, np.rot90(kept_4, 1)), "trim-spider-mask must be 90-deg rotation invariant"
+
+    # Case 3: 3-vane (120-deg) spider pupil -> spider vanes trimmed, single-island CO rim spared
+    pup_3 = base_pup.copy()
+    spider_3 = np.zeros_like(ctrl, dtype=bool)
+    for th in (0.0, 2.0 * np.pi / 3.0, -2.0 * np.pi / 3.0):
+        proj_p = dx_p * np.cos(th) + dy_p * np.sin(th)
+        perp_p = np.abs(-dx_p * np.sin(th) + dy_p * np.cos(th))
+        pup_3[(proj_p >= 0.0) & (perp_p <= 2.2)] = False
+        proj_a = dx_a * np.cos(th) + dy_a * np.sin(th)
+        perp_a = np.abs(-dx_a * np.sin(th) + dy_a * np.cos(th))
+        spider_3 |= (ctrl > 0.5) & (proj_a >= 0.0) & (perp_a <= 0.65)
+    # Single-island CO-rim actuators strictly opposite to the 0-deg vane (around 180 deg)
+    opp_co_rim = (ctrl > 0.5) & (rr < 5.2) & (dx_a < -3.5) & (np.abs(dy_a) <= 1.2)
+    dmmap_3 = np.where(ctrl > 0.5, 1.0, 0.0)
+    dmmap_3[spider_3] = 0.15
+    dmmap_3[opp_co_rim] = 0.20
+    kept_3 = _run_trim("3vane", pup_3, dmmap_3)
+    assert int((spider_3 & (~kept_3)).sum()) >= int(0.8 * spider_3.sum())
+    assert int((opp_co_rim & kept_3).sum()) == int(opp_co_rim.sum()), (
+        "Single-island CO-rim actuators on 3-vane pupil must be spared"
+    )
