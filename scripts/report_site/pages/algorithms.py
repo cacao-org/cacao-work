@@ -22,6 +22,7 @@ from ..markdown.sim_split import extract_toc_items
 from .fragments import (
     kpi_card,
     render_default_sim_badge,
+    render_selfrm_viewer_panel,
     render_stage1_sim_badge,
     render_windlayers_animator_panel,
     safe_json_embed,
@@ -1884,6 +1885,7 @@ def build_algorithm_detail_html(
     algo_catalog: dict[str, object],
     options_catalog: dict[str, object] | None = None,
     featured_wind_anim: dict[str, object] | None = None,
+    featured_selfrm: dict[str, object] | None = None,
 ) -> str:
     """Render dedicated /algorithms/<slug>/index.html page for one algorithm entry."""
     by_code: dict[str, dict[str, object]] = algo_catalog["by_code"]  # type: ignore[assignment]
@@ -2145,8 +2147,43 @@ def build_algorithm_detail_html(
         )
         extra_scripts.append("windlayers_animator.js")
 
+    selfrm_live_sec = ""
+    if code == "SRM" and isinstance(featured_selfrm, dict) and featured_selfrm.get("data_script"):
+        s_slug = str(featured_selfrm.get("slug") or "")
+        s_title = str(featured_selfrm.get("title") or s_slug)
+        s_href = f"../../{html.escape(s_slug, quote=True)}/optical.html#selfrm-analysis"
+        s_sum = featured_selfrm.get("summary")
+        intro_srm = (
+            f'<p style="margin:0 0 0.45rem;font-size:0.86rem;">Measured calibration vs. on-sky '
+            f'<code>selfRM</code> matrices from the staged '
+            f'<a href="{s_href}"><strong>{html.escape(s_title, quote=False)}</strong></a> run '
+            f'(<a href="{s_href}">open full Optical Performance report &rarr;</a>).</p>\n'
+        )
+        selfrm_live_sec = render_selfrm_viewer_panel(
+            s_sum if isinstance(s_sum, dict) else None,
+            str(featured_selfrm["data_script"]),
+            heading_html='<h2 id="live-selfrm-showcase">Measured Calibration vs. On-Sky selfRM Showcase</h2>',
+            intro_html=intro_srm,
+            include_kpis=True,
+            include_table=True,
+            csv_href=str(featured_selfrm.get("csv_href") or ""),
+        )
+        if selfrm_live_sec:
+            extra_scripts.append("selfrm_viewer.js")
+
     body_html = "\n\n".join(
-        s for s in [hero_html, overview_sec, wind_anim_sec, variants_sec, deps_sec, options_sec, impl_sec] if s
+        s
+        for s in [
+            hero_html,
+            overview_sec,
+            wind_anim_sec,
+            selfrm_live_sec,
+            variants_sec,
+            deps_sec,
+            options_sec,
+            impl_sec,
+        ]
+        if s
     )
     toc_items = extract_toc_items(body_html)
     sidebar_html = _render_algo_sidebar(algo_catalog, slug, toc_items)

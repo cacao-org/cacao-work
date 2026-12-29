@@ -472,3 +472,228 @@ def render_windlayers_animator_panel(
         f'  <script src="{src_esc}"></script>\n'
         "</div>"
     )
+
+
+def render_selfrm_summary_table(selfrm_summary: dict[str, object] | None) -> str:
+    """Render sortable Calibration vs. On-Sky selfRM summary table across AO stages."""
+    if not isinstance(selfrm_summary, dict):
+        return ""
+    stages = selfrm_summary.get("stages")
+    if not isinstance(stages, list) or not stages:
+        return ""
+
+    def _f(v: object, digits: int = 3) -> str:
+        if not isinstance(v, (int, float)):
+            return "&mdash;"
+        return f"<code>{float(v):.{digits}f}</code>"
+
+    rows: list[str] = []
+    for st in stages:
+        if not isinstance(st, dict):
+            continue
+        lbl = html.escape(str(st.get("label") or f"Stage {st.get('stage')}"), quote=False)
+        n_m = int(st.get("n_modes_probed") or 0)
+        zc = st.get("z_cal_slice")
+        zs = st.get("z_sky_slice")
+        c_mean = st.get("cal_diag_mean")
+        c_std = st.get("cal_diag_std")
+        cal_cell = (
+            f"<code>{float(c_mean):.3f} &plusmn; {float(c_std):.3f}</code>"
+            if isinstance(c_mean, (int, float)) and isinstance(c_std, (int, float))
+            else _f(c_mean, 3)
+        )
+        tt = st.get("sky_ratio_tt")
+        lo = st.get("sky_ratio_low")
+        hi = st.get("sky_ratio_high")
+        band_cell = (
+            f"<code>{float(tt):.2f}</code> / <code>{float(lo):.2f}</code> / <code>{float(hi):.2f}</code>"
+            if all(isinstance(x, (int, float)) for x in (tt, lo, hi))
+            else "&mdash;"
+        )
+        rows.append(
+            "<tr>"
+            f"<td><strong>{lbl}</strong></td>"
+            f'<td style="text-align:right;"><code>{n_m}</code></td>'
+            f'<td style="text-align:center;"><code>z={zc}</code> / <code>z={zs}</code></td>'
+            f'<td style="text-align:right;">{cal_cell}</td>'
+            f'<td style="text-align:right;">{_f(st.get("cal_offdiag_rms"), 4)}</td>'
+            f'<td style="text-align:right;">{_f(st.get("sky_og_mean"), 3)}</td>'
+            f'<td style="text-align:right;"><strong>{_f(st.get("sky_og_ratio_mean"), 3)}</strong></td>'
+            f'<td style="text-align:center;">{band_cell}</td>'
+            f'<td style="text-align:right;">{_f(st.get("sky_offdiag_rms"), 4)}</td>'
+            "</tr>"
+        )
+    if not rows:
+        return ""
+    return (
+        '<div class="table-wrap" data-sortable="1"><table><thead><tr>'
+        "<th>AO Stage</th>"
+        '<th style="text-align:right;">Modes</th>'
+        '<th style="text-align:center;">Peak z (Cal / Sky)</th>'
+        '<th style="text-align:right;">Calib Diag (&plusmn;&sigma;)</th>'
+        '<th style="text-align:right;">Calib OffRMS</th>'
+        '<th style="text-align:right;">On-Sky Diag</th>'
+        '<th style="text-align:right;">g<sub>opt</sub> (Sky/Cal)</th>'
+        '<th style="text-align:center;">g<sub>opt</sub> (TT / Lo / Hi)</th>'
+        '<th style="text-align:right;">On-Sky OffRMS</th>'
+        f'</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
+    )
+
+
+def render_selfrm_viewer_panel(
+    selfrm_summary: dict[str, object] | None,
+    data_script_src: str,
+    *,
+    heading_html: str = "",
+    intro_html: str = "",
+    include_kpis: bool = True,
+    include_table: bool = True,
+    csv_href: str = "",
+) -> str:
+    """Render the interactive selfRM KPIs, summary table, and 2D/3D matrix + lag viewer."""
+    if not isinstance(selfrm_summary, dict):
+        return ""
+    stages = selfrm_summary.get("stages")
+    if not isinstance(stages, list) or not stages:
+        return ""
+
+    src_esc = html.escape(data_script_src, quote=True)
+    seeing = selfrm_summary.get("seeing_arcsec")
+    seeing_txt = f' ({float(seeing):.2f}&Prime; @ 0.50 &mu;m)' if isinstance(seeing, (int, float)) else ""
+    max_z = max(int(st.get("zsize") or 8) for st in stages if isinstance(st, dict)) - 1
+    max_z = max(0, max_z)
+
+    kpi_html = ""
+    if include_kpis:
+        cards: list[str] = []
+        for st in stages:
+            if not isinstance(st, dict):
+                continue
+            slbl = str(st.get("short_label") or f"Stage {st.get('stage')}")
+            gopt = st.get("sky_og_ratio_mean")
+            cd = st.get("cal_diag_mean")
+            sd = st.get("sky_og_mean")
+            off_s = st.get("sky_offdiag_rms")
+            n_m = int(st.get("n_modes_probed") or 0)
+            val_s = f"{float(gopt):.3f}" if isinstance(gopt, (int, float)) else "&mdash;"
+            sub_bits = []
+            if isinstance(cd, (int, float)) and isinstance(sd, (int, float)):
+                sub_bits.append(f"Diag {float(cd):.2f}&rarr;{float(sd):.2f}")
+            if isinstance(off_s, (int, float)):
+                sub_bits.append(f"OffRMS {float(off_s):.4f}")
+            sub_bits.append(f"N={n_m}")
+            cards.append(kpi_card(f"{slbl} selfRM g_opt", val_s, " &middot; ".join(sub_bits)))
+        if cards:
+            kpi_html = f'<div class="kpi-grid">{"".join(cards)}</div>\n'
+
+    tbl_html = (render_selfrm_summary_table(selfrm_summary) + "\n") if include_table else ""
+    csv_btn = (
+        f'<a class="btn-sm" href="{html.escape(csv_href, quote=True)}" download '
+        'title="Download per-mode calibration &amp; on-sky optical gain CSV">&#8595; CSV</a>'
+        if csv_href
+        else ""
+    )
+
+    desc_html = intro_html or (
+        '<p class="muted" style="margin-top:0;">Active modal poke self-response matrices '
+        "comparing zero-turbulence open-loop calibration against closed-loop on-sky operation"
+        f"{seeing_txt}. Step or animate lag frame <code>z</code> to watch the modal poke arrive "
+        "through hardware latency and decay under closed-loop rejection, toggle "
+        "<strong>Hide Diag</strong> to inspect off-diagonal modal crosstalk, or click any "
+        "<code>(DM j, WFS i)</code> cell to inspect its temporal impulse response.</p>\n"
+    )
+
+    return (
+        f"{heading_html}\n"
+        f"{kpi_html}"
+        f"{tbl_html}"
+        '<div class="explorer-panel" id="selfrm-viewer-panel">\n'
+        f"  {desc_html}"
+        '  <div class="toolbar" style="margin-top:0;">\n'
+        '    <div class="toolbar-group" id="selfrm-stage-btns"></div>\n'
+        '    <div class="toolbar-group">\n'
+        '      <button type="button" class="chip-btn active" data-srm-mode="side">Side-by-Side</button>\n'
+        '      <button type="button" class="chip-btn" data-srm-mode="calib">Calib (OL)</button>\n'
+        '      <button type="button" class="chip-btn" data-srm-mode="onsky">On-Sky (CL)</button>\n'
+        '      <button type="button" class="chip-btn" data-srm-mode="diff">Diff (Sky &minus; Cal)</button>\n'
+        f"      {csv_btn}\n"
+        "    </div>\n"
+        "  </div>\n"
+        '  <div class="toolbar" id="selfrm-matrix-bar">\n'
+        '    <div class="toolbar-group">\n'
+        '      <label class="eof-pf-ctrl-label" for="selfrm-lag-slider">Lag z:</label>\n'
+        '      <button type="button" class="btn-sm eof-pf-step-btn" id="selfrm-lag-prev" aria-label="Previous lag">&minus;</button>\n'
+        f'      <input type="range" id="selfrm-lag-slider" min="0" max="{max_z}" value="0">\n'
+        '      <button type="button" class="btn-sm eof-pf-step-btn" id="selfrm-lag-next" aria-label="Next lag">+</button>\n'
+        '      <span id="selfrm-lag-readout" class="muted">z=0</span>\n'
+        '      <button type="button" class="btn-sm" id="selfrm-lag-peak" title="Jump to peak arrival slice">Peak</button>\n'
+        '      <button type="button" class="btn-sm" id="selfrm-play-btn">Play</button>\n'
+        "    </div>\n"
+        '    <div class="toolbar-group">\n'
+        '      <label class="eof-pf-ctrl-label" for="selfrm-zoom-sel">Zoom:</label>\n'
+        '      <select class="select-input" id="selfrm-zoom-sel"><option value="0">Full</option></select>\n'
+        '      <label class="eof-pf-ctrl-label" for="selfrm-cmap-sel">Color:</label>\n'
+        '      <select class="select-input" id="selfrm-cmap-sel">\n'
+        '        <option value="rdbu">Signed (RdBu)</option>\n'
+        '        <option value="magma">Log |M| (Magma)</option>\n'
+        "      </select>\n"
+        '      <label class="eof-pf-ctrl-label"><input type="checkbox" id="selfrm-hide-diag"> Hide Diag</label>\n'
+        '      <label class="eof-pf-ctrl-label"><input type="checkbox" id="selfrm-autoscale"> Auto-scale</label>\n'
+        "    </div>\n"
+        "  </div>\n"
+        '  <div class="selfrm-vis-grid" id="selfrm-vis-grid">\n'
+        '    <div class="canvas-wrap selfrm-mat-wrap is-cal" id="selfrm-cal-wrap">\n'
+        '      <div class="eof-pf-slice-hdr">\n'
+        '        <div class="eof-pf-slice-hdr-left">\n'
+        '          <span class="eof-pf-lag-pill" id="selfrm-cal-pill">Calib</span>\n'
+        '          <h3 id="selfrm-cal-title">Calibration selfRM (turb = 0, OL)</h3>\n'
+        "        </div>\n"
+        '        <span id="selfrm-cal-meta" class="muted eof-pf-slice-meta"></span>\n'
+        "      </div>\n"
+        '      <div class="selfrm-mat-stage">\n'
+        '        <canvas id="selfrm-cal-canvas" class="selfrm-mat-canvas"></canvas>\n'
+        '        <div id="selfrm-cal-tip" class="canvas-tooltip"></div>\n'
+        "      </div>\n"
+        "    </div>\n"
+        '    <div class="canvas-wrap selfrm-mat-wrap is-sky" id="selfrm-sky-wrap">\n'
+        '      <div class="eof-pf-slice-hdr">\n'
+        '        <div class="eof-pf-slice-hdr-left">\n'
+        '          <span class="eof-pf-lag-pill" id="selfrm-sky-pill">On-Sky</span>\n'
+        '          <h3 id="selfrm-sky-title">On-Sky selfRM (Closed-Loop)</h3>\n'
+        "        </div>\n"
+        '        <span id="selfrm-sky-meta" class="muted eof-pf-slice-meta"></span>\n'
+        "      </div>\n"
+        '      <div class="selfrm-mat-stage">\n'
+        '        <canvas id="selfrm-sky-canvas" class="selfrm-mat-canvas"></canvas>\n'
+        '        <div id="selfrm-sky-tip" class="canvas-tooltip"></div>\n'
+        "      </div>\n"
+        "    </div>\n"
+        "  </div>\n"
+        '  <div class="eof-pf-hint muted" id="selfrm-hint">'
+        "Hover any cell for exact Calib vs. On-Sky values; click to pin mode pair below.</div>\n"
+        '  <div class="eof-pf-details-grid">\n'
+        '    <div class="eof-pf-side-card">\n'
+        '      <div class="selfrm-detail-hdr">\n'
+        '        <h3 id="selfrm-detail-title">Temporal Response vs. Lag z</h3>\n'
+        '        <div class="toolbar-group">\n'
+        '          <button type="button" class="chip-btn active" data-srm-detail="pair">Temporal (z)</button>\n'
+        '          <button type="button" class="chip-btn" data-srm-detail="slice">1D Crosstalk</button>\n'
+        '          <button type="button" class="chip-btn" data-srm-detail="og">Optical Gain</button>\n'
+        "        </div>\n"
+        "      </div>\n"
+        '      <div class="canvas-wrap">\n'
+        '        <canvas id="selfrm-detail-canvas" class="selfrm-detail-canvas"></canvas>\n'
+        "      </div>\n"
+        "    </div>\n"
+        '    <div class="eof-pf-side-card">\n'
+        "      <h3>Stage selfRM Metrics</h3>\n"
+        '      <div id="selfrm-stats" class="eof-pf-stats-grid"></div>\n'
+        "    </div>\n"
+        '    <div class="eof-pf-side-card">\n'
+        "      <h3>Top Off-Diagonal Crosstalk Pairs</h3>\n"
+        '      <div id="selfrm-pairs" class="eof-pf-pair-chips"></div>\n'
+        "    </div>\n"
+        "  </div>\n"
+        f'  <script src="{src_esc}"></script>\n'
+        "</div>"
+    )

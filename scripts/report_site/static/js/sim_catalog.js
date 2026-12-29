@@ -194,7 +194,9 @@
     nir_sr_pct: { unit: "%", dec: 1, lowerBetter: false, ratio: false, bold: true },
     coro_leak_pct: { unit: "%", dec: 2, lowerBetter: true, ratio: false, bold: false },
     planet_contrast_3_10ld: { unit: "", dec: 2, lowerBetter: true, ratio: true, bold: false },
-    speckle_5sig_5ld: { unit: "", dec: 2, lowerBetter: true, ratio: true, bold: false }
+    speckle_5sig_5ld: { unit: "", dec: 2, lowerBetter: true, ratio: true, bold: false },
+    selfrm_stg1_gopt: { unit: "", dec: 3, lowerBetter: false, ratio: false, bold: false },
+    selfrm_stg2_gopt: { unit: "", dec: 3, lowerBetter: false, ratio: false, bold: false }
   };
 
   function applyTableDeltaMode() {
@@ -332,13 +334,16 @@
     }
     var metric = cmpMetricSel ? cmpMetricSel.value : "vis_sr_pct";
     var labels = {
-      vis_sr_pct: ["Visible 0.75 um Strehl Ratio [%]", "%", false, false],
-      nir_sr_pct: ["H-Band 1.65 um Strehl Ratio [%]", "%", false, false],
-      wfe_nm: ["Post-SCExAO Wavefront Error [nm] (lower is better)", " nm", false, true],
-      stg1_wfe_nm: ["Post-AO3k Wavefront Error [nm] (lower is better)", " nm", false, true],
-      planet_contrast_3_10ld: ["Coronagraph Mean Planet Contrast 3-10 l/D (log10)", "", true, true]
+      vis_sr_pct: ["Visible 0.75 um Strehl Ratio [%]", "%", false, false, 1],
+      nir_sr_pct: ["H-Band 1.65 um Strehl Ratio [%]", "%", false, false, 1],
+      wfe_nm: ["Post-SCExAO Wavefront Error [nm] (lower is better)", " nm", false, true, 1],
+      stg1_wfe_nm: ["Post-AO3k Wavefront Error [nm] (lower is better)", " nm", false, true, 1],
+      planet_contrast_3_10ld: ["Coronagraph Mean Planet Contrast 3-10 l/D (log10)", "", true, true, 2],
+      selfrm_stg1_gopt: ["Stage 1 (AO3k) selfRM Optical Gain g_opt (On-Sky / Calib)", "", false, false, 3],
+      selfrm_stg2_gopt: ["Stage 2 (SCExAO) selfRM Optical Gain g_opt (On-Sky / Calib)", "", false, false, 3]
     };
-    var info = labels[metric] || [metric, "", false, false];
+    var info = labels[metric] || [metric, "", false, false, 1];
+    var dec = info[4] != null ? info[4] : 1;
     var vals = slugs.map(function(s) {
       var d = simMap[s] || {};
       return typeof d[metric] === "number" ? d[metric] : null;
@@ -364,12 +369,12 @@
       var frac = info[2]
         ? ((-Math.log10(Math.max(v, 1e-9))) / Math.max(maxV, 1)) * 100
         : (v / Math.max(maxV, 1e-6)) * 100;
-      var vStr = info[2] ? v.toExponential(2) : (v.toFixed(1) + info[1]);
+      var vStr = info[2] ? v.toExponential(2) : (v.toFixed(dec) + info[1]);
       var deltaTag = "";
       if (refV !== null && s !== defaultSlug && !info[2]) {
         var diff = v - refV;
         var good = info[3] ? diff < -0.05 : diff > 0.05;
-        deltaTag = ' <span class="' + (good ? "cmp-delta-pos" : "muted") + '">(' + (diff > 0 ? "+" : "") + diff.toFixed(1) + info[1] + ")</span>";
+        deltaTag = ' <span class="' + (good ? "cmp-delta-pos" : "muted") + '">(' + (diff > 0 ? "+" : "") + diff.toFixed(dec) + info[1] + ")</span>";
       }
       var defTag = isDef
         ? '<span class="default-sim-badge default-sim-badge-xs">DEFAULT</span> '
@@ -394,6 +399,8 @@
     { key: "nir_sr_pct", label: "H-Band 1.65 um Strehl [%]", unit: "%", log: false },
     { key: "planet_contrast_3_10ld", label: "Coro Planet Contrast 3-10 l/D (log10)", unit: "", log: true },
     { key: "coro_leak_pct", label: "Coronagraph Leakage [%]", unit: "%", log: false },
+    { key: "selfrm_stg1_gopt", label: "Stage 1 selfRM g_opt (OnSky/Cal)", unit: "", log: false },
+    { key: "selfrm_stg2_gopt", label: "Stage 2 selfRM g_opt (OnSky/Cal)", unit: "", log: false },
     { key: "seeing", label: "Seeing at 0.50 um [arcsec]", unit: '"', log: false },
     { key: "wall_duration_s", label: "Wall Runtime [s]", unit: " s", log: false },
     { key: "gpu_sm_pct", label: "GPU SM Utilization [%]", unit: "%", log: false }
@@ -613,6 +620,7 @@
     "modal_gains_1x2.png": "Modal Gains & Sensitivity",
     "modal_ctrl_dynamics_3x2.png": "Effective Loop Gain, 0-dB BW & DC Leak (Time x Mode)",
     "mlat_latency_1x2.png": "Hardware Latency Measurement (mlat)",
+    "selfrm_summary_2x4.png": "Modal Self-Response Matrix (selfRM — Calib vs. On-Sky)",
     "predictive_control_summary_2x2.png": "Predictive Control Summary (2x2)",
     "eof_mem_reg_summary_3x2.png": "EOF/MEM & EOF/REG Regime Library",
     "eof_pf_matrix_3d.png": "3D Modal Predictive Matrix PF",

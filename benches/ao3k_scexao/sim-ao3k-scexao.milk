@@ -154,6 +154,10 @@ NBLOOP="1"
 RUN_SELFRM="1"
 SELFRM_MODES="256"
 SELFRM_ONSKY_ITER="1"
+SELFRM_CALIB_ZSIZE="10"
+SELFRM_CALIB_NBSETTLE="8"
+SELFRM_ONSKY_ZSIZE="26"
+SELFRM_ONSKY_NBSETTLE="30"
 OUT_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_scexao"
 SAVE_RM_DIR="${CACAO_WORK_ROOT:-.}/_work/ao3k_scexao_rm"
 LOAD_RM_DIR=""
@@ -400,6 +404,9 @@ Options:
   --nbloop <int>      Hadamard RM averaging cycles per stage (default: ${NBLOOP})
   --selfrm-modes <n>  Max modes probed in selfRM (default: ${SELFRM_MODES})
   --selfrm-iter <n>   On-sky selfRM averaging iterations (default: ${SELFRM_ONSKY_ITER})
+  --selfrm-zsize <n>  On-sky closed-loop selfRM time steps per poke (default: ${SELFRM_ONSKY_ZSIZE})
+  --selfrm-nbsettle <n> On-sky selfRM settle iterations between pokes (default: ${SELFRM_ONSKY_NBSETTLE})
+  --selfrm-calib-nbsettle <n> Calibration selfRM settle iterations between pokes (default: ${SELFRM_CALIB_NBSETTLE})
   --no-selfrm         Skip calibration and on-sky selfRM acquisition
   --save-rm <dir>     Directory to save Stage-1 & Stage-2 RMs (default: ${SAVE_RM_DIR})
   --load-rm <dir>     Load pre-saved RMs from <dir>/stage1 and <dir>/stage2
@@ -1002,6 +1009,9 @@ while (( $# > 0 )); do
         --nbloop)          NBLOOP="$2"; shift 2 ;;
         --selfrm-modes)    SELFRM_MODES="$2"; shift 2 ;;
         --selfrm-iter)     SELFRM_ONSKY_ITER="$2"; shift 2 ;;
+        --selfrm-zsize)    SELFRM_ONSKY_ZSIZE="$2"; shift 2 ;;
+        --selfrm-nbsettle) SELFRM_ONSKY_NBSETTLE="$2"; shift 2 ;;
+        --selfrm-calib-nbsettle) SELFRM_CALIB_NBSETTLE="$2"; shift 2 ;;
         --no-selfrm)       RUN_SELFRM="0"; shift ;;
         --save-rm)         SAVE_RM_DIR="$2"; shift 2 ;;
         --load-rm)         LOAD_RM_DIR="$2"; shift 2 ;;
@@ -1629,6 +1639,10 @@ awk -v nv="${EFF_PSF_NAVG}" -v skew="${CLOCK_SKEW_US}" \
 ' "${BENCH_CFG_SRC}" > "${BENCH_CFG}"
 ACTIVE_BENCH="${BENCH_CFG}"
 LOOP_CTRL="${CACAO_WORK_ROOT}/benches/ao3k_scexao/cacaoloop-ao3k-scexao.milk"
+if (( SELFRM_CALIB_ZSIZE > SELFRM_ONSKY_ZSIZE )); then
+    SELFRM_CALIB_ZSIZE="${SELFRM_ONSKY_ZSIZE}"
+fi
+export CACAO_SELFRM_ZSIZE="${SELFRM_ONSKY_ZSIZE}"
 WFSTAT_LINK="/tmp/.wfstat_$$"
 WFSTAT_CPU_LINK="/tmp/.wfstat_cpu_$$"
 TLM_LINK="/tmp/.tlm_$$"
@@ -2695,21 +2709,21 @@ if (( RUN_SELFRM )); then
     fi
     CACAO_LOOPROOTDIR="${STG1_ROOT}" "${LOOP_CTRL}" --stage 1 selfrm \
         "${OUT_DIR}/selfRM_calib_stg1.fits" \
-        --nbmode "${SELFRM_MODES}" --ampl 0.015 --nbiter 1 --nbsettle 2 --cold-fft "${SRMC1_FAST_ARG[@]}"
+        --nbmode "${SELFRM_MODES}" --ampl 0.015 --zsize "${SELFRM_CALIB_ZSIZE}" --nbiter 1 --nbsettle "${SELFRM_CALIB_NBSETTLE}" --cold-fft "${SRMC1_FAST_ARG[@]}"
     cp -f "${OUT_DIR}/selfRM_calib_stg1.fits" "${STG1_ROOT}/conf/selfRM_calib.fits"
     CACAO_LOOPROOTDIR="${STG1_ROOT}" "${LOOP_CTRL}" --stage 1 zero
     milk-stream-wait -q -t 20 "csim_wfs_vis+15"
 
     CACAO_LOOPROOTDIR="${STG2_ROOT}" "${LOOP_CTRL}" --stage 2 selfrm \
         "${OUT_DIR}/selfRM_calib_stg2.fits" \
-        --nbmode "${SELFRM_MODES}" --ampl 0.010 --nbiter 1 --nbsettle 2 --cold-fft "${SRMC_FAST_ARG[@]}"
+        --nbmode "${SELFRM_MODES}" --ampl 0.010 --zsize "${SELFRM_CALIB_ZSIZE}" --nbiter 1 --nbsettle "${SELFRM_CALIB_NBSETTLE}" --cold-fft "${SRMC_FAST_ARG[@]}"
     cp -f "${OUT_DIR}/selfRM_calib_stg2.fits" "${STG2_ROOT}/conf/selfRM_calib.fits"
     CACAO_LOOPROOTDIR="${STG2_ROOT}" "${LOOP_CTRL}" --stage 2 zero
     milk-stream-wait -q -t 20 "csim_wfs_vis+15"
 
     CACAO_LOOPROOTDIR="${STG3_ROOT}" "${LOOP_CTRL}" --stage 3 selfrm \
         "${OUT_DIR}/selfRM_calib_stg3.fits" \
-        --nbmode 14 --ampl 0.015 --nbiter 1 --nbsettle 2 "${SRMC_FAST_ARG[@]}"
+        --nbmode 14 --ampl 0.015 --zsize "${SELFRM_CALIB_ZSIZE}" --nbiter 1 --nbsettle "${SELFRM_CALIB_NBSETTLE}" "${SRMC_FAST_ARG[@]}"
     cp -f "${OUT_DIR}/selfRM_calib_stg3.fits" "${STG3_ROOT}/conf/selfRM_calib.fits"
     CACAO_LOOPROOTDIR="${STG3_ROOT}" "${LOOP_CTRL}" --stage 3 zero
     milk-stream-wait -q -t 20 "csim_wfs_lowfs+8"
@@ -5980,17 +5994,17 @@ if (( RUN_SELFRM )); then
 
     CACAO_LOOPROOTDIR="${STG1_ROOT}" "${LOOP_CTRL}" --stage 1 selfrm \
         "${OUT_DIR}/selfRM_onsky_stg1.fits" \
-        --nbmode "${SELFRM_MODES}" --ampl 0.030 --nbiter "${SELFRM_ONSKY_ITER}" --nbsettle 6
+        --nbmode "${SELFRM_MODES}" --ampl 0.030 --zsize "${SELFRM_ONSKY_ZSIZE}" --nbiter "${SELFRM_ONSKY_ITER}" --nbsettle "${SELFRM_ONSKY_NBSETTLE}"
     milk-stream-wait -q -t 30 "csim_wfs_vis+40"
 
     CACAO_LOOPROOTDIR="${STG2_ROOT}" "${LOOP_CTRL}" --stage 2 selfrm \
         "${OUT_DIR}/selfRM_onsky_stg2.fits" \
-        --nbmode "${SELFRM_MODES}" --ampl 0.020 --nbiter "${SELFRM_ONSKY_ITER}" --nbsettle 6
+        --nbmode "${SELFRM_MODES}" --ampl 0.020 --zsize "${SELFRM_ONSKY_ZSIZE}" --nbiter "${SELFRM_ONSKY_ITER}" --nbsettle "${SELFRM_ONSKY_NBSETTLE}"
     milk-stream-wait -q -t 30 "csim_wfs_lowfs+20"
 
     CACAO_LOOPROOTDIR="${STG3_ROOT}" "${LOOP_CTRL}" --stage 3 selfrm \
         "${OUT_DIR}/selfRM_onsky_stg3.fits" \
-        --nbmode 14 --ampl 0.025 --nbiter "${SELFRM_ONSKY_ITER}" --nbsettle 6
+        --nbmode 14 --ampl 0.025 --zsize "${SELFRM_ONSKY_ZSIZE}" --nbiter "${SELFRM_ONSKY_ITER}" --nbsettle "${SELFRM_ONSKY_NBSETTLE}"
 
     if (( PREDICTIVE )); then
         WFS_DARKSUB_EFF="OFF"
@@ -6243,6 +6257,10 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "run_selfrm=${RUN_SELFRM}" \
     "selfrm_modes=${SELFRM_MODES}" \
     "selfrm_onsky_iter=${SELFRM_ONSKY_ITER}" \
+    "selfrm_calib_zsize=${SELFRM_CALIB_ZSIZE}" \
+    "selfrm_calib_nbsettle=${SELFRM_CALIB_NBSETTLE}" \
+    "selfrm_onsky_zsize=${SELFRM_ONSKY_ZSIZE}" \
+    "selfrm_onsky_nbsettle=${SELFRM_ONSKY_NBSETTLE}" \
     "save_telemetry=${SAVE_TELEMETRY}" \
     "psf_navg=${PSF_NAVG}" \
     "eff_psf_navg=${EFF_PSF_NAVG}" \

@@ -463,7 +463,14 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "optional_requires": [],
         "feedback_from": [],
         "excludes": [],
-        "cli_flags": ["--selfrm-modes", "--selfrm-iter", "--no-selfrm"],
+        "cli_flags": [
+            "--selfrm-modes",
+            "--selfrm-iter",
+            "--selfrm-zsize",
+            "--selfrm-nbsettle",
+            "--selfrm-calib-nbsettle",
+            "--no-selfrm",
+        ],
         "env_vars": ["CACAO_SELFRM_ZSIZE"],
         "fps_refs": [],
         "sources": [

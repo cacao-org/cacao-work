@@ -60,6 +60,7 @@ from .options_catalog import (
 )
 from .params import TRACKED_PARAMS, extract_run_parameters, resolve_run_parameters
 from .pyrwfs import extract_pyrwfs_telemetry_data
+from .selfrm import extract_selfrm_data
 from .windlayers_anim import extract_windlayers_anim_data
 from .runtime import (
     classify_phase_category,
@@ -131,6 +132,7 @@ __all__ = [
     "extract_run_parameters",
     "extract_runtime_explorer_data",
     "extract_runtime_summary",
+    "extract_selfrm_data",
     "extract_sim_dynamic_charts",
     "extract_simulation_timestamp",
     "extract_tech_report_dynamic_charts",

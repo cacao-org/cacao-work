@@ -907,25 +907,57 @@
     } else if (activeTab === "lowfs" && payload.lowfs_timeseries) {
       built = buildLowfsSpec(preserveControls);
     } else if (activeTab === "modal" && payload.modal_stages && payload.modal_stages.length) {
+      var anySrm = payload.modal_stages.some(function(s) { return Array.isArray(s.selfrm_og_ratio) && s.selfrm_og_ratio.length; });
       if (!preserveControls && ctrlBar) {
         var opts = payload.modal_stages.map(function(st, i) {
           return '<option value="' + i + '">' + st.label + " (" + st.n_modes + " modes)</option>";
         }).join("");
-        ctrlBar.innerHTML = 'Stage: <select class="select-input" id="m-stg-sel">' + opts + "</select>";
+        var viewSel = anySrm
+          ? ' <span class="opt-ctrl-sep"></span> View: <select class="select-input" id="m-view-sel">' +
+            '<option value="gain">Integrator Gain &amp; Rel. Grad</option>' +
+            '<option value="selfrm">selfRM Optical Gain g_opt(m)</option>' +
+            "</select>"
+          : "";
+        ctrlBar.innerHTML = 'Stage: <select class="select-input" id="m-stg-sel">' + opts + "</select>" + viewSel;
       }
       var sel = document.getElementById("m-stg-sel");
+      var vSel = document.getElementById("m-view-sel");
       var st = payload.modal_stages[parseInt(sel ? sel.value : "0", 10) || 0];
-      var sList = [{ name: "Modal Gain", y: st.mgain || [], color: "#2563eb", on: true }];
-      if (st.rel_grad) sList.push({ name: "Rel. Grad", y: st.rel_grad, color: "#059669", on: true });
-      var mSpec = {
-        title: st.label + " Modal Gain & Normalized Singular Values",
-        xLabel: "Mode Index",
-        x: st.mode_idx || [],
-        series: sList,
-        xDec: 0
-      };
-      applyZoomAndRange(mSpec, 0, 1.05);
-      built = { spec: mSpec, note: "" };
+      var mView = vSel ? vSel.value : "gain";
+      if (mView === "selfrm" && Array.isArray(st.selfrm_og_ratio) && st.selfrm_og_ratio.length) {
+        var nm = st.selfrm_og_ratio.length;
+        var sx = [];
+        for (var mi = 0; mi < nm; mi++) sx.push(mi);
+        var srList = [];
+        if (Array.isArray(st.selfrm_cal_diag)) {
+          srList.push({ name: "Calib Diag (turb=0)", y: st.selfrm_cal_diag, color: "#64748b", dash: [5, 3], on: true });
+        }
+        if (Array.isArray(st.selfrm_sky_diag)) {
+          srList.push({ name: "On-Sky Smooth Diag", y: st.selfrm_sky_diag, color: "#2563eb", on: true });
+        }
+        srList.push({ name: "Optical Gain g_opt (OnSky/Cal)", y: st.selfrm_og_ratio, color: "#7c3aed", on: true });
+        var srSpec = {
+          title: st.label + " — selfRM Diagonal Sensitivity & On-Sky Optical Gain (N=" + nm + ")",
+          xLabel: "Probed Mode Index m",
+          x: sx,
+          series: srList,
+          xDec: 0
+        };
+        applyZoomAndRange(srSpec, 0, 1.45);
+        built = { spec: srSpec, note: "Measured via active selfRM poke sweeps (Calibration vs. On-Sky)" };
+      } else {
+        var sList = [{ name: "Modal Gain", y: st.mgain || [], color: "#2563eb", on: true }];
+        if (st.rel_grad) sList.push({ name: "Rel. Grad", y: st.rel_grad, color: "#059669", on: true });
+        var mSpec = {
+          title: st.label + " Modal Gain & Normalized Singular Values",
+          xLabel: "Mode Index",
+          x: st.mode_idx || [],
+          series: sList,
+          xDec: 0
+        };
+        applyZoomAndRange(mSpec, 0, 1.05);
+        built = { spec: mSpec, note: "" };
+      }
     } else if (activeTab === "coro" && payload.contrast_table) {
       if (!preserveControls && ctrlBar) {
         ctrlBar.innerHTML = '<span class="muted">Log10 coronagraphic contrast vs separation</span>';

@@ -413,6 +413,21 @@ def write_search_index_js(
                     "summary": summary,
                 }
             )
+        if (public_dir / slug / "selfrm_data.js").is_file() or (
+            public_dir / slug / "selfrm_summary_2x4.png"
+        ).is_file():
+            entries.append(
+                {
+                    "title": f"{slug} — Modal Self-Response Matrix (selfRM)",
+                    "path": f"{slug}/optical.html#selfrm-analysis",
+                    "kind": "Sim · selfRM",
+                    "domain": dtitle,
+                    "summary": (
+                        "Calibration vs. on-sky selfRM modal matrices, optical gain g_opt(m), "
+                        f"and closed-loop step rejection ({summary})"
+                    ),
+                }
+            )
 
     if isinstance(options_catalog, dict):
         for bo in options_catalog.get("bench_options") or []:

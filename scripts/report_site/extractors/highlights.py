@@ -163,9 +163,40 @@ def extract_metrics_highlights(
         else:
             badges.insert(0, f"PSOL AR({pf_order}) PREDICTIVE")
 
+    srm_g1: float | None = None
+    srm_g2: float | None = None
+    srm_g3: float | None = None
+    srm_o1: float | None = None
+    srm_o2: float | None = None
+    loops = data.get("loops")
+    if isinstance(loops, dict):
+        for skey, idx_s in (
+            ("stage1_ao3k", 1),
+            ("stage2_scexao", 2),
+            ("stage3_llowfs", 3),
+        ):
+            ld = loops.get(skey)
+            sr = ld.get("selfrm") if isinstance(ld, dict) else None
+            if not isinstance(sr, dict):
+                continue
+            gv = sr.get("sky_og_ratio_mean")
+            ov = sr.get("sky_offdiag_rms")
+            if idx_s == 1:
+                if gv is not None:
+                    srm_g1 = round(float(gv), 4)
+                if ov is not None:
+                    srm_o1 = round(float(ov), 5)
+            elif idx_s == 2:
+                if gv is not None:
+                    srm_g2 = round(float(gv), 4)
+                if ov is not None:
+                    srm_o2 = round(float(ov), 5)
+            elif idx_s == 3 and gv is not None:
+                srm_g3 = round(float(gv), 4)
+
     if any(
         v is not None
-        for v in (vis_sr_pct, nir_sr_pct, stg1_wfe_nm, wfe_nm)
+        for v in (vis_sr_pct, nir_sr_pct, stg1_wfe_nm, wfe_nm, srm_g1, srm_g2)
     ) or has_coro or pc_on or c2d_on:
         cmp_dict = {
             "has_coro": has_coro,
@@ -195,6 +226,11 @@ def extract_metrics_highlights(
             "calib_2wfs1dm_r2_a": c2d_r2a,
             "calib_2wfs1dm_selfrm_err_pct": c2d_srm_err,
             "calib_2wfs1dm_eta_white": c2d_eta_w,
+            "selfrm_stg1_gopt": srm_g1,
+            "selfrm_stg2_gopt": srm_g2,
+            "selfrm_stg3_gopt": srm_g3,
+            "selfrm_stg1_offrms": srm_o1,
+            "selfrm_stg2_offrms": srm_o2,
         }
 
     repro = data.get("reproducibility")

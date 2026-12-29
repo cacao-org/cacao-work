@@ -146,6 +146,8 @@ def build_sim_table_headers(cols: dict[str, bool]) -> list[str]:
                 '<th style="text-align: right;">5-sig @ 5 l/D</th>',
             ]
         )
+    if cols.get("selfrm"):
+        hdr_cells.append('<th style="text-align: right;">selfRM g<sub>opt</sub> (S1/S2)</th>')
     if cols["c2d"]:
         hdr_cells.append('<th style="text-align: right;">2-WFS/1-DM Calib</th>')
     hdr_cells.append('<th style="text-align: left;">Tech Reports</th>')
@@ -304,6 +306,11 @@ def build_sim_table_row(
             "coro_leak_pct",
             "planet_contrast_3_10ld",
             "speckle_5sig_5ld",
+            "selfrm_stg1_gopt",
+            "selfrm_stg2_gopt",
+            "selfrm_stg3_gopt",
+            "selfrm_stg1_offrms",
+            "selfrm_stg2_offrms",
         )
         if c.get(k) is not None
     }
@@ -443,6 +450,30 @@ def build_sim_table_row(
                 _m_td("speckle_5sig_5ld", vs, f"<code>{float(vs):.2e}</code>" if vs is not None else ""),
             ]
         )
+    if cols.get("selfrm"):
+        g1 = c.get("selfrm_stg1_gopt")
+        g2 = c.get("selfrm_stg2_gopt")
+        if g1 is not None and g2 is not None:
+            srm_disp = f'<code>{float(g1):.2f}</code> / <code>{float(g2):.2f}</code>'
+            row_cells.append(
+                f'<td style="text-align: right;" data-sort-val="{float(g1)}" '
+                f'title="Stage 1 / Stage 2 on-sky selfRM optical gain ratio">'
+                f'<a href="{base}/{mslug_esc}/optical.html#selfrm-analysis">{srm_disp}</a></td>'
+            )
+        elif g1 is not None:
+            row_cells.append(
+                f'<td style="text-align: right;" data-sort-val="{float(g1)}">'
+                f'<a href="{base}/{mslug_esc}/optical.html#selfrm-analysis">'
+                f'<code>{float(g1):.2f}</code></a></td>'
+            )
+        elif g2 is not None:
+            row_cells.append(
+                f'<td style="text-align: right;" data-sort-val="{float(g2)}">'
+                f'<a href="{base}/{mslug_esc}/optical.html#selfrm-analysis">'
+                f'<code>&mdash; / {float(g2):.2f}</code></a></td>'
+            )
+        else:
+            row_cells.append('<td style="text-align: right;">&mdash;</td>')
     if cols["c2d"]:
         if c.get("calib_2wfs1dm_enabled"):
             c2d_parts: list[str] = []

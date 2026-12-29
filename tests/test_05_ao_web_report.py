@@ -5552,6 +5552,366 @@ def test_cal_fft_gn_guide_page_and_fps_reference(
     assert "cal-fft-gn/index.html#c-avx512-unit" in search_js
 
 
+def test_selfrm_extractor_viewer_pages_matrix_and_algo_showcase(
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify selfRM FITS corner extraction, dynamic chart specs, all web pages, and /algorithms/srm/."""
+    import base64
+    import struct
+    import numpy as np
+    from astropy.io import fits
+
+    scripts_dir = repo_root / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    from report_site.builder import build_site
+    from report_site.extractors.chart_specs import extract_sim_dynamic_charts
+    from report_site.extractors.selfrm import extract_selfrm_data
+
+    rep_dir = tmp_path / "selfrm_sim"
+    _create_synthetic_report(rep_dir)
+
+    # Build 3D FITS selfRM cubes (z, poked, sensed) with known diagonals + crosstalk
+    rng = np.random.default_rng(42)
+    zsize = 6
+
+    def _make_pair(n_full: int, n_act: int, z_pk: int, cal_d: float, sky_d: float, xt_pair: tuple[int, int, float]):
+        cal = np.zeros((zsize, n_full, n_full), dtype=np.float32)
+        sky = np.zeros((zsize, n_full, n_full), dtype=np.float32)
+        for z in range(zsize):
+            scale_c = 0.0 if z < z_pk else cal_d
+            scale_s = 0.0 if z < z_pk else sky_d * (0.85 ** max(0, z - z_pk))
+            for m in range(n_act):
+                cal[z, m, m] = scale_c
+                sky[z, m, m] = scale_s
+            if z >= z_pk:
+                cal[z, :n_act, :n_act] += (rng.normal(0.0, 0.004, (n_act, n_act))).astype(np.float32)
+                sky[z, :n_act, :n_act] += (rng.normal(0.0, 0.015, (n_act, n_act))).astype(np.float32)
+                np.fill_diagonal(cal[z, :n_act, :n_act], scale_c)
+                np.fill_diagonal(sky[z, :n_act, :n_act], scale_s)
+        xp, xs, xv = xt_pair
+        sky[z_pk, xp, xs] = xv
+        return cal, sky
+
+    c1, s1 = _make_pair(20, 12, 3, 0.95, 1.14, (3, 1, 0.42))
+    c2, s2 = _make_pair(14, 8, 2, 1.01, 0.99, (4, 0, -0.28))
+    c3, s3 = _make_pair(6, 6, 1, 1.00, 1.05, (2, 1, 0.19))
+    fits.writeto(rep_dir / "selfRM_calib_stg1.fits", c1, overwrite=True)
+    fits.writeto(rep_dir / "selfRM_onsky_stg1.fits", s1, overwrite=True)
+    fits.writeto(rep_dir / "selfRM_calib_stg2.fits", c2, overwrite=True)
+    fits.writeto(rep_dir / "selfRM_onsky_stg2.fits", s2, overwrite=True)
+    fits.writeto(rep_dir / "selfRM_calib_stg3.fits", c3, overwrite=True)
+    fits.writeto(rep_dir / "selfRM_onsky_stg3.fits", s3, overwrite=True)
+    (rep_dir / "selfrm_summary_2x4.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    def _srm_dict(n_act: int, z_pk: int, cal_d: float, sky_d: float, off_c: float, off_s: float):
+        rat = sky_d / cal_d
+        return {
+            "n_modes_probed": n_act,
+            "zsize": zsize,
+            "z_cal_slice": z_pk,
+            "z_sky_slice": z_pk,
+            "cal_diag_mean": cal_d,
+            "cal_diag_std": 0.012,
+            "cal_offdiag_rms": off_c,
+            "sky_og_mean": sky_d,
+            "sky_og_ratio_mean": rat,
+            "sky_og_tt": sky_d * 1.04,
+            "sky_og_low": sky_d * 1.01,
+            "sky_og_high": sky_d * 0.98,
+            "sky_ratio_tt": rat * 1.04,
+            "sky_ratio_low": rat * 1.01,
+            "sky_ratio_high": rat * 0.98,
+            "sky_offdiag_rms": off_s,
+            "cal_diag": [cal_d] * n_act,
+            "sky_diag": [sky_d] * n_act,
+            "sky_diag_smooth": [sky_d] * n_act,
+            "og_ratio_smooth": [rat] * n_act,
+            "trace_cal_mean": [0.0 if z < z_pk else cal_d for z in range(zsize)],
+            "trace_sky_low": [0.0 if z < z_pk else sky_d * (0.8 ** (z - z_pk)) for z in range(zsize)],
+            "trace_sky_high": [0.0 if z < z_pk else sky_d * (0.95 ** (z - z_pk)) for z in range(zsize)],
+        }
+
+    mpath = rep_dir / "ao3k_scexao_metrics.json"
+    mdata = json.loads(mpath.read_text(encoding="utf-8"))
+    mdata.setdefault("loops", {})
+    mdata["loops"].setdefault("stage1_ao3k", {"phys_rate_hz": 1000.0, "mgain_curve": [0.4] * 12})
+    mdata["loops"].setdefault("stage2_scexao", {"phys_rate_hz": 2000.0, "mgain_curve": [0.35] * 8})
+    mdata["loops"].setdefault("stage3_llowfs", {"phys_rate_hz": 500.0})
+    mdata["loops"]["stage1_ao3k"]["selfrm"] = _srm_dict(12, 3, 0.95, 1.14, 0.004, 0.032)
+    mdata["loops"]["stage2_scexao"]["selfrm"] = _srm_dict(8, 2, 1.01, 0.99, 0.003, 0.021)
+    mdata["loops"]["stage3_llowfs"]["selfrm"] = _srm_dict(6, 1, 1.00, 1.05, 0.002, 0.045)
+    mpath.write_text(json.dumps(mdata, indent=2), encoding="utf-8")
+
+    # Ensure REPORT.md contains Loop Calibration section with selfRM PNG
+    rpt_txt = (rep_dir / "REPORT.md").read_text(encoding="utf-8")
+    if "selfrm_summary_2x4.png" not in rpt_txt:
+        rpt_txt += (
+            "\n## Figures\n\n### Loop Calibration, Latency & Modal Control\n\n"
+            "- ![Modal Self-Response Matrix Summary (selfRM, 3x4)](selfrm_summary_2x4.png)\n"
+        )
+        (rep_dir / "REPORT.md").write_text(rpt_txt, encoding="utf-8")
+
+    # 1. Direct extractor + quantization accuracy check
+    out_probe = tmp_path / "probe_out"
+    out_probe.mkdir()
+    srm_sum, srm_js = extract_selfrm_data(rep_dir, out_probe, mdata)
+    assert srm_sum is not None and srm_js is not None
+    assert srm_sum["has_cubes"] is True
+    assert srm_sum["has_csv"] is True
+    assert (out_probe / "selfrm_optical_gain.csv").is_file()
+    assert len(srm_js["stages"]) == 3
+    st1 = srm_js["stages"][0]
+    assert st1["cube_n"] == 12 and st1["cube_z"] == zsize
+    assert st1["top_pairs"][0]["poked"] == 3 and st1["top_pairs"][0]["sensed"] == 1
+    assert abs(float(st1["top_pairs"][0]["sky"]) - 0.42) < 1e-3
+    # Decode int16 base64 cube and verify round-trip precision (< 1e-4)
+    raw_bytes = base64.b64decode(str(st1["sky_b64"]))
+    q_vals = struct.unpack(f"<{len(raw_bytes) // 2}h", raw_bytes)
+    scale_s1 = float(st1["sky_vmax"]) / 32767.0
+    idx_xt = (3 * 12 + 3) * 12 + 1
+    assert abs(q_vals[idx_xt] * scale_s1 - 0.42) < 1e-4
+    idx_diag = (3 * 12 + 0) * 12 + 0
+    assert abs(q_vals[idx_diag] * scale_s1 - 1.14) < 1e-4
+
+    # 2. Dynamic chart spec check
+    dyn = extract_sim_dynamic_charts(rep_dir, mdata)
+    assert "selfrm_summary_2x4.png" in dyn
+    srm_spec = dyn["selfrm_summary_2x4.png"]
+    assert srm_spec["default_view"] == "static"
+    assert [v["id"] for v in srm_spec["views"]] == ["diag_og", "temporal_step", "og_overlay"]
+    assert len(srm_spec["views"][0]["panels"]) == 3
+
+    # 3. Full site build + cross-page assertions
+    site_dir = tmp_path / "web_selfrm"
+    build_site(report_dir=rep_dir, site_dir=site_dir, slug="selfrm_sim", is_default=True)
+    pub = site_dir / "public"
+    sim_pub = pub / "selfrm_sim"
+
+    assert (sim_pub / "selfrm_data.js").is_file()
+    assert (sim_pub / "selfrm_optical_gain.csv").is_file()
+    assert (pub / "assets" / "js" / "selfrm_viewer.js").is_file()
+
+    # optical.html: dedicated selfRM section, interactive viewer, CSV download, Optical Explorer series
+    opt_html = (sim_pub / "optical.html").read_text(encoding="utf-8")
+    assert 'id="selfrm-analysis"' in opt_html
+    assert 'id="selfrm-viewer-panel"' in opt_html
+    assert 'src="selfrm_data.js"' in opt_html
+    assert "selfrm_viewer.js" in opt_html
+    assert "selfrm_optical_gain.csv" in opt_html
+    assert "selfrm_og_ratio" in opt_html
+    assert "selfrm_summary_2x4.png" in opt_html
+
+    # config.html: interactive dynamic figure card + summary table + link to optical.html#selfrm-analysis
+    cfg_html = (sim_pub / "config.html").read_text(encoding="utf-8")
+    assert 'id="selfrm-calibration-summary"' in cfg_html
+    assert "optical.html#selfrm-analysis" in cfg_html
+    assert "Static + Interactive" in cfg_html
+    assert "Calib OffRMS" in cfg_html
+
+    # index.html (Overview): KPI card + Visual Preview link
+    ov_html = (sim_pub / "index.html").read_text(encoding="utf-8")
+    assert "selfRM g_opt (S1/S2)" in ov_html
+    assert "optical.html#selfrm-analysis" in ov_html
+    assert "selfrm_summary_2x4.png" in ov_html
+
+    # report_meta.json & simulations/index.html: comparison metrics + Visual A/B Curtain
+    meta = json.loads((sim_pub / "report_meta.json").read_text(encoding="utf-8"))
+    cmp_d = meta["comparison"]
+    assert abs(float(cmp_d["selfrm_stg1_gopt"]) - (1.14 / 0.95)) < 1e-3
+    assert abs(float(cmp_d["selfrm_stg2_gopt"]) - (0.99 / 1.01)) < 1e-3
+    assert abs(float(cmp_d["selfrm_stg3_gopt"]) - 1.05) < 1e-3
+    sims_html = (pub / "simulations" / "index.html").read_text(encoding="utf-8")
+    assert "selfRM g<sub>opt</sub> (S1/S2)" in sims_html
+    assert 'value="selfrm_stg1_gopt"' in sims_html
+    assert 'value="selfrm_stg2_gopt"' in sims_html
+    assert "selfrm_summary_2x4.png" in sims_html
+
+    # /algorithms/srm/index.html: featured live selfRM showcase
+    srm_algo_html = (pub / "algorithms" / "srm" / "index.html").read_text(encoding="utf-8")
+    assert 'id="live-selfrm-showcase"' in srm_algo_html
+    assert 'id="selfrm-viewer-panel"' in srm_algo_html
+    assert 'src="../../selfrm_sim/selfrm_data.js"' in srm_algo_html
+    assert "selfrm_viewer.js" in srm_algo_html
+
+    # search-index.js includes selfRM jump entry
+    search_js = (pub / "assets" / "js" / "search-index.js").read_text(encoding="utf-8")
+    assert "selfrm_sim/optical.html#selfrm-analysis" in search_js
+
+
+def test_selfrm_stage1_only_and_upstream_ao_report(
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify Stage-1-only selfRM plotting & REPORT.md table generation in ao_report + no config duplication."""
+    import numpy as np
+
+    cacaosim_scripts = repo_root.parent / "cacaosim" / "scripts"
+    if str(cacaosim_scripts) not in sys.path:
+        sys.path.insert(0, str(cacaosim_scripts))
+    from ao_report.markdown import write_ao_report_md
+    from ao_report.plots_mpl_core import render_core_slots
+
+    scripts_dir = repo_root / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    from report_site.builder import build_site
+
+    out_dir = tmp_path / "stage1_srm"
+    out_dir.mkdir()
+    nm = 10
+    nz = 5
+    np.save(out_dir / "srm_cal_stg1.npy", np.eye(nm, dtype=np.float32))
+    np.save(out_dir / "srm_sky_stg1.npy", (0.88 * np.eye(nm)).astype(np.float32))
+
+    srm1 = {
+        "n_modes_probed": nm,
+        "zsize": nz,
+        "z_cal_slice": 2,
+        "z_sky_slice": 2,
+        "cal_diag_mean": 1.0,
+        "cal_diag_std": 0.0,
+        "cal_offdiag_rms": 0.0,
+        "sky_og_mean": 0.88,
+        "sky_og_ratio_mean": 0.88,
+        "sky_og_tt": 0.90,
+        "sky_og_low": 0.89,
+        "sky_og_high": 0.86,
+        "sky_ratio_tt": 0.90,
+        "sky_ratio_low": 0.89,
+        "sky_ratio_high": 0.86,
+        "sky_offdiag_rms": 0.015,
+        "cal_diag": [1.0] * nm,
+        "sky_diag": [0.88] * nm,
+        "sky_diag_smooth": [0.88] * nm,
+        "og_ratio_smooth": [0.88] * nm,
+        "trace_cal_mean": [0.0, 0.0, 1.0, 1.0, 1.0],
+        "trace_sky_low": [0.0, 0.0, 0.88, 0.65, 0.45],
+        "trace_sky_high": [0.0, 0.0, 0.88, 0.82, 0.78],
+    }
+    data = {
+        "telescope": {"diameter_m": 7.95, "cobs": 0.30, "nwf": 256, "tput_tel": 0.8},
+        "star_and_atmosphere": {"seeing_arcsec_500nm": 0.80, "physical_time_s": 10.0, "internal_bench_hz": 8000.0},
+        "loops": {
+            "stage1_ao3k": {"phys_rate_hz": 1000.0, "n_cm_modes": 100, "gain": 0.4, "mult": 0.99, "svdlim": 0.004, "selfrm": srm1},
+            "stage2_scexao": {"phys_rate_hz": 2000.0, "n_cm_modes": 0},
+        },
+        "psf_metrics": {},
+        "wavefront_metrics": {},
+    }
+
+    # Plot #10 must succeed even when Stage 2 has no selfrm
+    render_core_slots(str(out_dir), data, lambda slot: slot == 10)
+    assert (out_dir / "selfrm_summary_2x4.png").is_file()
+
+    # write_ao_report_md must include the selfRM summary table and (selfRM, 1x4) caption
+    write_ao_report_md(str(out_dir), data)
+    md = (out_dir / "REPORT.md").read_text(encoding="utf-8")
+    assert "Modal Self-Response Matrix (`selfRM` — Calibration vs. On-Sky)" in md
+    assert "Calib OffRMS" in md
+    assert "0.880" in md
+    assert "(selfRM, 1x4)" in md
+
+    # Building site from this REPORT.md must NOT duplicate the selfRM table in config.html
+    (out_dir / "ao3k_scexao_metrics.json").write_text(json.dumps(data), encoding="utf-8")
+    site_dir = tmp_path / "web_s1"
+    build_site(report_dir=out_dir, site_dir=site_dir, slug="ao3k_stage1", is_stage1=True)
+    cfg_html = (site_dir / "public" / "ao3k_stage1" / "config.html").read_text(encoding="utf-8")
+    assert cfg_html.count("Calib OffRMS") == 1
+    opt_html = (site_dir / "public" / "ao3k_stage1" / "optical.html").read_text(encoding="utf-8")
+    assert 'id="selfrm-analysis"' in opt_html
+    ov_html = (site_dir / "public" / "ao3k_stage1" / "index.html").read_text(encoding="utf-8")
+    assert "selfRM g_opt (S1/S2)" in ov_html
+
+
+def test_selfrm_asymmetric_zsize_cal10_sky26_and_zero_residual(
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify calib zsize=10 (padded in 26-slice cube) vs on-sky zsize=26 closed-loop decay."""
+    import numpy as np
+    from astropy.io import fits
+
+    cacaosim_scripts = repo_root.parent / "cacaosim" / "scripts"
+    if str(cacaosim_scripts) not in sys.path:
+        sys.path.insert(0, str(cacaosim_scripts))
+    from ao_report.calib_loaders import analyze_selfrm_pair
+    from ao_report.plots_mpl_core import render_core_slots
+
+    scripts_dir = repo_root / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    from report_site.extractors.chart_specs import extract_sim_dynamic_charts
+    from report_site.extractors.selfrm import extract_selfrm_data
+
+    rep_dir = tmp_path / "asym_srm"
+    rep_dir.mkdir()
+    nm_full, nm_act = 12, 8
+    z_max, z_cal_eff, z_pk = 26, 10, 4
+
+    cal = np.zeros((z_max, nm_full, nm_full), dtype=np.float32)
+    sky = np.zeros((z_max, nm_full, nm_full), dtype=np.float32)
+    for z in range(z_cal_eff):
+        val = 0.0 if z < z_pk else 1.0
+        for m in range(nm_act):
+            cal[z, m, m] = val
+    for z in range(z_max):
+        if z < z_pk:
+            val = 0.0
+        else:
+            val = 0.96 * (0.84 ** (z - z_pk))
+        for m in range(nm_act):
+            sky[z, m, m] = val
+
+    fits.writeto(rep_dir / "selfRM_calib_stg1.fits", cal, overwrite=True)
+    fits.writeto(rep_dir / "selfRM_onsky_stg1.fits", sky, overwrite=True)
+
+    tmp_npys: list[str] = []
+    sr = analyze_selfrm_pair(str(rep_dir), str(rep_dir), 1, tmp_npys)
+    assert sr is not None
+    assert sr["zsize"] == 26
+    assert sr["zsize_cal"] == 10
+    assert sr["z_cal_slice"] == z_pk
+    assert sr["z_sky_slice"] == z_pk
+    assert len(sr["trace_cal_mean"]) == 10
+    assert len(sr["trace_sky_low"]) == 26
+    assert abs(sr["trace_cal_mean"][0]) < 1e-6
+    assert abs(sr["trace_sky_low"][0]) < 1e-6
+    assert abs(sr["trace_sky_low"][z_pk] - 0.96) < 1e-4
+    assert sr["trace_sky_low"][-1] < 0.05  # decays over 20+ post-peak frames
+
+    mdata = {
+        "telescope": {"diameter_m": 7.95, "cobs": 0.30, "nwf": 256, "tput_tel": 0.8},
+        "star_and_atmosphere": {"seeing_arcsec_500nm": 0.80},
+        "loops": {"stage1_ao3k": {"phys_rate_hz": 1000.0, "selfrm": sr}},
+    }
+
+    # Matplotlib panel 4 must plot len(t_cal)=10 against len(t_sky)=26 cleanly
+    render_core_slots(str(rep_dir), mdata, lambda slot: slot == 10)
+    assert (rep_dir / "selfrm_summary_2x4.png").is_file()
+
+    # report_site dynamic chart spec must preserve both 10-point calib & 26-point on-sky traces
+    dyn = extract_sim_dynamic_charts(rep_dir, mdata)
+    step_v = [v for v in dyn["selfrm_summary_2x4.png"]["views"] if v["id"] == "temporal_step"][0]
+    ser_by_name = {s["name"]: s for s in step_v["panels"][0]["series"]}
+    assert len(ser_by_name["Calib Open-Loop Step"]["y"]) == 10
+    assert len(ser_by_name["On-Sky Low Modes (Fast CL)"]["y"]) == 26
+    assert len(ser_by_name["On-Sky High Modes (Low Gain)"]["y"]) == 26
+
+    # extract_selfrm_data must store compact cal_z=10 alongside sky_z=26
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    s_sum, s_js = extract_selfrm_data(rep_dir, out_dir, mdata)
+    assert s_sum is not None and s_js is not None
+    st1 = s_js["stages"][0]
+    assert st1["cal_z"] == 10
+    assert st1["sky_z"] == 26
+    assert st1["cube_z"] == 26
+
+
+
+
 
 
 

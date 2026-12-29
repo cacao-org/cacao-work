@@ -38,6 +38,7 @@ from .extractors import (
     extract_referenced_simulations,
     extract_runtime_explorer_data,
     extract_runtime_summary,
+    extract_selfrm_data,
     extract_sim_dynamic_charts,
     extract_simulation_timestamp,
     extract_tech_report_dynamic_charts,
@@ -163,6 +164,7 @@ def _load_staged_metas(public_dir: Path) -> list[dict[str, object]]:
                         "modal_gains_1x2.png",
                         "modal_ctrl_dynamics_3x2.png",
                         "mlat_latency_1x2.png",
+                        "selfrm_summary_2x4.png",
                         "predictive_control_summary_2x2.png",
                         "eof_mem_reg_summary_3x2.png",
                         "eof_pf_matrix_3d.png",
@@ -354,6 +356,31 @@ def write_root_indices_and_firebase(
         }
         break
 
+    # Locate Default Simulation's selfRM payload for /algorithms/srm/
+    featured_selfrm: dict[str, object] | None = None
+    for cm in cand_wl_metas:
+        cslug = str(cm.get("slug") or "")
+        if not cslug:
+            continue
+        cdir = public_dir / cslug
+        srm_js_p = cdir / "selfrm_data.js"
+        if not srm_js_p.is_file():
+            continue
+        m_p = find_metrics_path(cdir)
+        m_d = load_json_safe(m_p) if m_p is not None else {}
+        srm_sum, _ = extract_selfrm_data(cdir, cdir, m_d, write_csv=False)
+        if srm_sum is not None:
+            featured_selfrm = {
+                "slug": cslug,
+                "title": str(cm.get("title") or cslug),
+                "data_script": f"../../{cslug}/selfrm_data.js",
+                "csv_href": f"../../{cslug}/selfrm_optical_gain.csv"
+                if (cdir / "selfrm_optical_gain.csv").is_file()
+                else "",
+                "summary": srm_sum,
+            }
+            break
+
     for algo_entry in algo_entries:
         adir = algos_dir / str(algo_entry["slug"])
         adir.mkdir(parents=True, exist_ok=True)
@@ -364,6 +391,7 @@ def write_root_indices_and_firebase(
                 algo_catalog,
                 options_catalog,
                 featured_wind_anim=featured_wind_anim if algo_entry.get("code") == "WIND" else None,
+                featured_selfrm=featured_selfrm if algo_entry.get("code") == "SRM" else None,
             ),
             encoding="utf-8",
         )
@@ -674,6 +702,17 @@ def build_site(
                 f"window.CACAO_EOF_PF_DATA={safe_json_embed(eof_pf_data)};\n",
                 encoding="utf-8",
             )
+        selfrm_summary, selfrm_js = extract_selfrm_data(
+            report_dir, out_slug_dir, metrics_data
+        )
+        if selfrm_js is not None:
+            (out_slug_dir / "selfrm_data.js").write_text(
+                f"window.CACAO_SELFRM_DATA={safe_json_embed(selfrm_js)};\n",
+                encoding="utf-8",
+            )
+            srm_csv_p = out_slug_dir / "selfrm_optical_gain.csv"
+            if srm_csv_p.is_file() and srm_csv_p not in staged_files:
+                staged_files.append(srm_csv_p)
         eof_regime_data = extract_eof_regime_data(
             out_slug_dir,
             metrics_data,
@@ -773,6 +812,7 @@ def build_site(
             has_eof_report=has_eof,
             updated_utc=updated_utc,
             turb_profile=turb_profile,
+            selfrm_summary=selfrm_summary,
         )
         (out_slug_dir / "index.html").write_text(overview_html, encoding="utf-8")
 
@@ -797,6 +837,7 @@ def build_site(
             updated_utc=updated_utc,
             bench_opt_lookup=bench_opt_lookup,
             turb_profile=turb_profile,
+            selfrm_summary=selfrm_summary,
         )
         (out_slug_dir / "config.html").write_text(config_html, encoding="utf-8")
 
@@ -821,6 +862,7 @@ def build_site(
             snapshots_md=sections.get("snapshots_md", ""),
             wfs_snap_md=sections.get("wfs_snap_md", ""),
             has_loop_calib=bool(sections.get("loop_calib_md")),
+            selfrm_summary=selfrm_summary,
         )
         (out_slug_dir / "optical.html").write_text(optical_html, encoding="utf-8")
 

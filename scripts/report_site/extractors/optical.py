@@ -334,6 +334,7 @@ def extract_optical_explorer_data(
                 continue
             mg = st.get("mgain_curve")
             rg = st.get("mode_rel_grad")
+            sr = st.get("selfrm") if isinstance(st.get("selfrm"), dict) else None
             if isinstance(mg, list) and mg:
                 idxs = _downsample_indices(len(mg), 180)
                 entry: dict[str, object] = {
@@ -345,6 +346,17 @@ def extract_optical_explorer_data(
                 }
                 if isinstance(rg, list) and len(rg) == len(mg):
                     entry["rel_grad"] = [round(float(rg[i]), 6) for i in idxs]
+                if isinstance(sr, dict):
+                    cd = sr.get("cal_diag")
+                    sd = sr.get("sky_diag_smooth")
+                    og = sr.get("og_ratio_smooth")
+                    if isinstance(cd, list) and isinstance(og, list) and cd and og:
+                        nm_sr = min(len(cd), len(og))
+                        entry["selfrm_n"] = nm_sr
+                        entry["selfrm_cal_diag"] = [round(float(cd[i]), 4) for i in range(nm_sr)]
+                        entry["selfrm_og_ratio"] = [round(float(og[i]), 4) for i in range(nm_sr)]
+                        if isinstance(sd, list) and len(sd) >= nm_sr:
+                            entry["selfrm_sky_diag"] = [round(float(sd[i]), 4) for i in range(nm_sr)]
                 modal_stages.append(entry)
         if modal_stages:
             payload["modal_stages"] = modal_stages

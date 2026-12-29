@@ -18,7 +18,11 @@ from ..extractors.options_catalog import (
 from ..markdown.context import RenderContext
 from ..markdown.parser import convert_markdown_to_html
 from ..markdown.sim_split import extract_toc_html, extract_toc_items
-from .fragments import render_section_badges, safe_json_embed
+from .fragments import (
+    render_section_badges,
+    render_selfrm_summary_table,
+    safe_json_embed,
+)
 from .sim_shell import render_sim_page_shell
 from .turbulence import render_sim_turbulence_card
 
@@ -43,6 +47,7 @@ def build_sim_config_html(
     updated_utc: str,
     bench_opt_lookup: dict[tuple[str, str], dict[str, object]] | None = None,
     turb_profile: dict[str, object] | None = None,
+    selfrm_summary: dict[str, object] | None = None,
 ) -> str:
     """Build the simulation Configuration sub-page (config.html)."""
     ctx.has_dynamic_charts = False
@@ -168,6 +173,19 @@ def build_sim_config_html(
 
     if loop_calib_html:
         summary_blocks.append(loop_calib_html)
+
+    if isinstance(selfrm_summary, dict) and selfrm_summary.get("stages"):
+        lc_low = loop_calib_html.lower()
+        has_srm_tbl = ("calib offrms" in lc_low) or ("on-sky offrms" in lc_low)
+        srm_tbl = "" if has_srm_tbl else render_selfrm_summary_table(selfrm_summary)
+        summary_blocks.append(
+            '<h3 id="selfrm-calibration-summary">Modal Self-Response Matrix '
+            "(<code>selfRM</code> — Calibration vs. On-Sky)</h3>\n"
+            '<p class="muted">Summary of open-loop calibration vs. closed-loop on-sky modal '
+            'poke sweeps. <a href="optical.html#selfrm-analysis">Open the interactive 2D/3D '
+            "<code>selfRM</code> matrix &amp; lag-slice explorer on Optical Performance &rarr;</a></p>\n"
+            f"{srm_tbl}"
+        )
 
     gui_tabs_html = ""
     gui_specs = [
@@ -378,6 +396,8 @@ def build_sim_config_html(
                 "eff_oversample": "oversample",
                 "eff_psf_navg": "psf_navg",
                 "selfrm_onsky_iter": "selfrm_iter",
+                "selfrm_onsky_zsize": "selfrm_zsize",
+                "selfrm_onsky_nbsettle": "selfrm_nbsettle",
             }
             r_rows: list[str] = []
             for rk, rv in ropts_map.items():

@@ -26,6 +26,7 @@ from ..markdown.sim_split import (
 from .fragments import (
     build_extra_figures_section,
     render_section_badges,
+    render_selfrm_viewer_panel,
     safe_json_embed,
 )
 from .sim_shell import render_sim_page_shell
@@ -298,6 +299,7 @@ def build_sim_optical_html(
     snapshots_md: str = "",
     wfs_snap_md: str = "",
     has_loop_calib: bool = False,
+    selfrm_summary: dict[str, object] | None = None,
 ) -> str:
     """Build the streamlined simulation Optical Performance sub-page (optical.html)."""
     ctx.has_mermaid = False
@@ -465,7 +467,13 @@ def build_sim_optical_html(
         cross_links.append(
             '<a class="sim-crosslink-chip" href="config.html#loop-calibration-latency-modal-control">'
             "<strong>Loop Calibration &amp; Perturbations &rarr;</strong> "
-            "<span><code>mlat</code> latency, modal gains, <code>selfRM</code> &amp; perturbation summary</span></a>"
+            "<span><code>mlat</code> latency, modal gains, <code>mopt</code> dynamics &amp; perturbations</span></a>"
+        )
+    if selfrm_summary and selfrm_summary.get("stages"):
+        cross_links.append(
+            '<a class="sim-crosslink-chip" href="#selfrm-analysis">'
+            "<strong>selfRM Optical Gain &darr;</strong> "
+            "<span>interactive calibration vs. on-sky 2D matrices, lag slices &amp; g<sub>opt</sub>(m)</span></a>"
         )
     crosslink_strip = (
         '<div class="sim-crosslink-strip" aria-label="Related simulation subpages">\n'
@@ -477,6 +485,38 @@ def build_sim_optical_html(
 
     # Only embed the 3D EOF PF viewer on optical.html as fallback when no dedicated eof.html exists
     eof_html = _build_eof_pf_section(eof_pf_data) if (eof_pf_data and not has_eof_report) else ""
+
+    selfrm_html = ""
+    if isinstance(selfrm_summary, dict) and selfrm_summary.get("stages"):
+        has_srm_js = any(p.name == "selfrm_data.js" for p in staged_files) or (
+            ctx.out_slug_dir / "selfrm_data.js"
+        ).is_file()
+        has_srm_csv = bool(selfrm_summary.get("has_csv")) and (
+            ctx.out_slug_dir / "selfrm_optical_gain.csv"
+        ).is_file()
+        selfrm_heading = (
+            '<h2 id="selfrm-analysis">Modal Self-Response Matrix (<code>selfRM</code>) &amp; '
+            "On-Sky Optical Gain "
+            f'{render_section_badges(["calibration", "analysis"])}</h2>'
+        )
+        if has_srm_js:
+            selfrm_html = render_selfrm_viewer_panel(
+                selfrm_summary,
+                "selfrm_data.js",
+                heading_html=selfrm_heading,
+                include_kpis=True,
+                include_table=True,
+                csv_href="selfrm_optical_gain.csv" if has_srm_csv else "",
+            )
+            if (ctx.out_slug_dir / "selfrm_summary_2x4.png").is_file():
+                ctx.referenced_images.add("selfrm_summary_2x4.png")
+                from ..markdown.parser import render_figure_block
+
+                selfrm_html += "\n\n" + render_figure_block(
+                    "Modal Self-Response Matrix Summary (selfRM)",
+                    "selfrm_summary_2x4.png",
+                    ctx,
+                )
 
     exclude_extra = set(GUI_CONFIG_IMAGES) | set(COMPUTE_IMAGES)
     if has_loop_calib:
@@ -505,6 +545,7 @@ def build_sim_optical_html(
             video_studio_html,
             eof_html,
             opt_html,
+            selfrm_html,
             temporal_drawer_html,
             extra_figs,
         )
@@ -523,6 +564,8 @@ def build_sim_optical_html(
         page_scripts.append("video_studio.js")
     if eof_html:
         page_scripts.append("eof_pf_viewer.js")
+    if selfrm_html:
+        page_scripts.append("selfrm_viewer.js")
     if ctx.has_dynamic_charts:
         page_scripts.append("dynamic_charts.js")
 

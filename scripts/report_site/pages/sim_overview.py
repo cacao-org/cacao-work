@@ -102,6 +102,7 @@ def build_sim_overview_html(
     has_eof_report: bool = False,
     updated_utc: str,
     turb_profile: dict[str, object] | None = None,
+    selfrm_summary: dict[str, object] | None = None,
 ) -> str:
     """Build the Simulation Overview hub page (index.html)."""
     c = cmp_dict or {}
@@ -190,6 +191,29 @@ def build_sim_overview_html(
         vr1 = c.get("pf_var_red_stg1_pct")
         sub = f"Stg1 dVar -{float(vr1):.1f}%" if vr1 is not None else "Feedback law"
         kpis.append(kpi_card("Control Law", html.escape(params["control_law"], quote=False), sub))
+    if isinstance(selfrm_summary, dict) and isinstance(selfrm_summary.get("stages"), list):
+        s_map = {
+            int(st.get("stage") or 0): st
+            for st in selfrm_summary["stages"]
+            if isinstance(st, dict)
+        }
+        s1_sr = s_map.get(1)
+        s2_sr = s_map.get(2)
+        if s1_sr and isinstance(s1_sr.get("sky_og_ratio_mean"), (int, float)):
+            if s2_sr and isinstance(s2_sr.get("sky_og_ratio_mean"), (int, float)):
+                val_s = f'{float(s1_sr["sky_og_ratio_mean"]):.2f} / {float(s2_sr["sky_og_ratio_mean"]):.2f}'
+                sub_s = (
+                    f'S1/S2 OffRMS {float(s1_sr.get("sky_offdiag_rms") or 0):.3f}/'
+                    f'{float(s2_sr.get("sky_offdiag_rms") or 0):.3f} · '
+                    f'N={int(s1_sr.get("n_modes_probed") or 0)}'
+                )
+            else:
+                val_s = f'{float(s1_sr["sky_og_ratio_mean"]):.2f}'
+                sub_s = (
+                    f'Stg1 OffRMS {float(s1_sr.get("sky_offdiag_rms") or 0):.3f} · '
+                    f'N={int(s1_sr.get("n_modes_probed") or 0)}'
+                )
+            kpis.append(kpi_card("selfRM g_opt (S1/S2)", val_s, sub_s))
     if runtime_summary.get("wall_duration_s") is not None:
         kpis.append(
             kpi_card(
@@ -237,7 +261,8 @@ def build_sim_overview_html(
         '<a class="subpage-card" href="optical.html">'
         '<div><h3>2. Optical Performance</h3>'
         '<p>Interactive WFE/Strehl/coronagraph explorer, synced telemetry video studio, '
-        'long-exposure PSF &amp; wavefront maps, Lyot coronagraph, ADC residual, and petal control.</p></div>'
+        'long-exposure PSF &amp; wavefront maps, Lyot coronagraph, ADC residual, petal control, '
+        'and interactive <code>selfRM</code> optical-gain matrices.</p></div>'
         '<span class="subpage-cta">Open Optical Performance &rarr;</span></a>\n'
         f"{eof_card}"
         f"{pyrwfs_card}"
@@ -277,6 +302,11 @@ def build_sim_overview_html(
         ),
         ("psf_comparison_2x3.png", "optical.html", "Long-Exposure PSFs (Optical Performance)"),
         ("coro_before_after_psf.png", "optical.html", "Lyot Coronagraph (Optical Performance)"),
+        (
+            "selfrm_summary_2x4.png",
+            "optical.html#selfrm-analysis",
+            "Modal Self-Response Matrix (selfRM): Calibration vs. On-Sky Optical Gain",
+        ),
         (
             "pyrwfs_flux_strehl_2x2.png",
             "pyrwfs.html",

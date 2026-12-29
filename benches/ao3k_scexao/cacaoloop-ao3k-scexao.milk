@@ -334,7 +334,7 @@ MLAT_NBITER="${CACAO_MLAT_NBITER:-30}"
 MLAT_CPA="${CACAO_MLAT_CPA:-${DEF_MLAT_CPA}}"
 NMODES_DIRECT="${CACAO_NMODES_DIRECT:-${DEF_NMODES_DIRECT}}"
 WFSMASK_RAD="${CACAO_WFSMASK_RAD:-${DEF_WFSMASK_RAD}}"
-SELFRM_ZSIZE="${CACAO_SELFRM_ZSIZE:-8}"
+SELFRM_ZSIZE="${CACAO_SELFRM_ZSIZE:-26}"
 POKE_AMPL="${CACAO_POKEAMPL:-${DEF_AMPL}}"
 FAST_CALIB="${CACAO_FAST_CALIB:-0}"
 CALIB_TRIG="${CACAO_CALIB_TRIG:-dm${DM}disp}"
@@ -384,7 +384,7 @@ Usage:
                                             [--if-coupling F] [--plate-k2 F] [--plate-k4 F] [--save-rm DIR]
   ${SCRIPT_NAME} [--stage 1|2|3] mlat [nbiter]
   ${SCRIPT_NAME} [--stage 1|2|3] setmgains [alpha [floor [mgainTT]]]
-  ${SCRIPT_NAME} [--stage 1|2|3] selfrm <out.fits> [--nbmode M] [--ampl A] [--nbiter K] [--fast]
+  ${SCRIPT_NAME} [--stage 1|2|3] selfrm <out.fits> [--nbmode M] [--ampl A] [--zsize Z] [--nbiter K] [--nbsettle S] [--fast]
   ${SCRIPT_NAME} [--stage 1|2|3] close [gain]
   ${SCRIPT_NAME} [--stage 1|2|3] pf-on [mixcoeff [pflatency]]
   ${SCRIPT_NAME} [--stage 1|2|3] pf-freeze
@@ -727,7 +727,7 @@ mfilt-${N}.selfRM.zsize               = ${SELFRM_ZSIZE}
 mfilt-${N}.selfRM.NBmode              = 2000
 mfilt-${N}.selfRM.pokeampl            = ${POKE_AMPL}
 mfilt-${N}.selfRM.nbiter              = 1
-mfilt-${N}.selfRM.nbsettle            = 2
+mfilt-${N}.selfRM.nbsettle            = 8
 mfilt-${N}.cmodes.nbmode              = ${CMODES_NBMODE}
 mfilt-${N}.cmodes.nbnotch             = ${CMODES_NBNOTCH}
 mfilt-${N}.cmodes.notch_order         = ${CMODES_ORDER}
@@ -2339,7 +2339,7 @@ cmd_selfrm() {
         echo "${SCRIPT_NAME}: 'selfrm' requires <out.fits>" >&2
         return 2
     fi
-    local out_fits nbmode=2000 ampl="${POKE_AMPL}" nbiter=1 nbsettle=2 timeout=1800
+    local out_fits nbmode=2000 ampl="${POKE_AMPL}" zsize="${SELFRM_ZSIZE}" nbiter=1 nbsettle=8 timeout=1800
     local fast_srm=0 cold_fft=0
     out_fits="$(resolve_caller_path "$1")"
     shift
@@ -2347,6 +2347,7 @@ cmd_selfrm() {
         case "$1" in
             --nbmode)   nbmode="$2"; shift 2 ;;
             --ampl)     ampl="$2"; shift 2 ;;
+            --zsize)    zsize="$2"; shift 2 ;;
             --nbiter)   nbiter="$2"; shift 2 ;;
             --nbsettle) nbsettle="$2"; shift 2 ;;
             --timeout)  timeout="$2"; shift 2 ;;
@@ -2392,6 +2393,7 @@ cmd_selfrm() {
         "mfilt-${N}.selfRM.saveFITS=OFF" \
         "mfilt-${N}.selfRM.NBmode=${nbmode}" \
         "mfilt-${N}.selfRM.pokeampl=${ampl}" \
+        "mfilt-${N}.selfRM.zsize=${zsize}" \
         "mfilt-${N}.selfRM.nbiter=${nbiter}" \
         "mfilt-${N}.selfRM.nbsettle=${nbsettle}" \
         "mfilt-${N}.selfRM.enable=ON"

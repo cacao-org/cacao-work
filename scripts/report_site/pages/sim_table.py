@@ -108,6 +108,7 @@ def render_simulations_section(
         "vsr": has_cmp_key("vis_sr_pct"),
         "nsr": has_cmp_key("nir_sr_pct"),
         "coro": has_cmp_bool("has_coro"),
+        "selfrm": has_cmp_key("selfrm_stg1_gopt") or has_cmp_key("selfrm_stg2_gopt"),
         "c2d": has_cmp_bool("calib_2wfs1dm_enabled"),
     }
     hdr_cells = build_sim_table_headers(cols)
@@ -200,6 +201,8 @@ def render_simulations_section(
         '<option value="wfe_nm">Post-SCExAO WFE [nm]</option>'
         '<option value="stg1_wfe_nm">Post-AO3k WFE [nm]</option>'
         '<option value="planet_contrast_3_10ld">Coro Planet Contrast 3-10 l/D</option>'
+        '<option value="selfrm_stg1_gopt">Stage 1 selfRM Optical Gain g_opt</option>'
+        '<option value="selfrm_stg2_gopt">Stage 2 selfRM Optical Gain g_opt</option>'
         "</select>"
         '<button type="button" class="btn-sm" id="cmp-share-btn" title="Copy shareable comparison URL">Copy Link</button>'
         "</div></div>\n"

@@ -1268,6 +1268,208 @@ def _build_windlayers_evolution_spec(out_dir: Path) -> dict[str, object] | None:
     }
 
 
+def _build_selfrm_spec(metrics_data: dict[str, object]) -> dict[str, object] | None:
+    """Interactive Diagonal Sensitivity, Optical Gain g_opt(m) & Temporal Step Rejection from selfRM."""
+    loops = metrics_data.get("loops")
+    if not isinstance(loops, dict):
+        return None
+    sa = metrics_data.get("star_and_atmosphere")
+    seeing = _sf(sa.get("seeing_arcsec_500nm")) if isinstance(sa, dict) else None
+    seeing_txt = f' ({seeing:.2f}" seeing)' if seeing is not None else ""
+
+    stage_defs = (
+        ("stage1_ao3k", "Stage 1 — AO3k (1 kHz NIR)", "#d97706"),
+        ("stage2_scexao", "Stage 2 — SCExAO (2 kHz Vis)", "#1d4ed8"),
+        ("stage3_llowfs", "Stage 3 — LLOWFS (500 Hz Z2..Z15)", "#059669"),
+    )
+
+    diag_panels: list[dict[str, object]] = []
+    step_panels: list[dict[str, object]] = []
+    overlay_series: list[dict[str, object]] = []
+
+    for skey, lbl, clr in stage_defs:
+        ld = loops.get(skey)
+        if not isinstance(ld, dict):
+            continue
+        sr = ld.get("selfrm")
+        if not isinstance(sr, dict):
+            continue
+        c_diag = sr.get("cal_diag")
+        s_diag = sr.get("sky_diag")
+        if not (isinstance(c_diag, list) and isinstance(s_diag, list) and c_diag and s_diag):
+            continue
+        mcnt = min(len(c_diag), len(s_diag))
+        idxs = _downsample_indices(mcnt, 256)
+        xs = [int(i) for i in idxs]
+        s_smo = sr.get("sky_diag_smooth")
+        r_smo = sr.get("og_ratio_smooth")
+        cal_mean = _sf(sr.get("cal_diag_mean"))
+        sky_mean = _sf(sr.get("sky_og_mean"))
+        rat_mean = _sf(sr.get("sky_og_ratio_mean"))
+        z_sky = int(sr.get("z_sky_slice") or 0)
+
+        p_ser: list[dict[str, object]] = [
+            {
+                "name": f"Calib (turb=0): {cal_mean:.3f}" if cal_mean is not None else "Calib (turb=0)",
+                "x": xs,
+                "y": [_r(_sf(c_diag[i]), 4) for i in idxs],
+                "color": "#374151",
+                "dash": "dashed",
+                "width": 1.8,
+            },
+            {
+                "name": "On-Sky Per-Mode Diag",
+                "x": xs,
+                "y": [_r(_sf(s_diag[i]), 4) for i in idxs],
+                "color": clr,
+                "points": True,
+                "marker_only": True,
+            },
+        ]
+        if isinstance(s_smo, list) and len(s_smo) >= mcnt:
+            p_ser.append(
+                {
+                    "name": f"On-Sky Smooth ({sky_mean:.2f})" if sky_mean is not None else "On-Sky Smooth",
+                    "x": xs,
+                    "y": [_r(_sf(s_smo[i]), 4) for i in idxs],
+                    "color": clr,
+                    "width": 2.3,
+                }
+            )
+        if isinstance(r_smo, list) and len(r_smo) >= mcnt:
+            r_ys = [_r(_sf(r_smo[i]), 4) for i in idxs]
+            p_ser.append(
+                {
+                    "name": f"g_opt OnSky/Cal ({rat_mean:.2f})" if rat_mean is not None else "g_opt OnSky/Cal",
+                    "x": xs,
+                    "y": r_ys,
+                    "color": "#7c3aed",
+                    "dash": "dashdot",
+                    "width": 2.0,
+                }
+            )
+            overlay_series.append(
+                {
+                    "name": f"{lbl} (mean {rat_mean:.2f})" if rat_mean is not None else lbl,
+                    "x": xs,
+                    "y": r_ys,
+                    "color": clr,
+                    "width": 2.2,
+                }
+            )
+
+        diag_panels.append(
+            {
+                "type": "line",
+                "title": f"{lbl} (N={mcnt}, z={z_sky})",
+                "x_label": "Controlled Mode Index m",
+                "y_label": "selfRM[m, m] / g_opt(m)",
+                "y_min": -0.05,
+                "hlines": [{"y": 1.0, "label": "Unity (1.0)", "color": "#94a3b8"}],
+                "series": p_ser,
+            }
+        )
+
+        t_cal = sr.get("trace_cal_mean")
+        t_lo = sr.get("trace_sky_low")
+        t_hi = sr.get("trace_sky_high")
+        if (isinstance(t_cal, list) and t_cal) or (isinstance(t_lo, list) and t_lo):
+            s_ser: list[dict[str, object]] = []
+            if isinstance(t_cal, list) and t_cal:
+                s_ser.append(
+                    {
+                        "name": "Calib Open-Loop Step",
+                        "x": list(range(len(t_cal))),
+                        "y": [_r(_sf(v), 4) for v in t_cal],
+                        "color": "#374151",
+                        "dash": "dashed",
+                        "points": True,
+                        "width": 1.8,
+                    }
+                )
+            if isinstance(t_lo, list) and t_lo:
+                s_ser.append(
+                    {
+                        "name": "On-Sky Low Modes (Fast CL)",
+                        "x": list(range(len(t_lo))),
+                        "y": [_r(_sf(v), 4) for v in t_lo],
+                        "color": clr,
+                        "points": True,
+                        "width": 2.2,
+                    }
+                )
+            if isinstance(t_hi, list) and t_hi:
+                s_ser.append(
+                    {
+                        "name": "On-Sky High Modes (Low Gain)",
+                        "x": list(range(len(t_hi))),
+                        "y": [_r(_sf(v), 4) for v in t_hi],
+                        "color": "#10b981",
+                        "dash": "dashed",
+                        "points": True,
+                        "width": 2.0,
+                    }
+                )
+            step_panels.append(
+                {
+                    "type": "line",
+                    "title": f"{lbl} — Temporal Step vs. z",
+                    "x_label": "Loop Frame Step z After Poke",
+                    "y_label": "Mean Diagonal Response",
+                    "vlines": [{"x": z_sky, "label": f"Arrival z={z_sky}", "color": "#dc2626"}],
+                    "hlines": [
+                        {"y": 0.0, "label": "Zero", "color": "#cbd5e1"},
+                        {"y": 1.0, "label": "Unit Step", "color": "#94a3b8"},
+                    ],
+                    "series": s_ser,
+                }
+            )
+
+    if not diag_panels:
+        return None
+
+    views: list[dict[str, object]] = [
+        {
+            "id": "diag_og",
+            "label": "Diagonal Sensitivity & Optical Gain g_opt(m)",
+            "type": "multi",
+            "cols": len(diag_panels),
+            "share_x": False,
+            "subtitle": f"Calibration (turb=0, OL) vs. On-Sky Closed Loop{seeing_txt}",
+            "panels": diag_panels,
+        }
+    ]
+    if step_panels:
+        views.append(
+            {
+                "id": "temporal_step",
+                "label": "Temporal Step & CL Rejection vs. Lag z",
+                "type": "multi",
+                "cols": len(step_panels),
+                "share_x": False,
+                "panels": step_panels,
+            }
+        )
+    if len(overlay_series) >= 2:
+        views.append(
+            {
+                "id": "og_overlay",
+                "label": "Cross-Stage Optical Gain g_opt(m) Overlay",
+                "type": "line",
+                "title": f"On-Sky / Calibration Optical Gain Ratio Across AO Stages{seeing_txt}",
+                "x_label": "Controlled Mode Index m",
+                "y_label": "Optical Gain Ratio g_opt(m) = OnSky / Calib",
+                "hlines": [{"y": 1.0, "label": "Unity g_opt = 1.0", "color": "#64748b"}],
+                "series": overlay_series,
+            }
+        )
+    return {
+        "id": "selfrm_summary",
+        "default_view": "static",
+        "views": views,
+    }
+
+
 def extract_sim_dynamic_charts(
     out_slug_dir: Path,
     metrics_data: dict[str, object],
@@ -1282,6 +1484,7 @@ def extract_sim_dynamic_charts(
         ("adc_dispersion_summary.png", _build_adc_dispersion_spec(out_slug_dir, metrics_data)),
         ("modal_gains_1x2.png", _build_modal_gains_spec(metrics_data)),
         ("mlat_latency_1x2.png", _build_mlat_spec(metrics_data)),
+        ("selfrm_summary_2x4.png", _build_selfrm_spec(metrics_data)),
         ("pyrwfs_windlayers_2x2.png", _build_windlayers_spec(out_slug_dir)),
         ("pyrwfs_windlayers_evolution.png", _build_windlayers_evolution_spec(out_slug_dir)),
     ]
