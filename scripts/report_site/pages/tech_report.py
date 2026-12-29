@@ -8,7 +8,7 @@ from __future__ import annotations
 import html
 
 from ..markdown.parser import render_dynamic_pivot_card
-from ..markdown.sim_split import extract_toc_html, extract_toc_items
+from ..markdown.sim_split import extract_toc_items
 from .fragments import render_domain_badge
 from .shell import render_page_shell
 
@@ -41,7 +41,7 @@ def build_tech_report_html(
     if isinstance(badges, list):
         badge_pills.extend(
             f'<span class="metric-pill">{html.escape(str(b), quote=False)}</span>'
-            for b in badges
+            for b in badges[:3]
         )
     badge_html = f'<div class="badge-row">{"".join(badge_pills)}</div>'
 
@@ -52,10 +52,12 @@ def build_tech_report_html(
         else ""
     )
     ref_sims_slot = (
-        '<h2 id="referenced-simulations">Referenced Simulation Reports</h2>\n'
+        '<details class="ref-sims-drawer" id="referenced-simulations">\n'
+        '<summary>Referenced Simulation Reports (expand table)</summary>\n'
         "<!-- REF_SIMS_TABLE_START -->\n"
         '<p class="muted">Simulation links are populated across the site index.</p>\n'
-        "<!-- REF_SIMS_TABLE_END -->"
+        "<!-- REF_SIMS_TABLE_END -->\n"
+        "</details>"
     )
     pivot_html = (
         render_dynamic_pivot_card(
@@ -79,9 +81,6 @@ def build_tech_report_html(
         )
         if p
     )
-    toc = extract_toc_html(raw_body)
-    if toc:
-        raw_body = toc + "\n\n" + raw_body
     toc_items = extract_toc_items(raw_body)
 
     repro_href = (

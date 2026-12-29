@@ -18,7 +18,9 @@ from ..extractors.common import (
 )
 from ..markdown.sim_split import extract_toc_items
 from .fragments import (
+    format_sim_display_name,
     kpi_card,
+    pick_study_hero_image,
     render_domain_badge,
     render_standard_sim_badge,
 )
@@ -68,26 +70,36 @@ def build_topic_hub_html(
             ts = str(tm.get("slug", ""))
             ts_esc = html.escape(ts, quote=True)
             ttitle = str(tm.get("title") or ts)
+            tnav = str(tm.get("nav_label") or ttitle)
             tsum = str(tm.get("summary") or "")
             badges = [
                 str(b)
                 for b in (tm.get("badges") if isinstance(tm.get("badges"), list) else [])
                 if str(b) != "FEATURED STUDY"
             ]
-            b_html = "".join(
-                f'<span class="metric-pill">{html.escape(b, quote=False)}</span>'
-                for b in badges[:4]
+            hero_fig = pick_study_hero_image(tm)
+            thumb_html = (
+                f'<img src="../../{ts_esc}/{html.escape(hero_fig, quote=True)}" '
+                f'alt="{html.escape(ttitle, quote=True)}" loading="lazy">'
+                if hero_fig
+                else f'<div class="lab-thumb-fallback"><span>{html.escape(tnav, quote=False)}</span></div>'
             )
+            key_stat = str(badges[0]) if badges else "Technical Study"
             tr_cards.append(
-                f'<a class="subpage-card" href="../../{ts_esc}/index.html">'
-                f"<div><h3>{html.escape(ttitle, quote=False)}</h3>"
+                f'<a class="visual-report-card" href="../../{ts_esc}/index.html">'
+                f'<div class="visual-report-thumb">{thumb_html}</div>'
+                '<div class="visual-report-body">'
+                f'<div>{render_domain_badge(domain_id, domain_map, rel_root="../..", linked=False)}</div>'
+                f"<h3>{html.escape(ttitle, quote=False)}</h3>"
                 f"<p>{html.escape(tsum, quote=False)}</p>"
-                f'<div class="param-list" style="margin-top:0.5rem;">{b_html}</div></div>'
-                '<span class="subpage-cta">Read Technical Study &rarr;</span></a>'
+                '<div class="visual-report-foot">'
+                f'<span>{html.escape(key_stat[:36], quote=False)}</span>'
+                "<strong>Read Study &rarr;</strong></div>"
+                "</div></a>"
             )
         tech_sec = (
             '<h2 id="domain-technical-reports">Technical Reports in This Domain</h2>\n'
-            f'<div class="subpage-grid">{"".join(tr_cards)}</div>'
+            f'<div class="visual-report-grid">{"".join(tr_cards)}</div>'
         )
     else:
         tech_sec = (
@@ -191,9 +203,11 @@ def build_topic_hub_html(
             gpu_s = f'{float(rt["gpu_sm_pct"]):.0f}%' if rt.get("gpu_sm_pct") is not None else "&mdash;"
             cores_s = f'{float(rt["sim_cores_mean"]):.2f}' if rt.get("sim_cores_mean") is not None else "&mdash;"
             bw_s = f'{float(rt["shm_bw_mb_s"]):.0f} MB/s' if rt.get("shm_bw_mb_s") is not None else "&mdash;"
+            disp_name = format_sim_display_name(rm)
             m_rows.append(
                 f"<tr{tr_cls}>"
-                f'<td>{def_b}<a href="../../{rs_esc}/index.html"><code>{html.escape(rs, quote=False)}</code></a></td>'
+                f'<td>{def_b}<a href="../../{rs_esc}/index.html"><strong>{html.escape(disp_name, quote=False)}</strong></a>'
+                f'<br><code class="muted">{html.escape(rs, quote=False)}</code></td>'
                 f'<td style="text-align:right;"><code>{wall_s}</code></td>'
                 f'<td style="text-align:right;"><code>{gpu_s}</code></td>'
                 f'<td style="text-align:right;"><code>{cores_s}</code></td>'

@@ -20,7 +20,7 @@ from .extractors.common import (
     meta_sort_key,
     standard_simulation_role,
 )
-from .pages.fragments import render_standard_sim_badge
+from .pages.fragments import format_sim_display_name, render_standard_sim_badge
 from .pages.shell import render_nav_inner, render_sidebar_tree_inner
 
 
@@ -44,6 +44,7 @@ def _build_grouped_sim_switcher(
     seen: set[str] = set()
 
     def_opts: list[str] = []
+    preset_pills: list[str] = []
     for rm in run_metas:
         if not isinstance(rm, dict) or not is_standard_simulation_meta(rm):
             continue
@@ -59,8 +60,16 @@ def _build_grouped_sim_switcher(
             opt_page = "index.html"
         raw_role = standard_simulation_role(rm)
         role_lbl = "STAGE 1" if raw_role == "STAGE1" else (raw_role or "DEFAULT")
+        short_lbl = format_sim_display_name(rm, compact=True)
+        href = f"../{html.escape(rs, quote=True)}/{opt_page}"
+        act_cls = " active" if rs == current_slug else ""
+        preset_pills.append(
+            f'<a class="preset-pill{act_cls}" href="{href}" '
+            f'title="Jump to {html.escape(format_sim_display_name(rm), quote=True)} ({html.escape(rs, quote=True)})">'
+            f"{html.escape(short_lbl, quote=False)}</a>"
+        )
         def_opts.append(
-            f'<option value="../{html.escape(rs, quote=True)}/{opt_page}"{sel}>'
+            f'<option value="{href}"{sel}>'
             f"&#9733; {role_lbl} &middot; {html.escape(rs, quote=False)}</option>"
         )
     if def_opts:
@@ -93,7 +102,15 @@ def _build_grouped_sim_switcher(
                 f'<optgroup label="{html.escape(str(dom["short_title"]), quote=True)}">'
                 f'{"".join(opts)}</optgroup>'
             )
+    preset_strip = (
+        '<div class="preset-strip" aria-label="Switch maintained preset">'
+        '<span class="preset-strip-lbl">Presets:</span>'
+        f'{"".join(preset_pills)}</div>'
+        if len(preset_pills) >= 2
+        else ""
+    )
     return (
+        f"{preset_strip}"
         '<label for="sim-sw-sel">Switch sim:</label>'
         '<select id="sim-sw-sel" onchange="if(this.value)location.href=this.value">'
         f'{"".join(groups)}</select>'

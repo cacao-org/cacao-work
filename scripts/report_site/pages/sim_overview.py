@@ -31,6 +31,7 @@ from .fragments import (
     render_stage1_sim_badge,
     render_standard_sim_badge,
 )
+from .interactive_widgets import render_optical_bench_widget
 from .sim_shell import render_sim_page_shell
 from .turbulence import render_sim_turbulence_card
 
@@ -451,6 +452,13 @@ def build_sim_overview_html(
     data_files_html = build_telemetry_files_section(staged_files)
     arch_html = (
         '<h2 id="simulation-architecture">Simulation Architecture</h2>'
+        + render_optical_bench_widget(
+            rel_root="..",
+            sim_meta=cur_meta,
+            section_id="sim-optical-bench",
+            heading="Interactive Subaru AO3k + SCExAO Signal Flow",
+            lead="Click any subsystem to inspect this simulation's optical/control telemetry and jump to detailed views.",
+        )
         + _dynamic_sim_mermaid(metrics_data, params)
         + render_category_legend_html(compact=True)
     )
@@ -498,6 +506,7 @@ def build_sim_overview_html(
         has_eof_report=has_eof_report,
         body_html=body,
         toc_items=toc_items,
+        page_scripts=("redesign_ui.js",),
         has_mermaid=True,
         updated_utc=updated_utc,
     )

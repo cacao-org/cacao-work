@@ -83,10 +83,13 @@ def _sha256_prefix(path: Path, n_chars: int = 16) -> str:
 
 
 def _find_ffmpeg() -> str | None:
-    """Locate ffmpeg via PATH or imageio_ffmpeg without installing anything."""
+    """Locate ffmpeg via PATH, ~/.local/bin, or imageio_ffmpeg without installing anything."""
     found = shutil.which("ffmpeg")
     if found:
         return found
+    local_cand = Path.home() / ".local" / "bin" / "ffmpeg"
+    if local_cand.is_file() and os.access(local_cand, os.X_OK):
+        return str(local_cand)
     try:
         import imageio_ffmpeg  # noqa: PLC0415
 

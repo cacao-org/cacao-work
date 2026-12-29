@@ -18,7 +18,17 @@ from ..extractors.common import (
     is_stage1_simulation_meta,
     is_standard_simulation_meta,
 )
-from .fragments import mermaid_tag, render_standard_sim_badge
+from .fragments import format_sim_display_name, mermaid_tag, render_standard_sim_badge
+
+
+_DOMAIN_ACCENTS: dict[str, str] = {
+    "wavefront-control": "var(--domain-wavefront-control)",
+    "calibration-sysid": "var(--domain-calibration-sysid)",
+    "coronagraphy-lowfs": "var(--domain-coronagraphy-lowfs)",
+    "bench-runtime": "var(--domain-bench-runtime)",
+    "hardware-dynamics": "var(--domain-hardware-dynamics)",
+    "atmosphere-optics": "var(--domain-atmosphere-optics)",
+}
 
 
 def render_nav_inner(
@@ -28,78 +38,64 @@ def render_nav_inner(
     active_nav: str = "",
     has_sidebar: bool = True,
 ) -> str:
-    """Render the unified top navigation bar with pull-down menus."""
+    """Render the streamlined 6-slot top navbar with 2-column Explore mega-menu."""
     base = rel_root.rstrip("/") or "."
     domains = hierarchy.get("domains") or []
     run_metas = hierarchy.get("run_metas") or []
 
-    topics_items: list[str] = []
+    # Left column of Explore mega-menu: all 6 Research Domain hubs
+    mega_dom_items: list[str] = ['<div class="drop-group-title">Research Domains</div>']
     for dom in domains:
         if not isinstance(dom, dict):
             continue
         did = str(dom["id"])
         dtitle = str(dom["title"])
+        dshort = str(dom.get("short_title") or dtitle)
         t_list = dom.get("tech_reports") or []
         p_sims = dom.get("primary_sims") or []
         c_sims = dom.get("crossref_sims") or []
         sim_cnt = len(p_sims) + len(c_sims)
-        topics_items.append(
-            f'<div class="drop-group-title">{html.escape(dtitle, quote=False)}</div>'
+        dot_c = _DOMAIN_ACCENTS.get(did, "var(--accent)")
+        sub_txt = f"{len(t_list)} studies &middot; {sim_cnt} sims"
+        mega_dom_items.append(
+            f'<a class="drop-item mega-item" href="{base}/topics/{html.escape(did, quote=True)}/index.html">'
+            f'<span class="mega-dot" style="background:{dot_c}"></span>'
+            f'<span><strong>{html.escape(dshort, quote=False)}</strong>'
+            f'<span class="drop-item-sub">{sub_txt}</span></span></a>'
         )
-        topics_items.append(
-            f'<a class="drop-item" href="{base}/topics/{html.escape(did, quote=True)}/index.html">'
-            f'<span><strong>Topic Hub</strong>'
-            f'<span class="drop-item-sub">{html.escape(str(dom.get("short_title", dtitle)), quote=False)} overview</span></span>'
-            f'<span class="drop-count">{len(t_list)} TR &middot; {sim_cnt} sim</span></a>'
-        )
-        if did == "wavefront-control":
-            topics_items.append(
-                f'<a class="drop-item" href="{base}/predictive-control/index.html">'
-                '<span><strong>Predictive Control Guide</strong>'
-                '<span class="drop-item-sub">AR(P), Block-EOF &amp; Self-Learning setup &amp; tuning</span></span>'
-                '<span class="drop-count">Guide</span></a>'
-            )
-            topics_items.append(
-                f'<a class="drop-item" href="{base}/cal-fft-gn/index.html">'
-                '<span><strong>Cal-FFT-GN Fourier PyWFS Guide</strong>'
-                '<span class="drop-item-sub">Nonlinear 2D-FFT Gauss-Newton reconstructor (DEFAULT)</span></span>'
-                '<span class="drop-count">Guide</span></a>'
-            )
-        if did == "atmosphere-optics":
-            topics_items.append(
-                f'<a class="drop-item" href="{base}/turbulence/index.html">'
-                '<span><strong>Default Turbulence &amp; Perturbation Model</strong>'
-                '<span class="drop-item-sub">Maunakea Cn2 profile, wind, vibrations &amp; petaling</span></span>'
-                '<span class="drop-count">Model</span></a>'
-            )
-        for tm in t_list:
-            if not isinstance(tm, dict):
-                continue
-            ts = str(tm.get("slug", ""))
-            tlbl = str(tm.get("nav_label") or tm.get("title") or ts)
-            topics_items.append(
-                f'<a class="drop-item" href="{base}/{html.escape(ts, quote=True)}/index.html">'
-                f'<span>{html.escape(tlbl, quote=False)}</span>'
-                f'<span class="drop-count">Report</span></a>'
-            )
+
+    # Right column of Explore mega-menu: canonical Flagship Guides + Stack (zero duplicates!)
+    mega_guide_items = (
+        '<div class="drop-group-title">Flagship Technical Guides</div>'
+        f'<a class="drop-item mega-item" href="{base}/predictive-control/index.html">'
+        '<span class="mega-dot" style="background:var(--accent-vis)"></span>'
+        '<span><strong>Predictive Control Guide</strong>'
+        '<span class="drop-item-sub">AR(P), Block-EOF, Self-Learning &amp; Bode Lab</span></span></a>'
+        f'<a class="drop-item mega-item" href="{base}/cal-fft-gn/index.html">'
+        '<span class="mega-dot" style="background:var(--accent-vis)"></span>'
+        '<span><strong>Cal-FFT-GN Fourier PyWFS Guide</strong>'
+        '<span class="drop-item-sub">Nonlinear 2D-FFT Gauss-Newton &amp; R_null Lab</span></span></a>'
+        f'<a class="drop-item mega-item" href="{base}/turbulence/index.html">'
+        '<span class="mega-dot" style="background:var(--domain-atmosphere-optics)"></span>'
+        '<span><strong>Turbulence &amp; Perturbation Model</strong>'
+        '<span class="drop-item-sub">7-layer Maunakea, wind, vib &amp; LWE calculator</span></span></a>'
+        '<div class="drop-group-title">Repository &amp; Reproduction</div>'
+        f'<a class="drop-item mega-item" href="{base}/stack/index.html">'
+        '<span class="mega-dot" style="background:var(--domain-bench-runtime)"></span>'
+        '<span><strong>Open-Source Stack &amp; Build Guide</strong>'
+        '<span class="drop-item-sub">9 MILK/CACAO repos &amp; reproduction workflow</span></span></a>'
+        '<a class="drop-item mega-item" href="https://github.com/cacao-org/cacao-work" '
+        'target="_blank" rel="noopener">'
+        '<span class="mega-dot" style="background:var(--muted)"></span>'
+        '<span><strong>GitHub: cacao-org/cacao-work &nearr;</strong>'
+        '<span class="drop-item-sub">Source scripts, benchmarks &amp; CI tests</span></span></a>'
+    )
 
     sim_items: list[str] = [
-        f'<a class="drop-item" href="{base}/run/index.html">'
-        f'<span><strong>Run Simulation on scexaoda</strong>'
-        f'<span class="drop-item-sub">Configure &amp; queue up to 30 s runs (14d preview reports)</span></span>'
-        f'<span class="drop-count">Run</span></a>',
-        f'<a class="drop-item" href="{base}/live/index.html">'
-        f'<span><strong>Live Simulation Status</strong>'
-        f'<span class="drop-item-sub">Near-realtime progress, Strehl, loops &amp; GPU</span></span>'
-        f'<span class="drop-count">Live</span></a>',
         f'<a class="drop-item" href="{base}/simulations/index.html">'
-        f'<span><strong>All Simulations Catalog</strong>'
-        f'<span class="drop-item-sub">Filter, compare &amp; sort parameters</span></span>'
+        f'<span><strong>All Simulations Matrix</strong>'
+        f'<span class="drop-item-sub">Filter, compare &amp; sort staged AO runs</span></span>'
         f'<span class="drop-count">{len(run_metas)}</span></a>',
-        f'<a class="drop-item" href="{base}/turbulence/index.html">'
-        f'<span><strong>Default Turbulence &amp; Perturbation Model</strong>'
-        f'<span class="drop-item-sub">Maunakea profile, wind, vibrations &amp; petaling</span></span>'
-        f'<span class="drop-count">Model</span></a>',
     ]
     std_sims = [
         rm for rm in run_metas if isinstance(rm, dict) and is_standard_simulation_meta(rm)
@@ -109,6 +105,7 @@ def render_nav_inner(
         sim_items.append('<div class="drop-group-title">Standard Reference</div>')
         for rm in std_sims:
             rs = str(rm.get("slug", ""))
+            disp = format_sim_display_name(rm)
             is_def = is_default_simulation_meta(rm)
             is_db = is_default_bright_simulation_meta(rm)
             is_ds = is_default_slow_simulation_meta(rm)
@@ -130,8 +127,10 @@ def render_nav_inner(
             badge_html = render_standard_sim_badge(rm, tiny=True)
             sim_items.append(
                 f'<a class="{item_cls}" '
-                f'href="{base}/{html.escape(rs, quote=True)}/index.html">'
-                f'<span><code>{html.escape(rs, quote=False)}</code></span>'
+                f'href="{base}/{html.escape(rs, quote=True)}/index.html" '
+                f'title="{html.escape(rs, quote=True)}">'
+                f'<span><strong>{html.escape(disp, quote=False)}</strong>'
+                f'<span class="drop-item-sub"><code>{html.escape(rs, quote=False)}</code></span></span>'
                 f"{badge_html}</a>"
             )
     for dom in domains:
@@ -147,45 +146,23 @@ def render_nav_inner(
         sim_items.append(
             f'<div class="drop-group-title">{html.escape(str(dom["short_title"]), quote=False)}</div>'
         )
-        for rm in list(p_sims)[:8]:
+        for rm in list(p_sims)[:6]:
             if not isinstance(rm, dict):
                 continue
             rs = str(rm.get("slug", ""))
+            disp = format_sim_display_name(rm)
             sim_items.append(
-                f'<a class="drop-item" href="{base}/{html.escape(rs, quote=True)}/index.html">'
-                f'<code>{html.escape(rs, quote=False)}</code></a>'
+                f'<a class="drop-item" href="{base}/{html.escape(rs, quote=True)}/index.html" '
+                f'title="{html.escape(rs, quote=True)}">'
+                f'<span>{html.escape(disp, quote=False)}'
+                f'<span class="drop-item-sub"><code>{html.escape(rs, quote=False)}</code></span></span></a>'
             )
-        if len(p_sims) > 8:
+        if len(p_sims) > 6:
             did = str(dom["id"])
             sim_items.append(
                 f'<a class="drop-item" href="{base}/topics/{html.escape(did, quote=True)}/index.html">'
                 f'<span class="muted">View all {len(p_sims)} runs &rarr;</span></a>'
             )
-
-    stack_items = (
-        f'<a class="drop-item" href="{base}/predictive-control/index.html">'
-        f'<span><strong>Predictive Control Guide</strong>'
-        f'<span class="drop-item-sub">AR, Block-EOF &amp; Self-Learning tuning manual</span></span></a>'
-        f'<a class="drop-item" href="{base}/cal-fft-gn/index.html">'
-        f'<span><strong>Cal-FFT-GN Fourier PyWFS Guide</strong>'
-        f'<span class="drop-item-sub">Nonlinear 2D-FFT Gauss-Newton reconstructor &amp; AVX-512 engine</span></span></a>'
-        f'<a class="drop-item" href="{base}/turbulence/index.html">'
-        f'<span><strong>Turbulence &amp; Perturbation Model</strong>'
-        f'<span class="drop-item-sub">Default Maunakea, wind, vib &amp; petaling spec</span></span></a>'
-        f'<a class="drop-item" href="{base}/stack/index.html#github-repositories">'
-        f'<span><strong>GitHub Repositories</strong>'
-        f'<span class="drop-item-sub">9 open-source MILK/CACAO checkouts</span></span></a>'
-        f'<a class="drop-item" href="{base}/stack/index.html#reproduce-results">'
-        f'<span><strong>Reproduction Guide</strong>'
-        f'<span class="drop-item-sub">End-to-end build &amp; CLI workflow</span></span></a>'
-        f'<a class="drop-item" href="{base}/stack/index.html#adding-reports">'
-        f'<span><strong>Adding Topics &amp; Reports</strong>'
-        f'<span class="drop-item-sub">Declarative taxonomy.json guide</span></span></a>'
-        '<div class="drop-group-title">External</div>'
-        '<a class="drop-item" href="https://github.com/cacao-org/cacao-work" '
-        'target="_blank" rel="noopener"><span>GitHub: cacao-org/cacao-work</span>'
-        '<span class="drop-count">&nearr;</span></a>'
-    )
 
     sb_btn = (
         '<button type="button" class="nav-icon-btn" id="sidebar-toggle" '
@@ -194,45 +171,53 @@ def render_nav_inner(
         if has_sidebar
         else ""
     )
-    home_cls = " active" if active_nav == "home" else ""
-    top_cls = " active" if active_nav in ("topics", "predictive_control", "cal_fft_gn") else ""
-    sim_cls = " active" if active_nav in ("simulations", "turbulence") else ""
+    top_cls = " active" if active_nav in ("topics", "predictive_control", "cal_fft_gn", "turbulence", "stack") else ""
+    sim_cls = " active" if active_nav == "simulations" else ""
+    lab_cls = " active" if active_nav == "lab" else ""
     alg_cls = " active" if active_nav == "algorithms" else ""
     ref_cls = " active" if active_nav == "reference" else ""
-    stk_cls = " active" if active_nav == "stack" else ""
     live_cls = " active" if active_nav == "live" else ""
     run_cls = " active" if active_nav == "run" else ""
+
+    brand_svg = (
+        '<span class="brand-mark" aria-hidden="true">'
+        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2">'
+        '<circle cx="12" cy="12" r="8"></circle><circle cx="12" cy="12" r="3"></circle>'
+        '<path d="M12 2v2M12 20v2M2 12h2M20 12h2"></path></svg></span>'
+    )
 
     return (
         '<div class="nav-inner">\n'
         '  <div class="nav-left">\n'
         f"    {sb_btn}\n"
-        f'    <a class="brand" href="{base}/index.html">'
-        "cacao-work &middot; AO Knowledge Repository</a>\n"
+        f'    <a class="brand" href="{base}/index.html">{brand_svg}'
+        "<span>SCExAO &middot; CACAO AO</span></a>\n"
         "  </div>\n"
         '  <nav class="nav-links" aria-label="Primary navigation">\n'
-        f'    <a class="nav-live-pill state-connecting{live_cls}" id="nav-live-pill" '
-        f'href="{base}/live/index.html" title="Open live simulation status monitor">\n'
-        '      <span class="live-dot" aria-hidden="true"></span>'
-        '<span class="nav-live-text" id="nav-live-text">Live Monitor</span></a>\n'
-        f'    <a class="nav-link{run_cls}" href="{base}/run/index.html">Run Sim</a>\n'
-        f'    <a class="nav-link{home_cls}" href="{base}/index.html">Home</a>\n'
         '    <div class="nav-dropdown">\n'
         f'      <button type="button" class="nav-drop-btn{top_cls}" aria-expanded="false">'
-        'Topics <span class="nav-caret">&#9662;</span></button>\n'
-        f'      <div class="nav-drop-menu">{"".join(topics_items)}</div>\n'
+        'Explore <span class="nav-caret">&#9662;</span></button>\n'
+        f'      <div class="nav-drop-menu nav-mega-menu">'
+        f'<div class="mega-col">{"".join(mega_dom_items)}</div>'
+        f'<div class="mega-col">{mega_guide_items}</div>'
+        "</div>\n"
         "    </div>\n"
         '    <div class="nav-dropdown">\n'
         f'      <button type="button" class="nav-drop-btn{sim_cls}" aria-expanded="false">'
         'Simulations <span class="nav-caret">&#9662;</span></button>\n'
         f'      <div class="nav-drop-menu">{"".join(sim_items)}</div>\n'
         "    </div>\n"
+        f'    <a class="nav-link{lab_cls}" href="{base}/lab/index.html">Interactive Lab</a>\n'
         f'    <a class="nav-link{alg_cls}" href="{base}/algorithms/index.html">Algorithms</a>\n'
         f'    <a class="nav-link{ref_cls}" href="{base}/reference/index.html">Reference</a>\n'
-        '    <div class="nav-dropdown">\n'
-        f'      <button type="button" class="nav-drop-btn{stk_cls}" aria-expanded="false">'
-        'Stack &amp; Guides <span class="nav-caret">&#9662;</span></button>\n'
-        f'      <div class="nav-drop-menu align-right">{stack_items}</div>\n'
+        '    <div class="nav-split-pill">\n'
+        f'      <a class="nav-live-pill state-connecting{live_cls}" id="nav-live-pill" '
+        f'href="{base}/live/index.html" title="Open live simulation status monitor">\n'
+        '        <span class="live-dot" aria-hidden="true"></span>'
+        '<span class="nav-live-text" id="nav-live-text">Live</span></a>\n'
+        '      <span class="nav-split-sep" aria-hidden="true"></span>\n'
+        f'      <a class="nav-split-run{run_cls}" href="{base}/run/index.html" '
+        'title="Configure and run an AO simulation on scexaoda">Run Sim</a>\n'
         "    </div>\n"
         '    <button type="button" class="nav-icon-btn" id="global-search-open" '
         'title="Search site (/ or Ctrl+K)">'
@@ -263,40 +248,43 @@ def render_sidebar_tree_inner(
     active_domain: str = "",
     active_slug: str = "",
 ) -> str:
-    """Render the collapsible sidebar domain tree HTML (refreshable across pages)."""
+    """Render the collapsible full-site domain tree sidebar HTML."""
     base = rel_root.rstrip("/") or "."
     domains = hierarchy.get("domains") or []
-    domain_map = hierarchy.get("domain_map") or {}
-    dom = domain_map.get(active_domain) if active_domain in domain_map else None
 
-    parts: list[str] = []
-    if isinstance(dom, dict):
+    dom_blocks: list[str] = []
+    for dom in domains:
+        if not isinstance(dom, dict):
+            continue
         did = str(dom["id"])
         dtitle = str(dom["short_title"])
         techs = dom.get("tech_reports") or []
         p_sims = dom.get("primary_sims") or []
         c_sims = dom.get("crossref_sims") or []
-        hub_act = ' class="active"' if not active_slug else ""
+        is_active_dom = did == active_domain
+        open_attr = " open" if is_active_dom else ""
+
+        hub_act = ' class="active"' if (is_active_dom and not active_slug) else ""
         items: list[str] = [
             f'<li><a{hub_act} href="{base}/topics/{html.escape(did, quote=True)}/index.html">'
-            f"Overview: {html.escape(dtitle, quote=False)}</a></li>"
+            f"Overview Hub</a></li>"
         ]
         if did == "wavefront-control":
             pc_act = ' class="active"' if active_slug == "__predictive_control__" else ""
             items.append(
                 f'<li><a{pc_act} href="{base}/predictive-control/index.html">'
-                "<strong>Predictive Control Guide (AR / EOF / SL)</strong></a></li>"
+                "<strong>Predictive Control Guide</strong></a></li>"
             )
             cf_act = ' class="active"' if active_slug == "__cal_fft_gn__" else ""
             items.append(
                 f'<li><a{cf_act} href="{base}/cal-fft-gn/index.html">'
-                "<strong>Cal-FFT-GN Fourier PyWFS Guide</strong></a></li>"
+                "<strong>Cal-FFT-GN PyWFS Guide</strong></a></li>"
             )
         if did == "atmosphere-optics":
             tb_act = ' class="active"' if active_slug == "__turbulence__" else ""
             items.append(
                 f'<li><a{tb_act} href="{base}/turbulence/index.html">'
-                "<strong>Default Turbulence &amp; Perturbation Model</strong></a></li>"
+                "<strong>Default Turbulence Model</strong></a></li>"
             )
         for tm in techs:
             if not isinstance(tm, dict):
@@ -308,41 +296,39 @@ def render_sidebar_tree_inner(
                 f'<li><a{cls} href="{base}/{html.escape(ts, quote=True)}/index.html">'
                 f"{html.escape(tl, quote=False)}</a></li>"
             )
+        seen_s: set[str] = set()
         for rm in list(p_sims) + list(c_sims):
             if not isinstance(rm, dict):
                 continue
             rs = str(rm.get("slug", ""))
+            if not rs or rs in seen_s:
+                continue
+            seen_s.add(rs)
             cls = ' class="active"' if rs == active_slug else ""
+            disp = format_sim_display_name(rm, compact=True)
             std_b = render_standard_sim_badge(rm, tiny=True)
             def_tag = f" {std_b}" if std_b else ""
             items.append(
-                f'<li><a{cls} href="{base}/{html.escape(rs, quote=True)}/index.html">'
-                f"<code>{html.escape(rs, quote=False)}</code>{def_tag}</a></li>"
+                f'<li><a{cls} href="{base}/{html.escape(rs, quote=True)}/index.html" '
+                f'title="{html.escape(rs, quote=True)}">'
+                f'{html.escape(disp, quote=False)}{def_tag}'
+                f'<span class="sidebar-sim-slug">{html.escape(rs, quote=False)}</span></a></li>'
             )
-        parts.append(
-            '<div class="sidebar-section">'
-            f'<div class="sidebar-heading">{html.escape(dtitle, quote=False)}</div>'
-            f'<ul class="sidebar-list">{"".join(items)}</ul>'
-            "</div>"
+
+        dom_blocks.append(
+            f'<details class="sidebar-dom"{open_attr}>'
+            f'<summary><span>{html.escape(dtitle, quote=False)}</span>'
+            '<span class="sidebar-dom-caret">&#9656;</span></summary>'
+            f'<div class="sidebar-dom-body"><ul class="sidebar-list">{"".join(items)}</ul></div>'
+            "</details>"
         )
 
-    dom_links: list[str] = []
-    for d in domains:
-        if not isinstance(d, dict):
-            continue
-        did = str(d["id"])
-        cls = ' class="active"' if did == active_domain and not active_slug else ""
-        dom_links.append(
-            f'<li><a{cls} href="{base}/topics/{html.escape(did, quote=True)}/index.html">'
-            f'{html.escape(str(d["title"]), quote=False)}</a></li>'
-        )
-    parts.append(
+    return (
         '<div class="sidebar-section">'
         '<div class="sidebar-heading">AO Research Domains</div>'
-        f'<ul class="sidebar-list">{"".join(dom_links)}</ul>'
+        f'{"".join(dom_blocks)}'
         "</div>"
     )
-    return "\n".join(parts)
 
 
 def render_sidebar_html(
@@ -505,7 +491,10 @@ def render_page_shell(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title_esc}</title>
-<script>(function(){{try{{var r=document.documentElement,t=localStorage.getItem("cacao_theme"),p=localStorage.getItem("cacao_dark_plots");if(t==="dark"||t==="light")r.setAttribute("data-theme",t);if(p==="adapt")r.setAttribute("data-dark-plots","adapt");}}catch(e){{}}}})();</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script>(function(){{try{{var r=document.documentElement,t=localStorage.getItem("cacao_theme"),p=localStorage.getItem("cacao_dark_plots");if(t==="dark"||t==="light")r.setAttribute("data-theme",t);else r.setAttribute("data-theme","dark");if(p==="adapt"||(p!=="raw"&&r.getAttribute("data-theme")==="dark"))r.setAttribute("data-dark-plots","adapt");}}catch(e){{}}}})();</script>
 {render_css_tags(base)}
 </head>
 <body data-page-kind="{html.escape(page_kind, quote=True)}" data-active-nav="{html.escape(active_nav, quote=True)}" data-domain="{html.escape(active_domain, quote=True)}" data-slug="{html.escape(active_slug, quote=True)}">

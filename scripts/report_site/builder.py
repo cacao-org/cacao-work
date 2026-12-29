@@ -63,6 +63,7 @@ from .pages import (
     build_cal_fft_gn_guide_html,
     build_extra_figures_section,
     build_front_page_html,
+    build_interactive_lab_html,
     build_live_status_html,
     build_options_reference_html,
     build_predictive_control_guide_html,
@@ -81,7 +82,7 @@ from .pages import (
     build_topic_hub_html,
     build_turbulence_model_html,
 )
-from .pages.fragments import safe_json_embed
+from .pages.fragments import CURATED_STUDY_HERO_IMAGES, safe_json_embed
 from .taxonomy import build_site_hierarchy, classify_report, load_taxonomy
 
 
@@ -214,6 +215,20 @@ def _load_staged_metas(public_dir: Path) -> list[dict[str, object]]:
                             break
                     if media:
                         loaded["showcase_media"] = media
+                else:
+                    study_dir = meta_path.parent
+                    study_slug = str(loaded.get("slug") or study_dir.name)
+                    study_imgs = sorted(
+                        p.name
+                        for p in study_dir.iterdir()
+                        if p.is_file() and p.suffix.lower() in (".png", ".webp", ".jpg", ".jpeg")
+                    )
+                    if study_imgs:
+                        loaded["staged_figures"] = study_imgs
+                        curated = CURATED_STUDY_HERO_IMAGES.get(study_slug, "")
+                        loaded["hero_figure"] = (
+                            curated if (curated and curated in study_imgs) else study_imgs[0]
+                        )
                 metas.append(loaded)
         except (OSError, json.JSONDecodeError):
             continue
@@ -246,6 +261,12 @@ def write_root_indices_and_firebase(
     front_html = build_front_page_html(hierarchy)
     (public_dir / "reports.html").write_text(front_html, encoding="utf-8")
     (public_dir / "index.html").write_text(front_html, encoding="utf-8")
+
+    lab_dir = public_dir / "lab"
+    lab_dir.mkdir(parents=True, exist_ok=True)
+    (lab_dir / "index.html").write_text(
+        build_interactive_lab_html(hierarchy), encoding="utf-8"
+    )
 
     sims_dir = public_dir / "simulations"
     sims_dir.mkdir(parents=True, exist_ok=True)

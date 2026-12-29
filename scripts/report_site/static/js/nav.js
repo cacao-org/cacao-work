@@ -260,6 +260,14 @@
     }
     acts.push(
       {
+        id: "act-lab",
+        title: "Open Interactive AO Lab",
+        summary: "One-click launchpad for 3D EOF, Wind-Layers, selfRM, Bode & Optical viewers",
+        kind: "Jump",
+        keywords: "interactive lab viewers 3d eof windlayers selfrm bode playground",
+        href: relRoot + "/lab/index.html"
+      },
+      {
         id: "act-live",
         title: "Open Live Simulation Monitor",
         summary: "Near-realtime Strehl, AO loops, phase timeline & GPU telemetry",

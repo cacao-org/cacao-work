@@ -39,6 +39,7 @@ COMMON_JS_FILES: tuple[str, ...] = (
     "common.js",
     "nav.js",
     "live_badge.js",
+    "ao_glossary.js",
 )  # search-index.js (360 KB) is lazy-loaded by nav.js on first search open
 
 
@@ -103,6 +104,16 @@ def write_search_index_js(
             "kind": "Hub",
             "domain": "All Domains",
             "summary": "Executive overview, AO research domains, and featured technical reports",
+        },
+        {
+            "title": "Interactive AO Lab — Live Viewers & Physics Playgrounds",
+            "path": "lab/index.html",
+            "kind": "Lab",
+            "domain": "Interactive Tools",
+            "summary": (
+                "One-click launchpad for Optical Explorer, 3D EOF Predictor, Wind-Layers Animator, "
+                "selfRM Matrix Viewer, Video Studio, Bode & Cal-FFT-GN playgrounds, and AO3k+SCExAO bench"
+            ),
         },
         {
             "title": "Live Simulation Status Monitor",

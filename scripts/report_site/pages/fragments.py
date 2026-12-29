@@ -48,9 +48,9 @@ def mermaid_tag(has_mermaid: bool) -> str:
         "nodes.forEach((el) => { el.dataset.mermaidSrc = el.textContent || ''; });\n"
         "const isDarkNow = () => {\n"
         "  const attr = document.documentElement.getAttribute('data-theme');\n"
-        "  if (attr === 'dark') return true;\n"
         "  if (attr === 'light') return false;\n"
-        "  return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);\n"
+        "  if (attr === 'dark') return true;\n"
+        "  return true;\n"
         "};\n"
         "async function renderMermaid() {\n"
         "  if (!nodes.length) return;\n"
@@ -58,7 +58,7 @@ def mermaid_tag(has_mermaid: bool) -> str:
         "  mermaid.initialize({\n"
         "    startOnLoad: false,\n"
         "    theme: dark ? 'dark' : 'default',\n"
-        "    fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif',\n"
+        "    fontFamily: 'Plus Jakarta Sans, Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif',\n"
         "  });\n"
         "  nodes.forEach((el) => {\n"
         "    el.removeAttribute('data-processed');\n"
@@ -177,6 +177,60 @@ def render_stage1_sim_badge(
         cls += " stage1-sim-badge-sm"
     lbl = "STAGE 1" if tiny else "&#9733; STAGE 1"
     return f'<span class="{cls}" title="{html.escape(title, quote=True)}">{lbl}</span>'
+
+
+def format_sim_display_name(meta: dict[str, object], *, compact: bool = False) -> str:
+    """Return a clean human-readable display name for a simulation meta dict."""
+    slug = str(meta.get("slug") or "")
+    if is_default_simulation_meta(meta):
+        return "DEFAULT (m=8, 1×)" if compact else "DEFAULT · 2-Stage Cal-FFT-GN (m=8, 1×)"
+    if is_default_bright_simulation_meta(meta):
+        return "BRIGHT (m=6)" if compact else "BRIGHT · High-SNR Cal-FFT-GN (m=6, 1×)"
+    if is_default_slow_simulation_meta(meta):
+        return "SLOW (0.05×)" if compact else "SLOW · Quasi-Static Wind (m=8, 0.05×)"
+    if is_default_bright_slow_simulation_meta(meta):
+        return "BRIGHT-SLOW" if compact else "BRIGHT-SLOW · Optical Limit (m=6, 0.05×)"
+    if is_default_f_simulation_meta(meta):
+        return "DEFAULT-F" if compact else "DEFAULT-F · Fourier PyWFS Milestone"
+    if is_stage1_simulation_meta(meta):
+        return "STAGE 1" if compact else "STAGE 1 · AO3k Only Baseline"
+    raw_title = str(meta.get("title") or "").strip()
+    if raw_title and not raw_title.startswith("AO Optical & Control Report"):
+        return raw_title[:52] + ("…" if len(raw_title) > 52 else "")
+    cleaned = slug.replace("ao3k_scexao_", "").replace("_", " ").replace("-", " ").strip()
+    return cleaned.title() if cleaned else slug
+
+
+CURATED_STUDY_HERO_IMAGES: dict[str, str] = {
+    "cal-fft-gn": "cal_fft_gn_reconstruction_gallery.png",
+    "calib_2wfs1dm_report": "calib_2wfs1dm_summary_2x2.png",
+    "chromatic_dispersion_report": "fig1_instrument_dispersion_and_aberrations.png",
+    "chromaticity_report": "fig3_waveoptics_2d_maps_and_butterfly.png",
+    "control_architecture_synthesis": "fig_comb3_pareto_and_rt_stack.png",
+    "dm64_dyn_rm_calib": "dm64_3drm_modal_28x28_2x2.png",
+    "dm_dynamics_report": "dm_poke_actual_vs_sim_20khz_poster.png",
+    "dm_preshaper_demo": "dm_preshaper_astrogrid_500hz_sbs_poster.png",
+    "framerate_report": "fig2_master_wfe_vs_framerate_2x2.png",
+    "predictive_control_report": "ar_order_modal_and_psd_2x2.png",
+    "unmod_pyrwfs_bias_report": "fig3_unmod_bias_default_sim.png",
+    "wfspsf_hessian_report": "fig3_unmod_psfr_gallery_0p4rad_1e5ph.png",
+    "turbulence": "turb_profile_and_spectrum_2x2.png",
+}
+
+
+def pick_study_hero_image(meta: dict[str, object]) -> str:
+    """Return best hero image filename (relative to <slug>/) for a study meta, or ''."""
+    hero = str(meta.get("hero_figure") or "").strip()
+    if hero:
+        return hero
+    slug = str(meta.get("slug") or "")
+    staged = meta.get("staged_figures")
+    if isinstance(staged, list) and staged:
+        curated = CURATED_STUDY_HERO_IMAGES.get(slug, "")
+        if curated and curated in staged:
+            return curated
+        return str(staged[0])
+    return ""
 
 
 def render_standard_sim_badge(

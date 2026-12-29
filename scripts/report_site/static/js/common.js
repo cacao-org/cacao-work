@@ -18,9 +18,9 @@
 
   function isDarkActive() {
     var cur = root.getAttribute("data-theme");
-    if (cur === "dark") return true;
     if (cur === "light") return false;
-    return !!(mql && mql.matches);
+    if (cur === "dark") return true;
+    return true;
   }
 
   function emitThemeChange() {
@@ -61,10 +61,12 @@
   try { saved = localStorage.getItem("cacao_theme"); } catch (e) {}
   if (saved === "dark" || saved === "light") {
     root.setAttribute("data-theme", saved);
+  } else {
+    root.setAttribute("data-theme", "dark");
   }
   var savedPlots = null;
   try { savedPlots = localStorage.getItem("cacao_dark_plots"); } catch (e) {}
-  if (savedPlots === "adapt") {
+  if (savedPlots === "adapt" || (savedPlots !== "raw" && isDarkActive())) {
     root.setAttribute("data-dark-plots", "adapt");
   }
   syncThemeControls(isDarkActive());

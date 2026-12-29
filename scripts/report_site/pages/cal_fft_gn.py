@@ -24,6 +24,7 @@ from ..extractors.options_catalog import (
 )
 from ..markdown.sim_split import extract_toc_items
 from .fragments import kpi_card, render_section_badges
+from .interactive_widgets import render_cal_fft_gn_playground
 from .shell import render_page_shell
 
 
@@ -1039,6 +1040,7 @@ def build_cal_fft_gn_guide_html(
     body_html = "\n\n".join(
         [
             _render_hero_and_toc(lk),
+            render_cal_fft_gn_playground(),
             _render_sec1_motivation(lk),
             _render_sec2_forward_model(lk),
             _render_sec3_multigrid(lk),
@@ -1068,6 +1070,7 @@ def build_cal_fft_gn_guide_html(
         ],
         show_sidebar=True,
         toc_items=toc_items,
+        page_scripts=("guide_playgrounds.js",),
         has_mermaid=True,
         footer_right="Cal-FFT-GN Nonlinear 2D-FFT Gauss-Newton PyWFS Reconstructor · cacao-fpsexec-pywfsfft",
     )

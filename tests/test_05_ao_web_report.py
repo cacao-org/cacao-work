@@ -6136,6 +6136,91 @@ def test_live_staged_site_integrity_and_storage_budget(repo_root: Path) -> None:
     )
 
 
+def test_observatory_redesign_nav_lab_bench_wipe_playgrounds_and_glossary(
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify observatory dark-first redesign: mega-menu, collapsible sidebar, preset switcher,
+    Interactive Lab, clickable optical bench SVG, drag-to-wipe comparator, guide playgrounds & glossary."""
+    def_dir = tmp_path / "ao3k_scexao_2stage_fourier_rnull_mopt"
+    bri_dir = tmp_path / "default-bright"
+    _create_synthetic_report(def_dir)
+    _create_synthetic_report(bri_dir)
+    # Ensure both have coronagraph comparison PNGs so drag-to-wipe renders
+    png_stub = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    for d in (def_dir, bri_dir):
+        (d / "coro_before_after_psf.png").write_bytes(png_stub)
+
+    site_dir = tmp_path / "web_site_redesign"
+    script = repo_root / "scripts" / "build-ao-web-report.py"
+    for rdir, slug, extra in (
+        (def_dir, "ao3k_scexao_2stage_fourier_rnull_mopt", ["--default"]),
+        (bri_dir, "default-bright", []),
+    ):
+        res = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "--report-dir",
+                str(rdir),
+                "--site-dir",
+                str(site_dir),
+                "--slug",
+                slug,
+                *extra,
+            ],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, res.stderr + res.stdout
+
+    pub = site_dir / "public"
+    home_html = (pub / "index.html").read_text(encoding="utf-8")
+    lab_html = (pub / "lab" / "index.html").read_text(encoding="utf-8")
+    pc_html = (pub / "predictive-control" / "index.html").read_text(encoding="utf-8")
+    cfg_html = (pub / "cal-fft-gn" / "index.html").read_text(encoding="utf-8")
+    def_ov = (pub / "ao3k_scexao_2stage_fourier_rnull_mopt" / "index.html").read_text(encoding="utf-8")
+    def_opt = (pub / "ao3k_scexao_2stage_fourier_rnull_mopt" / "optical.html").read_text(encoding="utf-8")
+
+    # 1. Slim top nav + 2-column mega-menu + Interactive Lab link + split Live/Run + observatory fonts
+    assert "nav-mega-menu" in home_html
+    assert "Plus+Jakarta+Sans" in home_html
+    assert 'href="./lab/index.html"' in home_html
+    assert "nav-split-pill" in home_html
+
+    # 2. Live 4-preset hero switcher + clickable optical bench SVG + drag-to-wipe comparator + visual studies
+    assert 'id="hero-preset-bar"' in home_html
+    assert 'id="hero-presets-data"' in home_html
+    assert 'data-optical-bench="1"' in home_html
+    assert 'data-wipe-widget="1"' in home_html
+    assert 'id="visual-reports-grid"' in home_html
+    assert 'data-report-view="table"' in home_html
+    assert "redesign_ui.js" in home_html
+
+    # 3. Interactive Lab hub + dataset selector
+    assert 'id="lab-preset-sel"' in lab_html
+    assert 'data-optical-bench="1"' in lab_html
+    assert "Optical &amp; Coronagraph Explorer" in lab_html
+    assert "Predictive Control Bode Playground" in lab_html
+
+    # 4. Collapsible domain sidebar + cross-preset switcher pills on simulation tabs
+    assert 'class="sidebar-dom"' in def_ov
+    assert 'class="preset-strip"' in def_opt
+    assert "../default-bright/optical.html" in def_opt
+
+    # 5. Guide interactive playgrounds + AO glossary script
+    assert 'data-playground="predictive-bode"' in pc_html
+    assert "guide_playgrounds.js" in pc_html
+    assert 'data-playground="cal-fft-gn"' in cfg_html
+    assert "guide_playgrounds.js" in cfg_html
+    assert "ao_glossary.js" in pc_html
+    assert (pub / "assets" / "js" / "ao_glossary.js").is_file()
+    assert (pub / "assets" / "js" / "redesign_ui.js").is_file()
+    assert (pub / "assets" / "js" / "guide_playgrounds.js").is_file()
+
+
 
 
 

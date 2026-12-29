@@ -645,27 +645,31 @@ blockquote.callout.stage1-sim-callout {
 }
 
 .btn {
-  display: inline-block;
-  padding: 0.36rem 0.76rem;
-  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.44rem 0.9rem;
+  border-radius: 9px;
   background: var(--accent);
-  color: #ffffff;
+  color: var(--accent-contrast, #ffffff);
   text-decoration: none;
-  font-size: 0.84rem;
-  font-weight: 500;
+  font-size: 0.85rem;
+  font-weight: 700;
   border: 1px solid transparent;
   cursor: pointer;
+  transition: transform 0.14s ease, filter 0.14s ease, background 0.14s ease;
 }
 
-.btn:hover { background: var(--accent-hover); }
+.btn:hover { background: var(--accent-hover); color: var(--accent-contrast, #ffffff); transform: translateY(-1px); }
 
 .btn-secondary {
-  background: var(--surface);
+  background: var(--surface-alt);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
+  font-weight: 600;
 }
 
-.btn-secondary:hover { background: var(--surface-alt); color: var(--accent); }
+.btn-secondary:hover { background: var(--surface-elevated); color: var(--accent); border-color: var(--accent); }
 
 .toc-bar {
   display: flex;
@@ -1191,4 +1195,686 @@ pre.mermaid {
   padding: 0 1rem 0.42rem;
   background: rgba(15, 23, 42, 0.92);
   flex: none;
+}
+
+/* --- Lightbox v2 Hover Affordance Badge on All Report Figures --- */
+figure.report-figure a.lightbox-trigger {
+  position: relative;
+  display: block;
+}
+
+figure.report-figure a.lightbox-trigger::after {
+  content: "\1F50D Zoom / Compare";
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  padding: 0.22rem 0.56rem;
+  border-radius: 999px;
+  background: rgba(5, 8, 17, 0.82);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #e2e8f0;
+  font-size: 0.71rem;
+  font-weight: 650;
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  pointer-events: none;
+}
+
+figure.report-figure a.lightbox-trigger:hover::after,
+figure.report-figure a.lightbox-trigger:focus-visible::after {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* --- Redesign Hero: Observatory Dark Media Stage & Live 4-Preset Switcher --- */
+.hero-banner.hero-observatory,
+.hero-banner[data-hero-style="observatory"] {
+  border-radius: 20px;
+  padding: clamp(1.35rem, 2.5vw, 2rem);
+  background:
+    radial-gradient(560px 280px at 88% 12%, var(--accent-glow), transparent 62%),
+    radial-gradient(440px 260px at 12% 90%, var(--accent-j-soft), transparent 64%),
+    var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.hero-preset-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 11px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  margin: 0.7rem 0 0.85rem;
+}
+
+.hero-preset-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 650;
+  padding: 0.42rem 0.7rem;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.hero-preset-btn:hover {
+  color: var(--text);
+}
+
+.hero-preset-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.hero-showcase.optical-stage,
+.hero-showcase[data-stage="dark"] {
+  background: var(--stage-bg);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #eef3fb;
+}
+
+.hero-showcase.optical-stage .hero-showcase-hdr,
+.hero-showcase.optical-stage .muted,
+.hero-showcase[data-stage="dark"] .hero-showcase-hdr,
+.hero-showcase[data-stage="dark"] .muted {
+  color: #94a3b8;
+}
+
+.hero-showcase.optical-stage .hero-stat,
+.hero-showcase[data-stage="dark"] .hero-stat {
+  background: rgba(17, 27, 48, 0.88);
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+.hero-showcase.optical-stage .hero-stat-lbl,
+.hero-showcase[data-stage="dark"] .hero-stat-lbl {
+  color: #94a3b8;
+}
+
+.hero-showcase.optical-stage .hero-stat strong,
+.hero-showcase[data-stage="dark"] .hero-stat strong {
+  color: #eef3fb;
+  font-family: var(--font-mono);
+}
+
+/* 1-Row Quick Guide / Start Here Task Strip */
+.start-here-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin: 0.9rem 0 1.8rem;
+}
+
+@media (max-width: 920px) {
+  .start-here-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 520px) {
+  .start-here-strip { grid-template-columns: 1fr; }
+}
+
+.start-here-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.78rem 0.95rem;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  text-decoration: none;
+  color: var(--text);
+  transition: border-color 0.15s ease, transform 0.15s ease, background 0.15s ease;
+}
+
+.start-here-card:hover {
+  border-color: var(--accent);
+  background: var(--surface-alt);
+  transform: translateY(-2px);
+}
+
+.start-here-card strong { display: block; font-size: 0.88rem; }
+.start-here-card span { display: block; font-size: 0.76rem; color: var(--muted); margin-top: 0.1rem; }
+.start-here-arrow { color: var(--accent); font-weight: 800; flex: none; }
+
+/* --- Interactive Clickable Subaru AO3k + SCExAO Optical Bench SVG --- */
+.optical-bench-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 1.25rem;
+  margin: 1rem 0 1.75rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.bench-svg-stage {
+  background:
+    radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px),
+    var(--stage-bg);
+  background-size: 18px 18px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  padding: 0.85rem;
+  overflow-x: auto;
+}
+
+.bench-node {
+  cursor: pointer;
+  outline: none;
+}
+
+.bench-node rect {
+  transition: filter 0.16s ease, stroke-width 0.16s ease;
+}
+
+.bench-node:hover rect,
+.bench-node:focus-visible rect {
+  filter: brightness(1.22);
+}
+
+.bench-node.active rect {
+  stroke-width: 2.6;
+  filter: drop-shadow(0 0 11px rgba(56, 189, 248, 0.55));
+}
+
+.bench-inspector {
+  margin-top: 0.9rem;
+  background: var(--surface-alt);
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid var(--accent);
+  border-radius: 11px;
+  padding: 1rem 1.15rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(220px, 0.95fr) auto;
+  gap: 1rem;
+  align-items: center;
+}
+
+@media (max-width: 960px) {
+  .bench-inspector { grid-template-columns: 1fr; }
+}
+
+.bench-inspector h3 { margin: 0 0 0.3rem; font-size: 1rem; }
+.bench-inspector p { margin: 0; font-size: 0.84rem; color: var(--muted); }
+
+.bench-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.bench-mini-stat {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.42rem 0.6rem;
+}
+
+.bench-mini-stat span {
+  display: block;
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.bench-mini-stat strong {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bench-inspector-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+/* --- Inline Drag-to-Wipe Before/After Optical Comparator --- */
+.wipe-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 1.15rem;
+  margin: 1rem 0 1.75rem;
+}
+
+.wipe-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin-bottom: 0.8rem;
+}
+
+.wipe-stage {
+  position: relative;
+  aspect-ratio: 16 / 8.6;
+  max-height: 520px;
+  width: 100%;
+  background: var(--stage-bg);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 12px;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  cursor: ew-resize;
+}
+
+.wipe-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.wipe-layer img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #03060d;
+  pointer-events: none;
+  display: block;
+}
+
+.wipe-top { clip-path: inset(0 50% 0 0); }
+
+.wipe-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.9);
+  pointer-events: none;
+}
+
+.wipe-handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(7, 12, 23, 0.92);
+  border: 2px solid var(--accent);
+  color: #eef3fb;
+  display: grid;
+  place-items: center;
+  font-size: 0.82rem;
+  font-weight: 800;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
+}
+
+.wipe-label {
+  position: absolute;
+  bottom: 0.7rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: 8px;
+  background: rgba(5, 8, 17, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 650;
+  color: #eef3fb;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+
+.wipe-label.left { left: 0.75rem; border-color: rgba(245, 158, 11, 0.45); color: #fcd34d; }
+.wipe-label.right { right: 0.75rem; border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc; }
+
+/* --- Interactive Lab Bento & Visual Technical Report Thumbnail Cards --- */
+.lab-bento-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+  gap: 0.95rem;
+  margin: 0.9rem 0 1.8rem;
+}
+
+.lab-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  text-decoration: none;
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.lab-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-md);
+}
+
+.lab-thumb {
+  aspect-ratio: 16 / 9.5;
+  background: var(--stage-bg);
+  overflow: hidden;
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.lab-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.3s ease;
+}
+
+.lab-card:hover .lab-thumb img { transform: scale(1.04); }
+
+.lab-thumb-fallback {
+  width: 100%;
+  height: 100%;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 0.35rem;
+  background: radial-gradient(circle at 30% 20%, var(--accent-glow), transparent 60%), var(--stage-bg);
+  color: #cbd5e1;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.lab-body {
+  padding: 0.95rem 1rem 1.05rem;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.lab-body h3 { margin: 0.35rem 0 0.3rem; font-size: 0.98rem; line-height: 1.3; }
+.lab-body p { margin: 0; font-size: 0.82rem; color: var(--muted); flex: 1; }
+.lab-cta { margin-top: 0.7rem; font-size: 0.8rem; font-weight: 700; color: var(--accent); }
+
+.visual-report-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin: 0.6rem 0 1rem;
+}
+
+.filter-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.filter-chip {
+  padding: 0.32rem 0.72rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.filter-chip:hover { color: var(--text); border-color: var(--border-strong); }
+
+.filter-chip.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.visual-report-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 1.05rem;
+  margin-bottom: 1.75rem;
+}
+
+.visual-report-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  overflow: hidden;
+  text-decoration: none;
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.visual-report-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-md);
+}
+
+.visual-report-thumb {
+  aspect-ratio: 16 / 9;
+  background: var(--stage-bg);
+  overflow: hidden;
+  position: relative;
+}
+
+.visual-report-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.32s ease;
+}
+
+.visual-report-card:hover .visual-report-thumb img { transform: scale(1.04); }
+
+.visual-report-body {
+  padding: 0.95rem 1.05rem 1.05rem;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.visual-report-body h3 {
+  margin: 0.45rem 0 0.35rem;
+  font-size: 0.98rem;
+  line-height: 1.32;
+  color: var(--text);
+}
+
+.visual-report-body p {
+  margin: 0 0 0.8rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+  flex: 1;
+}
+
+.visual-report-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.visual-report-foot strong { color: var(--accent); font-family: var(--font-sans); }
+
+/* --- Interactive Physics Playgrounds (/predictive-control/ & /cal-fft-gn/) --- */
+.guide-playground-card {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  padding: 1.25rem;
+  margin: 1.15rem 0 1.65rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.pg-hdr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.9rem;
+}
+
+.pg-hdr h3 { margin: 0; font-size: 1.08rem; }
+
+.pg-grid {
+  display: grid;
+  grid-template-columns: minmax(250px, 310px) minmax(0, 1fr);
+  gap: 1.15rem;
+  align-items: stretch;
+}
+
+@media (max-width: 920px) {
+  .pg-grid { grid-template-columns: 1fr; }
+}
+
+.pg-controls {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.95rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.pg-slider-row label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.pg-slider-row input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.pg-canvas-wrap {
+  background: var(--stage-bg);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  padding: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  color: #eef3fb;
+}
+
+.pg-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+  margin-bottom: 0.7rem;
+}
+
+.pg-kpi {
+  background: rgba(17, 27, 48, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 9px;
+  padding: 0.52rem 0.7rem;
+}
+
+.pg-kpi span { display: block; font-size: 0.7rem; color: #94a3b8; }
+.pg-kpi strong { font-family: var(--font-mono); font-size: 1.05rem; color: #38bdf8; font-variant-numeric: tabular-nums; }
+
+.pg-canvas-wrap canvas {
+  width: 100%;
+  height: 255px;
+  display: block;
+}
+
+/* --- Auto-Generated AO Glossary Hover Popovers --- */
+.ao-glossary-term {
+  border-bottom: 1.5px dashed var(--accent);
+  cursor: help;
+  font-weight: 600;
+  color: inherit;
+}
+
+.ao-glossary-pop {
+  position: fixed;
+  z-index: 98;
+  width: min(320px, calc(100vw - 1.5rem));
+  background: var(--surface-elevated);
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  padding: 0.78rem 0.9rem;
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.ao-glossary-pop.open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.ao-glossary-pop-title {
+  font-weight: 750;
+  color: var(--accent);
+  font-size: 0.84rem;
+  margin-bottom: 0.25rem;
+}
+
+.ao-glossary-pop-link {
+  display: inline-block;
+  margin-top: 0.45rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--accent-j);
+  text-decoration: none;
+}
+
+.ao-glossary-pop-link:hover { text-decoration: underline; }
+
+/* Collapsible referenced simulations drawer on tech reports */
+details.ref-sims-drawer {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-alt);
+  padding: 0.65rem 0.95rem;
+  margin: 0.85rem 0 1.25rem;
+}
+
+details.ref-sims-drawer > summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--text);
+}
+
+details.ref-sims-drawer[open] > summary {
+  margin-bottom: 0.65rem;
 }

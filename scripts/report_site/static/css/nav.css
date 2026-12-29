@@ -627,3 +627,208 @@ mark.search-mark {
   align-items: center;
   gap: 0.25rem;
 }
+
+/* --- Redesign Navigation Additions: Brand Mark, 2-Col Mega-Menu, Split Live/Run,
+   Collapsible Domain Sidebar Tree & Cross-Preset Quick Switcher --- */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+
+.brand-mark {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: radial-gradient(circle at 35% 35%, var(--accent), #1e3a8a 68%, #070c17);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  box-shadow: 0 0 14px var(--accent-glow);
+}
+
+.nav-split-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  overflow: hidden;
+}
+
+.nav-split-pill .nav-live-pill {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.3rem 0.62rem;
+}
+
+.nav-split-sep {
+  width: 1px;
+  height: 1rem;
+  background: var(--border-strong);
+}
+
+.nav-split-run {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.3rem 0.68rem;
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--text);
+  text-decoration: none;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.nav-split-run:hover,
+.nav-split-run.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.nav-drop-menu.nav-mega-menu {
+  width: min(700px, calc(100vw - 2rem));
+  padding: 0.9rem;
+  border-radius: 14px;
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-lg);
+}
+
+.nav-drop-menu.nav-mega-menu.open {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 0.9rem;
+}
+
+@media (max-width: 720px) {
+  .nav-drop-menu.nav-mega-menu.open {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mega-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
+  min-width: 0;
+}
+
+.mega-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  margin-top: 0.36rem;
+}
+
+.mega-item {
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 0.55rem;
+  padding: 0.42rem 0.55rem;
+}
+
+/* Collapsible Full-Site Sidebar Domain Tree */
+details.sidebar-dom {
+  margin-bottom: 0.25rem;
+  border-radius: 8px;
+}
+
+details.sidebar-dom > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.36rem 0.48rem;
+  border-radius: 7px;
+  font-size: 0.77rem;
+  font-weight: 700;
+  color: var(--text);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+details.sidebar-dom > summary::-webkit-details-marker { display: none; }
+
+details.sidebar-dom > summary:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+details.sidebar-dom[open] > summary {
+  color: var(--accent);
+}
+
+.sidebar-dom-caret {
+  font-size: 0.68rem;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+details.sidebar-dom[open] .sidebar-dom-caret {
+  transform: rotate(90deg);
+  color: var(--accent);
+}
+
+.sidebar-dom-body {
+  padding: 0.18rem 0 0.35rem 0.55rem;
+  border-left: 1px solid var(--border);
+  margin-left: 0.65rem;
+}
+
+.sidebar-sim-slug {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Cross-Preset Quick Switcher Bar inside Simulation Subnav */
+.preset-strip {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+  margin-right: 0.45rem;
+}
+
+.preset-strip-lbl {
+  font-size: 0.71rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin-right: 0.2rem;
+}
+
+.preset-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.52rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.preset-pill:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.preset-pill.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
