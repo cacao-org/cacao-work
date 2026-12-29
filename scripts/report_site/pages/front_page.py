@@ -8,16 +8,17 @@ from __future__ import annotations
 import html
 
 from ..extractors.common import (
+    is_default_bright_simulation_meta,
+    is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
     is_default_simulation_meta,
+    is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
 )
 from .fragments import (
     kpi_card,
-    render_default_f_sim_badge,
-    render_default_sim_badge,
     render_domain_badge,
-    render_stage1_sim_badge,
+    render_standard_sim_badge,
 )
 from .shell import render_page_shell
 
@@ -33,6 +34,18 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
 
     default_sim = next(
         (m for m in run_metas if isinstance(m, dict) and is_default_simulation_meta(m)),
+        None,
+    )
+    default_bright_sim = next(
+        (m for m in run_metas if isinstance(m, dict) and is_default_bright_simulation_meta(m)),
+        None,
+    )
+    default_slow_sim = next(
+        (m for m in run_metas if isinstance(m, dict) and is_default_slow_simulation_meta(m)),
+        None,
+    )
+    default_bright_slow_sim = next(
+        (m for m in run_metas if isinstance(m, dict) and is_default_bright_slow_simulation_meta(m)),
         None,
     )
     default_f_sim = next(
@@ -65,10 +78,21 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
                 if poster_val
                 else ""
             )
+            fparams = (
+                featured_sim.get("parameters")
+                if isinstance(featured_sim.get("parameters"), dict)
+                else {}
+            )
+            phys_t = str(fparams.get("phys_time") or "").strip()
+            full_lbl = (
+                f"{html.escape(phys_t, quote=False)} Closed-Loop &middot; WFS &amp; PSF Evolution"
+                if phys_t
+                else "Full Closed-Loop &middot; WFS &amp; PSF Evolution"
+            )
             vlbl = (
-                "200 ms Slow-Mo · Live WFS &amp; PSF Evolution"
+                "200 ms Slow-Mo &middot; Live WFS &amp; PSF Evolution"
                 if "short" in str(fmedia["video"])
-                else "10 s Closed-Loop · WFS &amp; PSF Evolution"
+                else full_lbl
             )
             media_el = (
                 f'<a class="hero-media-frame" href="./{fslug_esc}/optical.html" '
@@ -122,6 +146,24 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
             )
 
         cmp_links: list[str] = []
+        preset_suite = [
+            m
+            for m in (
+                default_sim,
+                default_bright_sim,
+                default_slow_sim,
+                default_bright_slow_sim,
+            )
+            if isinstance(m, dict) and m.get("slug")
+        ]
+        if is_f_def and len(preset_suite) >= 2:
+            suite_slugs = ",".join(
+                html.escape(str(m["slug"]), quote=True) for m in preset_suite
+            )
+            cmp_links.append(
+                f'<a class="btn-sm" href="./simulations/index.html?cmp={suite_slugs}&amp;tab=bars">'
+                f"Compare {len(preset_suite)}-Preset Suite &rarr;</a>"
+            )
         if is_f_def and isinstance(default_f_sim, dict) and default_f_sim.get("slug") != fslug:
             dfslug = html.escape(str(default_f_sim["slug"]), quote=True)
             cmp_links.append(
@@ -136,17 +178,8 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
             )
         cmp_link = " ".join(cmp_links)
         f_badge = (
-            render_default_sim_badge(compact=True)
-            if is_f_def
-            else (
-                render_default_f_sim_badge(compact=True)
-                if is_default_f_simulation_meta(featured_sim)
-                else (
-                    render_stage1_sim_badge(compact=True)
-                    if is_stage1_simulation_meta(featured_sim)
-                    else '<span class="metric-pill metric-pill-accent">Featured Run</span>'
-                )
-            )
+            render_standard_sim_badge(featured_sim, compact=True)
+            or '<span class="metric-pill metric-pill-accent">Featured Run</span>'
         )
         showcase_html = (
             '<aside class="hero-showcase" aria-label="Featured simulation benchmark">\n'
@@ -235,15 +268,38 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
             if isinstance(tm, dict)
         )
         sim_preview_items = list(p_sims)[:3] or list(c_sims)[:3]
-        sim_pills = "".join(
-            f'<a class="param-pill'
-            f'{" param-pill-default" if is_default_simulation_meta(rm) else (" param-pill-default-f" if is_default_f_simulation_meta(rm) else (" param-pill-stage1" if is_stage1_simulation_meta(rm) else ""))}" '
-            f'href="./{html.escape(str(rm["slug"]), quote=True)}/index.html">'
-            f'{render_default_sim_badge(tiny=True) + " " if is_default_simulation_meta(rm) else (render_default_f_sim_badge(tiny=True) + " " if is_default_f_simulation_meta(rm) else (render_stage1_sim_badge(tiny=True) + " " if is_stage1_simulation_meta(rm) else ""))}'
-            f'<code>{html.escape(str(rm["slug"]), quote=False)}</code></a>'
-            for rm in sim_preview_items
-            if isinstance(rm, dict)
-        )
+        sim_pill_parts: list[str] = []
+        for rm in sim_preview_items:
+            if not isinstance(rm, dict):
+                continue
+            pill_extra = (
+                " param-pill-default"
+                if is_default_simulation_meta(rm)
+                else (
+                    " param-pill-default-f"
+                    if (
+                        is_default_f_simulation_meta(rm)
+                        or is_default_bright_simulation_meta(rm)
+                        or is_default_bright_slow_simulation_meta(rm)
+                    )
+                    else (
+                        " param-pill-stage1"
+                        if (
+                            is_stage1_simulation_meta(rm)
+                            or is_default_slow_simulation_meta(rm)
+                        )
+                        else ""
+                    )
+                )
+            )
+            std_t = render_standard_sim_badge(rm, tiny=True)
+            sim_pill_parts.append(
+                f'<a class="param-pill{pill_extra}" '
+                f'href="./{html.escape(str(rm["slug"]), quote=True)}/index.html">'
+                f'{std_t + " " if std_t else ""}'
+                f'<code>{html.escape(str(rm["slug"]), quote=False)}</code></a>'
+            )
+        sim_pills = "".join(sim_pill_parts)
         cnt_lbl = f"{len(techs)} report(s) &middot; {len(p_sims)} primary"
         if c_sims:
             cnt_lbl += f" (+{len(c_sims)} ref)"
@@ -317,6 +373,11 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
         )
         if len(refs) > 6:
             ref_links += f'<span class="param-pill">+{len(refs) - 6} more</span>'
+        repro_href = (
+            f"./{slug_esc}/index.html#reproducibility-github-provenance"
+            if meta.get("has_repro_section")
+            else f"./{slug_esc}/index.html"
+        )
         t1_rows.append(
             "<tr>"
             f'<td class="wrap-cell">'
@@ -324,7 +385,7 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
             f'<br><span class="muted">{html.escape(summary)}</span>'
             f'<div class="sublinks-row">'
             f'<a href="./{slug_esc}/index.html">Read {html.escape(nav_lbl)}</a>'
-            f'<a href="./{slug_esc}/index.html#reproducibility-github-provenance">Reproduce</a>'
+            f'<a href="{repro_href}">Reproduce</a>'
             "</div></td>"
             f'<td>{render_domain_badge(did, domain_map, rel_root=".")}</td>'
             f'<td class="param-cell"><div class="param-list">{feat_pills or "&mdash;"}</div></td>'
@@ -375,15 +436,16 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
         '<span class="subpage-cta">Open Predictive Control Guide &rarr;</span></a>'
         '<a class="subpage-card" href="./cal-fft-gn/index.html">'
         '<div><h3>Cal-FFT-GN Nonlinear Fourier PyWFS Guide</h3>'
-        "<p>Complete technical guide to <code>cacao-fpsexec-pywfsfft</code> and "
-        "<code>DEFAULT-F</code>: calibrated 2D-FFT Gauss-Newton forward optics, super-Nyquist "
-        "incoherent halo tracking, V-spider quadrant regularization, C11/AVX-512 engine &amp; "
-        "head-to-head validation.</p></div>"
+        "<p>Complete technical guide to <code>cacao-fpsexec-pywfsfft</code> (the "
+        "<code>DEFAULT</code> reconstructor across all 4 maintained presets, with "
+        "<code>DEFAULT-MVM</code> as linear baseline): calibrated 2D-FFT Gauss-Newton "
+        "forward optics, <code>R_null</code> regularization, super-Nyquist incoherent halo "
+        "tracking, C11/AVX-512 engine &amp; head-to-head validation.</p></div>"
         '<span class="subpage-cta">Open Cal-FFT-GN Guide &rarr;</span></a>'
         '<a class="subpage-card" href="./turbulence/index.html">'
         '<div><h3>Default Turbulence &amp; Perturbation Model</h3>'
         "<p>7-layer Maunakea von Karman atmosphere (0.80&quot; seeing), non-stationary "
-        "wind meandering &amp; gust bursts, 45 nm vibrations, and 500 nm Subaru V-spider "
+        "wind meandering &amp; gust bursts, 45 nm vibrations, and 1000 nm Subaru V-spider "
         "thermal petaling (LWE) with interactive visuals &amp; scaling calculator.</p></div>"
         '<span class="subpage-cta">Open Turbulence Model &rarr;</span></a>'
         '<a class="subpage-card" href="./algorithms/index.html">'
@@ -424,11 +486,11 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
         "    </div>\n"
         '    <div class="guide-step">\n'
         '      <div class="guide-step-title"><span class="guide-num">2</span>'
-        "<strong>Reports vs. 5-View Simulations</strong></div>\n"
+        "<strong>Reports vs. Multi-View Simulations</strong></div>\n"
         '      <p>Start with <a href="#tech-reports">Technical Reports</a> for multi-run '
-        "physics studies; open any simulation for 5 views "
-        "(<em>Overview</em>, <em>Config</em>, <em>Optical</em>, <em>Runtime</em>, "
-        "<em>How to Run</em>).</p>\n"
+        "physics studies; open any simulation for up to 7 views "
+        "(<em>Overview</em>, <em>Config</em>, <em>Optical</em>, <em>EOF</em>, "
+        "<em>PyWFS</em>, <em>Runtime</em>, <em>How to Run</em>).</p>\n"
         "    </div>\n"
         '    <div class="guide-step">\n'
         '      <div class="guide-step-title"><span class="guide-num">3</span>'

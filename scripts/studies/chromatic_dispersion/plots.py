@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Olivier Guyon et al
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Generate all 8 publication-quality 220-DPI figures and 8 per-graph CSV data files."""
+"""Generate all 9 publication-quality 220-DPI figures and 9 per-graph CSV data files."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from matplotlib.lines import Line2D  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-from .physics import BAND_BY_KEY, OPTIC_PRESETS, SPECTRAL_BANDS, TEL_DIAM_M
+from .physics import BAND_BY_KEY, IPS_FPM_PRESETS, OPTIC_PRESETS, SPECTRAL_BANDS, TEL_DIAM_M
 
 
 def _set_style() -> None:
@@ -1174,11 +1174,312 @@ def _make_fig8(out_dir: Path, manifest: dict[str, Any]) -> tuple[Path, Path]:
     return png_path, csv_path
 
 
+# =====================================================================
+# FIGURE 9: NANOSCRIBE IP-S CONE-ON-PEDESTAL FPM CHROMATICITY (0.6-2.4 um)
+# =====================================================================
+
+
+def _make_fig9_ips_cone_fpm(out_dir: Path, manifest: dict[str, Any]) -> tuple[Path, Path]:
+    ips = manifest["ips_cone_fpm"]
+    lams_um = np.asarray(ips["lams_um"], dtype=np.float64)
+    lams_nm = lams_um * 1000.0
+    cur = ips["curves"]
+    pcur = cur["presets"]
+    knots = ips["tabulated_knots"]
+
+    # Export clean downloadable CSV for Figure 9
+    csv_path = out_dir / "fig9_ips_cone_fpm_chromaticity.csv"
+    fnames = [
+        "lambda_nm",
+        "n_hybrid",
+        "k_ext",
+        "alpha_inv_um",
+        "phi_ped_waves",
+        "phi_ped_rad",
+        "T_ped_pct",
+        "rough_sigma_phi_mrad",
+    ]
+    for p in IPS_FPM_PRESETS:
+        tag = f"{int(round(p.diam_um))}"
+        fnames.extend(
+            [
+                f"phi_peak_{tag}_waves",
+                f"phi_peak_{tag}_rad",
+                f"r_cone_{tag}_ld",
+                f"r_ring_{tag}_rpup",
+                f"T_apex_{tag}_pct",
+                f"T_disk_mean_{tag}_pct",
+            ]
+        )
+
+    rows: list[dict[str, Any]] = []
+    for i, lnm in enumerate(lams_nm):
+        row: dict[str, Any] = {
+            "lambda_nm": f"{lnm:.1f}",
+            "n_hybrid": f"{cur['n_hybrid'][i]:.6f}",
+            "k_ext": f"{cur['k'][i]:.6e}",
+            "alpha_inv_um": f"{cur['alpha_inv_um'][i]:.6e}",
+            "phi_ped_waves": f"{cur['phi_ped_waves'][i]:.5f}",
+            "phi_ped_rad": f"{cur['phi_ped_rad'][i]:.5f}",
+            "T_ped_pct": f"{cur['T_ped_pct'][i]:.5f}",
+            "rough_sigma_phi_mrad": f"{cur['rough_sigma_phi_rad'][i] * 1000.0:.4f}",
+        }
+        for p in IPS_FPM_PRESETS:
+            tag = f"{int(round(p.diam_um))}"
+            pc = pcur[p.key]
+            row[f"phi_peak_{tag}_waves"] = f"{pc['phi_peak_waves'][i]:.5f}"
+            row[f"phi_peak_{tag}_rad"] = f"{pc['phi_peak_rad'][i]:.5f}"
+            row[f"r_cone_{tag}_ld"] = f"{pc['r_cone_ld'][i]:.5f}"
+            row[f"r_ring_{tag}_rpup"] = f"{pc['r_ring_rpup'][i]:.5f}"
+            row[f"T_apex_{tag}_pct"] = f"{pc['T_apex_pct'][i]:.5f}"
+            row[f"T_disk_mean_{tag}_pct"] = f"{pc['T_disk_mean_pct'][i]:.5f}"
+        rows.append(row)
+    _write_csv(csv_path, fnames, rows)
+
+    fig, axes = plt.subplots(1, 2, figsize=(13.6, 5.5), constrained_layout=True)
+
+    def _shade_ijhk(ax: plt.Axes) -> None:
+        for bkey, col, lbl in (
+            ("I", "#ccfbf1", "I"),
+            ("J", "#fef3c7", "J"),
+            ("H", "#fee2e2", "H"),
+            ("K", "#fecaca", "K"),
+        ):
+            b = BAND_BY_KEY[bkey]
+            ax.axvspan(b.lam_min_um * 1000.0, b.lam_max_um * 1000.0, color=col, alpha=0.38, zorder=0)
+            ax.text(
+                b.lam_cen_um * 1000.0,
+                0.975,
+                lbl,
+                transform=ax.get_xaxis_transform(),
+                ha="center",
+                va="top",
+                fontsize=7.8,
+                fontweight="bold",
+                color="#475569",
+            )
+
+    # --- Panel (a): Refractive index n_hybrid(lambda) & extinction k(lambda) ---
+    ax = axes[0]
+    _shade_ijhk(ax)
+    n_arr = np.asarray(cur["n_hybrid"], dtype=np.float64)
+    k_arr = np.asarray(cur["k"], dtype=np.float64)
+
+    ln_n = ax.plot(
+        lams_nm,
+        n_arr,
+        color="#1d4ed8",
+        lw=2.3,
+        label="n_hybrid(λ) — IP-S AGF + PMMA NIR",
+        zorder=5,
+    )
+    ax.scatter(
+        np.asarray(knots["lambda_um"]) * 1000.0,
+        knots["n_hybrid"],
+        color="#1d4ed8",
+        edgecolor="#ffffff",
+        s=26,
+        lw=0.6,
+        zorder=6,
+    )
+    ax.axvline(1000.0, color="#64748b", lw=0.85, ls=":")
+    ax.axvline(1650.0, color="#64748b", lw=0.85, ls=":")
+    ax.text(790.0, 1.4816, "Cauchy ext. (<1.0 μm)", fontsize=6.8, color="#475569", ha="center")
+    ax.text(1325.0, 1.4816, "IP-S AGF (1.0–1.65 μm)", fontsize=6.8, color="#475569", ha="center")
+    ax.text(2030.0, 1.4816, "PMMA NIR (1.7–2.4 μm)", fontsize=6.8, color="#475569", ha="center")
+
+    ax.set_xlim(580.0, 2440.0)
+    ax.set_ylim(1.4808, 1.5150)
+    ax.set_xlabel("Wavelength λ [nm]")
+    ax.set_ylabel("Refractive Index n_hybrid(λ)", color="#1d4ed8")
+    ax.tick_params(axis="y", colors="#1d4ed8")
+    ax.set_title("(a) Nanoscribe IP-S Refractive Index & PMMA Vibrational Extinction")
+    ax.grid(True)
+
+    ax_k = ax.twinx()
+    ln_k = ax_k.plot(
+        lams_nm,
+        k_arr,
+        color="#dc2626",
+        lw=2.1,
+        ls="--",
+        label="Extinction k(λ) (right, log)",
+        zorder=4,
+    )
+    ax_k.fill_between(lams_nm, 2.0e-8, k_arr, color="#dc2626", alpha=0.10, zorder=1)
+    ax_k.scatter(
+        np.asarray(knots["lambda_um"]) * 1000.0,
+        knots["k"],
+        color="#dc2626",
+        marker="s",
+        s=18,
+        zorder=5,
+    )
+    ax_k.set_yscale("log")
+    ax_k.set_ylim(2.0e-8, 3.0e-2)
+    ax_k.set_ylabel("Extinction Coefficient k(λ) [dimensionless]", color="#dc2626")
+    ax_k.tick_params(axis="y", colors="#dc2626")
+
+    # Key annotations on Panel (a)
+    ax_k.annotate(
+        "H-band 1.65 μm:\nk = 1.82×10⁻⁵ (near-lossless)",
+        xy=(1650.0, 1.82e-5),
+        xytext=(1050.0, 1.4e-4),
+        fontsize=7.3,
+        fontweight="bold",
+        color="#991b1b",
+        arrowprops=dict(arrowstyle="->", color="#991b1b", lw=1.0),
+        bbox=dict(boxstyle="round,pad=0.25", facecolor="#fff5f5", edgecolor="#fca5a5", alpha=0.94),
+    )
+    ax_k.annotate(
+        "K-band C–H cliff (2.30–2.40 μm):\nk = 5.01–5.18×10⁻³ (275× jump)",
+        xy=(2300.0, 5.01e-3),
+        xytext=(1340.0, 3.6e-3),
+        fontsize=7.3,
+        fontweight="bold",
+        color="#991b1b",
+        arrowprops=dict(arrowstyle="->", color="#991b1b", lw=1.1),
+        bbox=dict(boxstyle="round,pad=0.25", facecolor="#fef2f2", edgecolor="#f87171", alpha=0.95),
+    )
+
+    ln_n[0].set_label("n_hybrid(λ) (left)")
+    h1, l1 = ax.get_legend_handles_labels()
+    h2, l2 = ax_k.get_legend_handles_labels()
+    ax.legend(h1 + h2, l1 + l2, loc="lower left", bbox_to_anchor=(0.015, 0.25), framealpha=0.95)
+
+    # --- Panel (b): Cone-on-Pedestal Phase Delay [waves] & Bulk Transmission T [%] ---
+    ax = axes[1]
+    _shade_ijhk(ax)
+    ax_t = ax.twinx()
+
+    preset_colors = {
+        "scexao_ips_170": "#2563eb",
+        "scexao_ips_200": "#0891b2",
+        "scexao_ips_240": "#d97706",
+        "scexao_ips_290": "#dc2626",
+    }
+
+    # Pedestal (6.0 um)
+    ax.plot(
+        lams_nm,
+        cur["phi_ped_waves"],
+        color="#475569",
+        lw=1.7,
+        ls=":",
+        label="Pedestal (6.0 μm)",
+        zorder=4,
+    )
+    ax_t.plot(
+        lams_nm,
+        cur["T_ped_pct"],
+        color="#475569",
+        lw=1.7,
+        ls="--",
+        zorder=4,
+    )
+
+    for p in IPS_FPM_PRESETS:
+        col = preset_colors[p.key]
+        lw = 2.3 if p.default_in else 1.7
+        tag = f"{p.diam_um:.0f} μm (h={p.h_total_um:.2f})"
+        if p.default_in:
+            tag += " [def]"
+        ax.plot(
+            lams_nm,
+            pcur[p.key]["phi_peak_waves"],
+            color=col,
+            lw=lw,
+            ls="-",
+            label=tag,
+            zorder=5,
+        )
+        ax_t.plot(
+            lams_nm,
+            pcur[p.key]["T_apex_pct"],
+            color=col,
+            lw=lw,
+            ls="--",
+            zorder=5,
+        )
+
+    ax.set_xlim(580.0, 2440.0)
+    ax.set_ylim(0.0, 22.8)
+    ax.set_xlabel("Wavelength λ [nm]")
+    ax.set_ylabel("Optical Phase Delay φ(λ) / 2π [waves]  (solid / dotted)", color="#0f172a")
+    ax.set_title("(b) Cone+Pedestal Phase Delay & Bulk Transmission (f/28.33, 4 Presets)")
+    ax.grid(True)
+
+    ax_t.set_ylim(20.0, 108.5)
+    ax_t.set_ylabel("Bulk Intensity Transmission T(λ) = exp(−4πkh/λ) [%]  (dashed)", color="#991b1b")
+    ax_t.tick_params(axis="y", colors="#991b1b")
+
+    # Compact summary callout box in upper-center-right whitespace (below T=100%, above phi)
+    s165 = ips["snapshots"]["1.65"]
+    s230 = ips["snapshots"]["2.30"]
+    lines = [
+        f"{'Mask':<7s} {'r_cone(H)':>9s} {'φ(H)':>6s}  {'T(1.65)→T(2.30)':>15s}",
+        f"{'Ped 6μm':<7s} {'—':>9s} {s165['phi_ped_waves']:5.2f}λ  "
+        f"{s165['T_ped_pct']:6.2f}% → {s230['T_ped_pct']:5.1f}%",
+    ]
+    for p in IPS_FPM_PRESETS:
+        d_s = f"{int(round(p.diam_um))} μm"
+        p165 = s165["presets"][p.key]
+        p230 = s230["presets"][p.key]
+        r_s = f"{p165['r_cone_ld']:.2f} λ/D"
+        lines.append(
+            f"{d_s:<7s} {r_s:>9s} {p165['phi_peak_waves']:5.2f}λ  "
+            f"{p165['T_apex_pct']:6.2f}% → {p230['T_apex_pct']:5.1f}%"
+        )
+    ax.text(
+        0.84,
+        0.85,
+        "\n".join(lines),
+        transform=ax.transAxes,
+        va="top",
+        ha="right",
+        fontsize=6.5,
+        family="DejaVu Sans Mono",
+        bbox=dict(boxstyle="round,pad=0.32", facecolor="#f8fafc", edgecolor="#cbd5e1", alpha=0.95),
+        zorder=8,
+    )
+
+    ax_t.annotate(
+        "K-band apex loss:\n30.6%–39.0% @ 2.30 μm",
+        xy=(2300.0, s230["presets"]["scexao_ips_290"]["T_apex_pct"]),
+        xytext=(1590.0, 48.0),
+        fontsize=7.2,
+        fontweight="bold",
+        color="#991b1b",
+        arrowprops=dict(arrowstyle="->", color="#991b1b", lw=1.0),
+        bbox=dict(boxstyle="round,pad=0.22", facecolor="#fef2f2", edgecolor="#f87171", alpha=0.94),
+        zorder=8,
+    )
+
+    ax.legend(
+        loc="upper left",
+        bbox_to_anchor=(0.155, 0.855),
+        fontsize=6.7,
+        framealpha=0.95,
+        title="Solid: φ_peak · Dashed: T",
+        title_fontsize=6.6,
+    )
+
+    fig.suptitle(
+        "Nanoscribe IP-S Transparent Cone-on-Pedestal Coronagraph FPM — Chromatic Dispersion, Phase & Bulk Absorption (0.60–2.40 μm)",
+        fontsize=11.0,
+        fontweight="bold",
+    )
+    png_path = out_dir / "fig9_ips_cone_fpm_chromaticity.png"
+    fig.savefig(png_path)
+    plt.close(fig)
+    return png_path, csv_path
+
+
 def render_all_figures_and_csvs(
     out_dir: Path,
     manifest: dict[str, Any],
 ) -> list[tuple[Path, Path]]:
-    """Render all 8 diagnostic figures and their 8 paired downloadable CSV files."""
+    """Render all 9 diagnostic figures and their 9 paired downloadable CSV files."""
     _set_style()
     pairs: list[tuple[Path, Path]] = []
     pairs.append(_make_fig1(out_dir, manifest))
@@ -1225,4 +1526,5 @@ def render_all_figures_and_csvs(
     )
     pairs.append(_make_fig7(out_dir, manifest))
     pairs.append(_make_fig8(out_dir, manifest))
+    pairs.append(_make_fig9_ips_cone_fpm(out_dir, manifest))
     return pairs

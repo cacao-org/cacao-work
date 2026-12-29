@@ -14,6 +14,10 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from report_site.builder import build_site, rebuild_all_published  # noqa: E402
+from report_site.media_opt import (  # noqa: E402
+    format_storage_summary,
+    summarize_site_storage,
+)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -52,6 +56,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Also stage .fits files into the static web directory",
     )
     parser.add_argument(
+        "--no-optimize-media",
+        action="store_true",
+        help="Disable hash-cached web MP4/PNG optimization when staging public assets",
+    )
+    parser.add_argument(
         "--default",
         action="store_true",
         dest="is_default",
@@ -78,6 +87,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint."""
     args = parse_args(argv)
+    optimize_media = not bool(args.no_optimize_media)
     if args.rebuild_all is not None:
         metas = rebuild_all_published(
             work_root=args.rebuild_all,
@@ -85,11 +95,14 @@ def main(argv: list[str] | None = None) -> int:
             project_id=args.project or None,
             site_id=args.site_id or None,
             include_fits=args.include_fits,
+            optimize_media=optimize_media,
         )
         print(
             f"[build-ao-web-report] Rebuilt {len(metas)} reports -> "
             f"{args.site_dir.resolve() / 'public'}"
         )
+        summary = summarize_site_storage(args.site_dir.resolve() / "public")
+        print(format_storage_summary(summary))
         return 0
 
     slug = args.slug or args.report_dir.resolve().name
@@ -103,11 +116,14 @@ def main(argv: list[str] | None = None) -> int:
         is_default=bool(args.is_default),
         is_default_f=bool(args.is_default_f),
         is_stage1=bool(args.is_stage1),
+        optimize_media=optimize_media,
     )
     print(
         f"[build-ao-web-report] Built {meta['slug']} ({meta['file_count']} files) -> "
         f"{args.site_dir.resolve() / 'public' / slug}"
     )
+    summary = summarize_site_storage(args.site_dir.resolve() / "public")
+    print(format_storage_summary(summary))
     return 0
 
 

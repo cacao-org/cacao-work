@@ -15,7 +15,7 @@ from .plots import render_all_figures_and_csvs
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Compute exact 3D Snell chromatic dispersion metrics, 8 figures + CSVs, and REPORT.md."""
+    """Compute exact 3D Snell chromatic dispersion & IP-S FPM metrics, 9 figures + CSVs, and REPORT.md."""
     parser = argparse.ArgumentParser(
         description="Build the Chromatic Dispersion & AO188 ADC Performance Report."
     )
@@ -40,15 +40,21 @@ def main(argv: list[str] | None = None) -> int:
     manifest = run_dispersion_campaign()
     cpar = manifest["c_parity"]
     if cpar.get("verified", 0.0) > 0.5:
+        ips_msg = (
+            f", ips_n={cpar['max_ips_n_err']:.2e}, ips_k={cpar['max_ips_k_err']:.2e}"
+            if cpar.get("ips_verified", 0.0) > 0.5
+            else ""
+        )
         print(
             "[chromatic_dispersion] Verified against libmilkcacaosim.so: "
             f"optic_disp={cpar['max_optic_disp_err_mas']:.2e} mas, "
             f"optic_zern={cpar['max_optic_zern_err_nm']:.2e} nm, "
             f"atm={cpar['max_atm_disp_err_mas']:.2e} mas, "
             f"adc={cpar['max_adc_disp_err_mas']:.2e} mas"
+            f"{ips_msg}"
         )
 
-    print("[chromatic_dispersion] Rendering 8 diagnostic figures and 8 paired CSV datasets...")
+    print("[chromatic_dispersion] Rendering 9 diagnostic figures and 9 paired CSV datasets...")
     pairs = render_all_figures_and_csvs(out_dir, manifest)
     for png_p, csv_p in pairs:
         print(f"[chromatic_dispersion]   - {png_p.name}  <->  {csv_p.name}")

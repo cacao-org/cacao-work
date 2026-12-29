@@ -14,6 +14,8 @@ from .shell import render_page_shell
 _BENCH_SECTION_ORDER: tuple[str, ...] = (
     "bench",
     "common",
+    "optic",
+    "adc",
     "dm",
     "splitter",
     "coro",
@@ -199,6 +201,7 @@ def _render_fps_tab(fps_units: list[dict[str, object]]) -> str:
     n_csim = sum(1 for u in fps_units if u.get("package") == "cacaosim")
     n_atm = sum(1 for u in fps_units if u.get("package") == "milkatmturb")
     n_cacao = sum(1 for u in fps_units if u.get("package") == "cacao")
+    n_mltools = sum(1 for u in fps_units if u.get("package") == "milk-mltools")
     unit_opts = ['<option value="all">All Units</option>']
     unit_chips: list[str] = []
     rows: list[str] = []
@@ -215,11 +218,12 @@ def _render_fps_tab(fps_units: list[dict[str, object]]) -> str:
             f'<option value="{html.escape(ukey, quote=True)}">'
             f"{html.escape(ukey, quote=False)} ({len(params)})</option>"
         )
-        pkg_cls = (
-            "cat-simulation"
-            if pkg == "cacaosim"
-            else ("cat-loop_operation" if pkg == "cacao" else "cat-analysis")
-        )
+        pkg_cls = {
+            "cacaosim": "cat-simulation",
+            "milkatmturb": "cat-simulation",
+            "cacao": "cat-loop_operation",
+            "milk-mltools": "cat-analysis",
+        }.get(pkg, "cat-analysis")
         unit_chips.append(
             f'<button type="button" class="chip-btn ref-unit-chip {pkg_cls}" '
             f'id="{html.escape(uanchor, quote=True)}" '
@@ -256,7 +260,7 @@ def _render_fps_tab(fps_units: list[dict[str, object]]) -> str:
                 f'data-access="{html.escape(acc, quote=True)}" '
                 f'data-search="{html.escape(sblob, quote=True)}">'
                 f'<td>{_render_copy_btn(anchor)}'
-                f'<span class="metric-pill">{html.escape(pkg, quote=False)}</span></td>'
+                f'<span class="cat-badge {pkg_cls}">{html.escape(pkg, quote=False)}</span></td>'
                 f'<td><code>{html.escape(uname, quote=False)}</code>'
                 '<div class="opt-sub-meta">'
                 f'<code>{html.escape(binary, quote=False)}</code></div></td>'
@@ -283,6 +287,12 @@ def _render_fps_tab(fps_units: list[dict[str, object]]) -> str:
         + (
             f'<button type="button" class="chip-btn" data-ref-pkg="cacao">cacao ({n_cacao})</button>'
             if n_cacao
+            else ""
+        )
+        + (
+            f'<button type="button" class="chip-btn" data-ref-pkg="milk-mltools">'
+            f"milk-mltools ({n_mltools})</button>"
+            if n_mltools
             else ""
         )
         + '<span class="filter-inline-label">Access:</span>'
@@ -434,16 +444,22 @@ def build_options_reference_html(
     n_csim_u = int(counts.get("cacaosim_units", 0))
     n_atm_u = int(counts.get("atmturb_units", 0))
     n_cacao_u = int(counts.get("cacao_units", 0))
+    n_mltools_u = int(counts.get("mltools_units", 0))
     n_cli_all = len(runner_cli) + len(env_vars) + len(cacaosim_cli)
-    unit_breakdown = f"{n_csim_u}+{n_atm_u}+{n_cacao_u}" if n_cacao_u else f"{n_csim_u}+{n_atm_u}"
+    breakdown_parts = [str(n_csim_u), str(n_atm_u)]
+    if n_cacao_u:
+        breakdown_parts.append(str(n_cacao_u))
+    if n_mltools_u:
+        breakdown_parts.append(str(n_mltools_u))
+    unit_breakdown = "+".join(breakdown_parts)
 
     hero_html = (
         '<section class="hero-banner">\n'
         "<h1>Simulator &amp; CACAO Options Reference</h1>\n"
         "<p>Authoritative, schema-generated reference covering every declarative "
         "<code>.bench</code> optical bench key, all compiled <code>cacaosim</code>, "
-        "<code>milkatmturb</code>, and <code>cacao</code> predictive-control FPS compute unit "
-        "parameters, and all <code>cacao-work</code> simulation runner CLI flags and "
+        "<code>milkatmturb</code>, <code>cacao</code>, and <code>milk-mltools</code> FPS compute "
+        "unit parameters, and all <code>cacao-work</code> simulation runner CLI flags and "
         "<code>CACAO_*</code> environment variables.</p>\n"
         '<div class="kpi-grid">'
         + kpi_card(".bench DSL Keys", str(n_bench), "From compiled C schema")

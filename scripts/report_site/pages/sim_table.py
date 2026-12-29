@@ -7,7 +7,13 @@ from __future__ import annotations
 
 import html
 
-from ..extractors.common import baseline_sort_key, is_default_simulation_meta, meta_sort_key
+from ..extractors.common import (
+    baseline_sort_key,
+    is_default_f_simulation_meta,
+    is_default_simulation_meta,
+    is_stage1_simulation_meta,
+    meta_sort_key,
+)
 from ..extractors.params import TRACKED_PARAMS, resolve_run_parameters
 from .fragments import safe_json_embed
 from .sim_table_helpers import (
@@ -42,6 +48,21 @@ def render_simulations_section(
     shared_items: list[tuple[str, str]] = []
     tracked_keys = {k for k, _ in TRACKED_PARAMS}
     extra_labels: dict[str, str] = {
+        "preset": "Preset",
+        "disturb_speed": "Disturb Speed",
+        "cm1_basis": "CM1 Basis",
+        "cm2_basis": "CM2 Basis",
+        "cm1_pin_petals": "Pin Petals",
+        "cmodes_enable": "CMODES",
+        "cmodes_stage2": "CMODES Stg2",
+        "modalopt": "ModalOpt",
+        "pf_blend_mode": "PF Blend",
+        "pf_diff_basis": "PF Diff Basis",
+        "coro_fpm": "Coro FPM",
+        "dm1_preshaper": "DM1 Preshaper",
+        "petal_ctrl": "Petal Ctrl",
+        "selflearn": "Self-Learn",
+        "windlayers1": "Wind Layers",
         "clock_skew_us": "Clock Skew",
         "pf_mix2": "PF Mix2",
         "pf_reg2": "PF Reg2",
@@ -122,6 +143,8 @@ def render_simulations_section(
     dom_counts: dict[str, int] = {str(d["id"]): 0 for d in domains}
 
     has_default_sim = any(is_default_simulation_meta(m) for m in run_metas)
+    has_default_f_sim = any(is_default_f_simulation_meta(m) for m in run_metas)
+    has_stage1_sim = any(is_stage1_simulation_meta(m) for m in run_metas)
     for row_idx, (m, pd) in enumerate(zip(run_metas, param_dicts)):
         mslug = str(m.get("slug", ""))
         rdom = str(domain_by_slug.get(mslug) or m.get("domain") or "bench-runtime")
@@ -169,11 +192,15 @@ def render_simulations_section(
         llowfs_counts=llowfs_counts,
         c2d_counts=c2d_counts,
         run_slugs=[str(m.get("slug", "")) for m in run_metas if isinstance(m, dict)],
+        has_default=has_default_sim,
+        has_default_f=has_default_f_sim,
+        has_stage1=has_stage1_sim,
     )
 
     intro = intro_html or (
-        "<p>Each simulation exposes 5 dedicated views: <strong>Overview</strong>, "
+        "<p>Each simulation exposes up to 7 dedicated views: <strong>Overview</strong>, "
         "<strong>Configuration</strong>, <strong>Optical Performance</strong>, "
+        "<strong>EOF Predictor</strong>, <strong>Pyramid WFS</strong>, "
         "<strong>Runtime Performance</strong>, and <strong>How to Run It</strong>. "
         "Select checkboxes to compare metrics visually:</p>"
     )

@@ -8,97 +8,168 @@ from __future__ import annotations
 import html
 
 from ..extractors.common import (
+    is_default_bright_simulation_meta,
+    is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
     is_default_simulation_meta,
+    is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
 )
+from ..extractors.params import resolve_run_parameters
 from ..markdown.sim_split import extract_toc_items
 from .fragments import (
     kpi_card,
+    render_default_bright_sim_badge,
+    render_default_bright_slow_sim_badge,
     render_default_f_sim_badge,
     render_default_sim_badge,
+    render_default_slow_sim_badge,
     render_stage1_sim_badge,
 )
 from .shell import render_page_shell
 from .sim_table import render_simulations_section
 
 
+def _describe_default_stack(meta: dict[str, object]) -> tuple[str, str]:
+    """Return (kpi_subtitle, lead_summary) matching DEFAULT's actual reconstructor stack."""
+    params = resolve_run_parameters(meta)
+    slug_low = str(meta.get("slug", "")).lower()
+    wfs_r = str(params.get("wfs_recon") or "")
+    is_mvm = ("linear mvm" in wfs_r.lower()) and ("fourier" not in slug_low)
+    if is_mvm:
+        return "Pinned #1 (2-stage Linear MVM)", "2-stage linear MVM"
+    return (
+        "Pinned #1 (Cal-FFT-GN R_null + dm-fourier + ModalOpt + CMODES)",
+        "Cal-FFT-GN R_null + dm-fourier + ModalOpt + CMODES",
+    )
+
+
 def build_simulations_catalog_html(hierarchy: dict[str, object]) -> str:
     """Render the full filterable/comparable Simulation Suites catalog page."""
     run_metas = list(hierarchy.get("run_metas") or [])
     domains = hierarchy.get("domains") or []
-    default_sim = next(
-        (m for m in run_metas if isinstance(m, dict) and is_default_simulation_meta(m)),
-        None,
-    )
-    default_slug = str(default_sim.get("slug", "")) if isinstance(default_sim, dict) else ""
-    default_f_sim = next(
-        (m for m in run_metas if isinstance(m, dict) and is_default_f_simulation_meta(m)),
-        None,
-    )
-    default_f_slug = (
-        str(default_f_sim.get("slug", "")) if isinstance(default_f_sim, dict) else ""
-    )
-    stage1_sim = next(
-        (m for m in run_metas if isinstance(m, dict) and is_stage1_simulation_meta(m)),
-        None,
-    )
-    stage1_slug = str(stage1_sim.get("slug", "")) if isinstance(stage1_sim, dict) else ""
 
-    default_btn = (
-        f'<a class="btn" href="../{html.escape(default_slug, quote=True)}/index.html">'
-        f'&#9733; Open DEFAULT Standard (<code>{html.escape(default_slug, quote=False)}</code>) '
-        "&rarr;</a>"
-        if default_slug
-        else ""
-    )
-    default_f_btn = (
-        f'<a class="btn btn-default-f" href="../{html.escape(default_f_slug, quote=True)}/index.html">'
-        f'&#9733; Open DEFAULT-F Fourier (<code>{html.escape(default_f_slug, quote=False)}</code>) '
-        "&rarr;</a>"
-        if default_f_slug
-        else ""
-    )
-    stage1_btn = (
-        f'<a class="btn btn-stage1" href="../{html.escape(stage1_slug, quote=True)}/index.html">'
-        f'&#9733; Open STAGE 1 Standard (<code>{html.escape(stage1_slug, quote=False)}</code>) '
-        "&rarr;</a>"
-        if stage1_slug
-        else ""
-    )
-    default_kpi = (
-        kpi_card(
-            "DEFAULT Standard",
-            f"<code>{html.escape(default_slug, quote=False)}</code>",
-            "Pinned #1 (2-stage Linear MVM)",
+    def _find(pred: object) -> dict[str, object] | None:
+        return next(
+            (m for m in run_metas if isinstance(m, dict) and pred(m)),  # type: ignore[operator]
+            None,
         )
-        if default_slug
-        else kpi_card("Views per Run", "5 Pages", "Overview, Config, Optical, Runtime, How-to-Run")
+
+    default_sim = _find(is_default_simulation_meta)
+    default_bright_sim = _find(is_default_bright_simulation_meta)
+    default_slow_sim = _find(is_default_slow_simulation_meta)
+    default_bright_slow_sim = _find(is_default_bright_slow_simulation_meta)
+    default_f_sim = _find(is_default_f_simulation_meta)
+    stage1_sim = _find(is_stage1_simulation_meta)
+
+    default_slug = str(default_sim.get("slug", "")) if default_sim else ""
+    db_slug = str(default_bright_sim.get("slug", "")) if default_bright_sim else ""
+    ds_slug = str(default_slow_sim.get("slug", "")) if default_slow_sim else ""
+    dbs_slug = str(default_bright_slow_sim.get("slug", "")) if default_bright_slow_sim else ""
+    default_f_slug = str(default_f_sim.get("slug", "")) if default_f_sim else ""
+    stage1_slug = str(stage1_sim.get("slug", "")) if stage1_sim else ""
+
+    def_kpi_sub, def_lead_desc = (
+        _describe_default_stack(default_sim) if default_sim else ("", "")
     )
-    default_f_kpi = (
-        kpi_card(
-            "DEFAULT-F Standard",
-            f"<code>{html.escape(default_f_slug, quote=False)}</code>",
-            "Pinned #2 (2-stage Fourier Cal-FFT-GN)",
+
+    action_btns: list[str] = []
+    if default_slug:
+        action_btns.append(
+            f'<a class="btn" href="../{html.escape(default_slug, quote=True)}/index.html">'
+            f'&#9733; Open DEFAULT (<code>{html.escape(default_slug, quote=False)}</code>) '
+            "&rarr;</a>"
         )
-        if default_f_slug
-        else ""
-    )
-    s1_rank = "#3" if default_f_slug else "#2"
-    stage1_kpi = (
-        kpi_card(
-            "STAGE 1 Standard",
-            f"<code>{html.escape(stage1_slug, quote=False)}</code>",
-            f"Pinned {s1_rank} (Stage 1 AO3k only)",
+    if db_slug:
+        action_btns.append(
+            f'<a class="btn btn-default-f" href="../{html.escape(db_slug, quote=True)}/index.html">'
+            f'&#9733; DEFAULT-BRIGHT (<code>{html.escape(db_slug, quote=False)}</code>) '
+            "&rarr;</a>"
         )
-        if stage1_slug
-        else ""
-    )
+    if ds_slug:
+        action_btns.append(
+            f'<a class="btn btn-stage1" href="../{html.escape(ds_slug, quote=True)}/index.html">'
+            f'&#9733; DEFAULT-SLOW (<code>{html.escape(ds_slug, quote=False)}</code>) '
+            "&rarr;</a>"
+        )
+    if dbs_slug:
+        action_btns.append(
+            f'<a class="btn btn-default-f" href="../{html.escape(dbs_slug, quote=True)}/index.html">'
+            f'&#9733; DEFAULT-BRIGHT-SLOW (<code>{html.escape(dbs_slug, quote=False)}</code>) '
+            "&rarr;</a>"
+        )
+    if default_f_slug:
+        action_btns.append(
+            f'<a class="btn btn-default-f" href="../{html.escape(default_f_slug, quote=True)}/index.html">'
+            f'&#9733; Open DEFAULT-F Fourier (<code>{html.escape(default_f_slug, quote=False)}</code>) '
+            "&rarr;</a>"
+        )
+    if stage1_slug:
+        action_btns.append(
+            f'<a class="btn btn-stage1" href="../{html.escape(stage1_slug, quote=True)}/index.html">'
+            f'&#9733; Open STAGE 1 Standard (<code>{html.escape(stage1_slug, quote=False)}</code>) '
+            "&rarr;</a>"
+        )
+
+    kpi_parts: list[str] = [
+        kpi_card("Total Simulations", str(len(run_metas)), "Staged in repository"),
+        kpi_card("Research Domains", str(len(domains)), "Filterable below"),
+    ]
+    rank = 1
+    if default_slug:
+        kpi_parts.append(
+            kpi_card(
+                "DEFAULT Standard",
+                f"<code>{html.escape(default_slug, quote=False)}</code>",
+                def_kpi_sub,
+            )
+        )
+        rank += 1
+    else:
+        kpi_parts.append(
+            kpi_card(
+                "Views per Run",
+                "Up to 7 Views",
+                "Overview, Config, Optical, EOF, PyWFS, Runtime, How-to-Run",
+            )
+        )
+    for k_title, k_slug, k_desc in (
+        ("DEFAULT-BRIGHT", db_slug, "m=6 bright star, 1x wind"),
+        ("DEFAULT-SLOW", ds_slug, "m=8 star, 0.05x slow wind"),
+        ("DEFAULT-BRIGHT-SLOW", dbs_slug, "m=6 bright star, 0.05x wind"),
+        ("DEFAULT-F Standard", default_f_slug, "2-stage Fourier Cal-FFT-GN"),
+        ("STAGE 1 Standard", stage1_slug, "Stage 1 AO3k only"),
+    ):
+        if k_slug:
+            kpi_parts.append(
+                kpi_card(
+                    k_title,
+                    f"<code>{html.escape(k_slug, quote=False)}</code>",
+                    f"Pinned #{rank} ({k_desc})",
+                )
+            )
+            rank += 1
+
     std_parts: list[str] = []
     if default_slug:
         std_parts.append(
             f"{render_default_sim_badge(compact=True)} "
-            f'(<code>{html.escape(default_slug, quote=False)}</code>, 2-stage linear)'
+            f'(<code>{html.escape(default_slug, quote=False)}</code>, {def_lead_desc})'
+        )
+    if db_slug:
+        std_parts.append(
+            f"{render_default_bright_sim_badge(compact=True)} "
+            f'(<code>{html.escape(db_slug, quote=False)}</code>, m=6, 1x wind)'
+        )
+    if ds_slug:
+        std_parts.append(
+            f"{render_default_slow_sim_badge(compact=True)} "
+            f'(<code>{html.escape(ds_slug, quote=False)}</code>, m=8, 0.05x wind)'
+        )
+    if dbs_slug:
+        std_parts.append(
+            f"{render_default_bright_slow_sim_badge(compact=True)} "
+            f'(<code>{html.escape(dbs_slug, quote=False)}</code>, m=6, 0.05x wind)'
         )
     if default_f_slug:
         std_parts.append(
@@ -137,17 +208,9 @@ def build_simulations_catalog_html(hierarchy: dict[str, object]) -> str:
         "and contrast. Every simulation references the "
         '<a href="../turbulence/index.html"><strong>Default Turbulence &amp; Perturbation Model</strong></a> '
         "and explicitly notes any atmosphere, wind, vibration, or petaling overrides.</p>\n"
-        '<div class="kpi-grid">'
-        + kpi_card("Total Simulations", str(len(run_metas)), "Staged in repository")
-        + kpi_card("Research Domains", str(len(domains)), "Filterable below")
-        + default_kpi
-        + default_f_kpi
-        + stage1_kpi
-        + "</div>\n"
+        f'<div class="kpi-grid">{"".join(kpi_parts)}</div>\n'
         '<div class="hero-actions">'
-        f"{default_btn}"
-        f"{default_f_btn}"
-        f"{stage1_btn}"
+        f'{"".join(action_btns)}'
         '<a class="btn btn-secondary" href="../algorithms/index.html#dependency-graph">'
         "Interactive AO Loop Algorithmic Options Map &rarr;</a>"
         '<a class="btn btn-secondary" href="../turbulence/index.html">'

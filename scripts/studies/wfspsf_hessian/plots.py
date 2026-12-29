@@ -161,7 +161,7 @@ def _plot_fig1_sensitivity_and_small_amp(out_dir: Path, meta: dict[str, Any]) ->
     ax.plot(sig, [r["noisy_1e5"]["core"] for r in bd_rows], "o-", color=C_DARK, lw=2.4, ms=5.4, label="10⁵ ph/fr: Core (<1.25 λ/D)")
     ax.plot(sig, [r["noisy_1e5"]["1.25-4"] for r in bd_rows], "s-", color=C_BLUE, lw=2.5, ms=5.6, label="10⁵ ph/fr: Inner Halo (1.25–4 λ/D)")
     ax.plot(sig, [r["noisy_1e5"]["4-8"] for r in bd_rows], "D-", color=C_GREEN, lw=2.3, ms=5.2, label="10⁵ ph/fr: Mid Halo (4–8 λ/D)")
-    ax.plot(sig, [r["noisy_1e5"]["lyot_3p5_8"] for r in bd_rows], "^-", color=C_PURPLE, lw=2.1, ms=5.2, label="10⁵ ph/fr: Real 3 λ/D Lyot (3.5–8 λ/D)")
+    ax.plot(sig, [r["noisy_1e5"]["lyot_3p5_8"] for r in bd_rows], "^-", color=C_PURPLE, lw=2.1, ms=5.2, label="10⁵ ph/fr: IP-S 170 μm Cone Coro (3.5–8 λ/D)")
     ax.plot(sig, [r["noiseless"]["1.25-4"] for r in bd_rows], "--", color=C_SKY, lw=1.5, alpha=0.85, label="Noiseless optical limit (1.25–4 λ/D)")
     ax.plot(sig, [r["noiseless"]["4-8"] for r in bd_rows], ":", color=C_TEAL, lw=1.6, alpha=0.85, label="Noiseless optical limit (4–8 λ/D)")
     ax.text(0.24, 0.04, "ExAO\nRegime\n(SR≥80%)", ha="center", fontsize=7.0, color="#065f46", fontweight="bold")
@@ -229,7 +229,7 @@ def _plot_fig1_sensitivity_and_small_amp(out_dir: Path, meta: dict[str, Any]) ->
     ax_rt.set_ylim(-0.02, 0.62)
     ax_rt.spines["top"].set_visible(False)
     plines = p1 + p2 + p3 + p4 + p5 + p6
-    ax.legend(plines, [ln.get_label() for ln in plines], loc="lower right", ncol=2, fontsize=6.2, frameon=True, framealpha=0.94)
+    ax.legend(plines, [ln.get_label() for ln in plines], loc="center right", bbox_to_anchor=(0.99, 0.56), ncol=2, fontsize=6.1, frameon=True, framealpha=0.95)
 
     fig.suptitle(
         "SCExAO mod=0 Int Two-Channel Model (A₀, e_R, e_I): Joint Sensitivity, WFE Breakdown & Real-Time High-Order Scaling",
@@ -293,7 +293,7 @@ def _plot_fig2_photon_noise_and_sync(out_dir: Path, meta: dict[str, Any]) -> Pat
     ax.semilogx(nph, [r["mod0_2ch"]["1.25-4"] for r in prows], "s-", color=C_BLUE, lw=2.6, ms=6.4, label="Two-Channel Whitened Int: 1.25–4 λ/D")
     ax.semilogx(nph, [r["mod0_raw"]["1.25-4"] for r in prows], "D:", color=C_ORANGE, lw=2.1, ms=5.4, label="Raw Unweighted Int: 1.25–4 λ/D (no 1/√I_ref)")
     ax.semilogx(nph, [r["mod0_2ch"]["4-8"] for r in prows], "o-", color=C_GREEN, lw=2.2, ms=5.4, label="Two-Channel Whitened Int: 4–8 λ/D")
-    ax.semilogx(nph, [r["mod0_2ch"]["lyot_3p5_8"] for r in prows], "^--", color=C_PURPLE, lw=2.0, ms=5.2, label="Two-Channel Whitened Int: Real 3 λ/D Lyot")
+    ax.semilogx(nph, [r["mod0_2ch"]["lyot_3p5_8"] for r in prows], "^--", color=C_PURPLE, lw=2.0, ms=5.2, label="Two-Channel Whitened Int: IP-S 170 μm Cone")
     r3k_p = next(r for r in prows if r["photons_per_frame"] == 3e3)
     r1e4_p = next(r for r in prows if r["photons_per_frame"] == 1e4)
     g_wh = 100.0 * (r3k_p["mod0_2ch"]["1.25-4"] - r3k_p["mod0_raw"]["1.25-4"])
@@ -525,7 +525,7 @@ def _plot_fig3_unmod_psfr_gallery(
 
 
 def _plot_fig4_scexao_hessian_channels(out_dir: Path, meta: dict[str, Any]) -> Path:
-    """1x3 E0-Aligned Channel Structure (Eqs. 2-5): Rank-2 -> Rank-1 Residual S_perp on Subaru PSF & 3 l/D Lyot."""
+    """1x3 E0-Aligned Channel Structure (Eqs. 2-5): Rank-2 -> Rank-1 Residual S_perp on Subaru PSF & IP-S 170 um Cone."""
     ch = meta["unmod_small_aberration"]["channels"]
     cp = ch["psf"]
     cl = ch["lyot"]
@@ -555,7 +555,7 @@ def _plot_fig4_scexao_hessian_channels(out_dir: Path, meta: dict[str, Any]) -> P
         ("psf4p5_exact_S", "Exact Eq.(5b) e_R e_Rᵀ + e_I e_Iᵀ (Rank 2)", C_DARK, ":"),
         ("psf4p5_fit_H", "Passive H_fit (PSF 4.5 λ/D, Rank 2)", C_BLUE, "-"),
         ("psf4p5_fit_Sperp", "Residual H_fit − e_R e_Rᵀ (Rank 1 = e_I!)", C_PURPLE, "-"),
-        ("lyot5p0_fit_Sperp", "Lyot 5.0 λ/D Residual e_I e_Iᵀ (Rank 1!)", C_GREEN, "--"),
+        ("lyot5p0_fit_Sperp", "IP-S Cone 5.0 λ/D Residual e_I e_Iᵀ (Rank 1!)", C_GREEN, "--"),
         ("psf4p5_purephase_H", "Pure-Phase H = S + T (T < 0 tail)", C_RED, "-."),
     ):
         vals = np.array(rep[key], dtype=float)
@@ -603,7 +603,7 @@ def _plot_fig4_scexao_hessian_channels(out_dir: Path, meta: dict[str, Any]) -> P
     lx_prp, ly_prp = _med_curve(rl, np.array(cl["cos_vperp"]), b_ly)
     ax.plot(px_par, py_par, "s-", color=C_DARK, lw=2.1, ms=5.0, label=f"PSF Real e_R from g/(2A₀) (med {ch['psf_1p25_8_cos_vpar']:.4f})")
     ax.plot(px_prp, py_prp, "o-", color=C_BLUE, lw=2.3, ms=5.4, label=f"PSF Imag e_I from H−e_R e_Rᵀ (med {ch['psf_1p25_8_cos_vperp']:.3f})")
-    ax.plot(lx_prp, ly_prp, "^-", color=C_GREEN, lw=2.3, ms=5.6, label=f"Lyot Imag e_I from H−e_R e_Rᵀ (med {ch['lyot_3p5_9_cos_vperp']:.3f})")
+    ax.plot(lx_prp, ly_prp, "^-", color=C_GREEN, lw=2.3, ms=5.6, label=f"IP-S Cone Imag e_I from H−e_R e_Rᵀ (med {ch['lyot_3p5_9_cos_vperp']:.3f})")
     ax.set_title("(c) Passive Real (e_R) & Imag (e_I) Channel Recovery (0 Probes)")
     ax.set_xlabel("Angular Separation r [λ/D]")
     ax.set_ylabel("Cosine Alignment vs. Exact Two-Channel Model")
@@ -626,7 +626,7 @@ def _plot_fig4_scexao_hessian_channels(out_dir: Path, meta: dict[str, Any]) -> P
 def _plot_fig5_unmod_unified_control(
     out_dir: Path, meta: dict[str, Any], arrays: dict[str, np.ndarray]
 ) -> Path:
-    """2x4 composite: NCPA+Bias Lock, Phase vs Amp OG, and 1-DM (1-Sided) vs 2-DM (2-Sided) Real 3 l/D Lyot DH."""
+    """2x4 composite: NCPA+Bias Lock, Phase vs Amp OG, and 1-DM (1-Sided) vs 2-DM (2-Sided) IP-S 170 um Cone DH."""
     ctrl = meta["unified_control"]
     ha0 = ctrl["task_a_mod0_clean"]
     ha1 = ctrl["task_a_mod0_1e4"]
@@ -713,7 +713,7 @@ def _plot_fig5_unmod_unified_control(
     ax.grid(True)
     ax.legend(loc="lower left", fontsize=6.8, frameon=True, framealpha=0.93)
 
-    # Row 2: Task B — Real 3.0 l/D Lyot with JOINT Static 8% Amp + 0.15 rad Phase NCPA: 1-DM (1-Sided) vs 2-DM (2-Sided)!
+    # Row 2: Task B — Real IP-S 170 um Cone (1.82 l/D) with JOINT Static 8% Amp + 0.15 rad Phase NCPA: 1-DM (1-Sided) vs 2-DM (2-Sided)!
     c_bef = np.maximum(arrays["ctrl_b__dm1_before_static"], 1e-8)
     c_dm1 = np.maximum(arrays["ctrl_b__dm1_after_static"], 1e-8)
     c_dm2 = np.maximum(arrays["ctrl_b__dm2_after_static"], 1e-8)
@@ -722,9 +722,10 @@ def _plot_fig5_unmod_unified_control(
     dh_r = _d_dh_polygon(sign=+1.0)
     dh_l = _d_dh_polygon(sign=-1.0)
     zoom = 8.5
+    fpm_r = float(ctrl.get("fpm_rad_ld", 1.8184))
 
     def _add_lyot_dh(axis: plt.Axes, two_sided: bool = False) -> None:
-        axis.add_patch(plt.Circle((0, 0), 3.0, fill=False, ec="#ffffff", lw=1.0, ls=":", alpha=0.85))
+        axis.add_patch(plt.Circle((0, 0), fpm_r, fill=False, ec="#ffffff", lw=1.0, ls=":", alpha=0.85))
         axis.add_patch(Polygon(dh_r, closed=True, fill=False, ec="#38bdf8", lw=1.5, ls="--"))
         if two_sided:
             axis.add_patch(Polygon(dh_l, closed=True, fill=False, ec="#38bdf8", lw=1.5, ls="--"))
@@ -734,7 +735,7 @@ def _plot_fig5_unmod_unified_control(
     _add_lyot_dh(ax, two_sided=True)
     ax.set_xlim(-zoom, zoom)
     ax.set_ylim(-zoom, zoom)
-    ax.set_title(f"(e) Real 3 λ/D Lyot Before\n(8% Amp + 0.15φ: {hb_1[0]['dh_static_contrast']:.2e})")
+    ax.set_title(f"(e) IP-S 170 μm Cone Before\n(8% Amp + 0.15φ: {hb_1[0]['dh_static_contrast']:.2e})")
     ax.set_xlabel("x [λ/D]")
     ax.set_ylabel("y [λ/D]")
 
@@ -762,7 +763,7 @@ def _plot_fig5_unmod_unified_control(
 
     ax = axes[1, 3]
     its_b = [r["iter"] for r in hb_1]
-    ax.axhline(lyot_dl, color=C_SLATE, ls="-.", lw=1.5, label=f"Unaberrated Lyot DL ({lyot_dl:.1e})")
+    ax.axhline(lyot_dl, color=C_SLATE, ls="-.", lw=1.5, label=f"Unaberrated IP-S Cone DL ({lyot_dl:.1e})")
     ax.semilogy(its_b, [r["dh_static_contrast"] for r in hb_c], "o--", color=C_TEAL, lw=1.8, ms=5.2, label="1-DM 2-Ch noiseless (2k fr)")
     ax.semilogy(its_b, [r["dh_static_contrast"] for r in hb_1], "o-", color=C_BLUE, lw=2.5, ms=6.2, label="1-DM 2-Ch (1-sided, 10⁴ ph, 2k fr)")
     ax.semilogy(its_b, [r["dh_static_contrast"] for r in hb_2], "D-", color=C_GREEN, lw=2.3, ms=5.8, label="2-DM 2-Ch (2-sided, 10⁴ ph, 2k fr)")
@@ -774,13 +775,13 @@ def _plot_fig5_unmod_unified_control(
     ax.set_xticks(its_b)
     c_min = min(min(r["dh_static_contrast"] for r in h) for h in (hb_c, hb_1, hb_2))
     c_max = max(max(r["dh_static_contrast"] for r in h) for h in (hb_c, hb_1, hb_2))
-    ax.set_ylim(max(c_min * 0.55, 1.0e-6), c_max * 1.45)
+    ax.set_ylim(max(c_min * 0.50, 5.0e-7), c_max * 1.45)
     ax.grid(True, which="both", alpha=0.5)
     ax.legend(loc="upper right", fontsize=6.6, frameon=True, framealpha=0.93)
 
     fig.suptitle(
-        "Unified Passive Control on SCExAO (mod=0 Int, 10⁴ ph/fr): NCPA Lock, OG & Two-Channel Eq.(7c) 1-DM/2-DM Lyot DH (2,000 fr/it)",
-        fontsize=10.8,
+        "Unified Passive Control on SCExAO (mod=0 Int, 10⁴ ph/fr): NCPA Lock, OG & Two-Channel Eq.(7c) 1-DM/2-DM IP-S 170 μm Cone DH (2,000 fr/it)",
+        fontsize=10.7,
         fontweight="bold",
     )
     out_path = out_dir / "fig5_unmod_unified_control_and_og.png"
@@ -819,20 +820,22 @@ def _plot_fig6_real_telemetry(out_dir: Path, meta: dict[str, Any]) -> Path:
     styles = (
         ("psf_vis_final", "Vis I (0.75 μm)", C_BLUE, "o"),
         ("psf_nir_final", "NIR H (1.65 μm)", C_GREEN, "s"),
-        ("psf_nir_coro", "H Lyot Coro", C_RED, "D"),
+        ("psf_nir_coro", "H IP-S Cone Coro", C_RED, "D"),
     )
     for cname, lbl, clr, mk in styles:
         sub = {int(r["exposure_ms"]): r for r in erows if r["camera"] == cname}
         ax.semilogx(exps, [sub[e]["r2_struct_all"] for e in exps], f"{mk}-", color=clr, lw=2.4, ms=6.0, label=f"{lbl}: Struct Quad (43 f.)")
         ax.semilogx(exps, [sub[e]["r2_lin_all"] for e in exps], f"{mk}--", color=clr, lw=1.5, ms=4.8, alpha=0.62, label=f"{lbl}: Linear LLOWFS")
     sub_c = {int(r["exposure_ms"]): r for r in erows if r["camera"] == "psf_nir_coro"}
-    ax.semilogx(exps, [sub_c[e]["r2_struct_6_9p5"] for e in exps], "^:", color="#9f1239", lw=2.0, ms=5.5, label="Lyot Coro 6–9.5 λ/D (Struct Quad)")
+    ax.semilogx(exps, [sub_c[e]["r2_struct_6_9p5"] for e in exps], "^:", color="#9f1239", lw=2.0, ms=5.5, label="IP-S Cone 6–9.5 λ/D (Struct Quad)")
+    ax.axhline(0.0, color=C_SLATE, ls=":", lw=0.9, alpha=0.8)
     ax.set_xticks(exps)
     ax.set_xticklabels([str(e) for e in exps])
     ax.set_title("(b) Exposure Scaling: Multi-Sensor Quad Beats Linear")
     ax.set_xlabel("Science Exposure Time [ms] (exact 2 kHz feature averaging)")
     ax.set_ylabel("Held-Out Variance Explained R²")
-    ax.set_ylim(-0.02, 1.32)
+    y_min_b = min(-0.04, min(r["r2_lin_all"] for r in erows) - 0.04)
+    ax.set_ylim(max(y_min_b, -0.22), 1.30)
     ax.grid(True, which="both", alpha=0.5)
     ax.legend(loc="upper center", ncol=2, fontsize=7.0, frameon=True, framealpha=0.93)
 
@@ -861,32 +864,35 @@ def _plot_fig6_real_telemetry(out_dir: Path, meta: dict[str, Any]) -> Path:
 
     ax = axes[1, 1]
     e100 = {r["camera"]: r for r in erows if int(r["exposure_ms"]) == 100}
-    cats = ["Vis PSF\n(0.75 μm)", "NIR PSF\n(1.65 μm)", "Lyot Coro\n(1.65 μm)"]
+    cats = ["Vis PSF\n(0.75 μm)", "NIR PSF\n(1.65 μm)", "IP-S Cone\n(1.65 μm)"]
     keys = ("psf_vis_final", "psf_nir_final", "psf_nir_coro")
     x = np.arange(len(cats))
     w = 0.25
     v_lin = [e100[k]["r2_lin_all"] for k in keys]
     v_str = [e100[k]["r2_struct_all"] for k in keys]
     v_xrc = [max(cr[k]["peak_corr_r2"], 0.0) for k in keys]
+    ax.axhline(0.0, color=C_DARK, lw=0.8)
     for bars in (
-        ax.bar(x - w, v_lin, w, color=C_ORANGE, label="Linear LLOWFS (15 f., Block-CV R²)"),
+        ax.bar(x - w, v_lin, w, color=C_ORANGE, label="Linear CL-LLOWFS (14 f., Block-CV R²)"),
         ax.bar(x, v_str, w, color=C_BLUE, label="Struct Quad (43 f., Block-CV R²)"),
         ax.bar(x + w, v_xrc, w, color=C_GREEN, label="Cross-Regime R0+R1→R2 Peak Corr r"),
     ):
         for b in bars:
             hv = b.get_height()
-            ax.text(b.get_x() + b.get_width() / 2.0, hv + 0.015, f"{hv:.2f}", ha="center", va="bottom", fontsize=7.6, fontweight="bold")
+            va = "bottom" if hv >= 0.0 else "top"
+            off = 0.015 if hv >= 0.0 else -0.018
+            ax.text(b.get_x() + b.get_width() / 2.0, hv + off, f"{hv:.2f}", ha="center", va=va, fontsize=7.6, fontweight="bold")
     ax.set_title("(d) 100 ms Model Comparison & Cross-Regime Generalization (R0+R1 → R2)")
     ax.set_xticks(x)
     ax.set_xticklabels(cats)
     ax.set_ylabel("Held-Out R² / Cross-Regime Correlation r")
-    ax.set_ylim(0.0, 1.12)
+    ax.set_ylim(min(-0.06, min(v_lin + v_str) - 0.08), 1.14)
     ax.grid(True, axis="y")
-    ax.legend(loc="upper right", fontsize=7.3, frameon=True, framealpha=0.92)
+    ax.legend(loc="upper right", fontsize=7.2, frameon=True, framealpha=0.92)
 
     fig.suptitle(
-        "Real 30 s Unmodulated (mod = 0 λ/D) 3-Stage Subaru AO3k + SCExAO Telemetry Validation (mV = mH = 8.0)",
-        fontsize=11.4,
+        "Real 30 s Unmodulated Live DEFAULT AO3k + SCExAO Telemetry (IP-S 170 μm Cone + Closed-Loop Reflective-Lyot LLOWFS)",
+        fontsize=11.0,
         fontweight="bold",
     )
     out_path = out_dir / "fig6_real_ao3k_scexao_validation.png"
@@ -904,7 +910,7 @@ def _plot_fig7_real_2d_reconstructions(
     cam_specs = (
         ("psf_vis_final", "Vis I-band PSF (0.75 μm)", 2.20),
         ("psf_nir_final", "NIR H-band PSF (1.65 μm)", 2.50),
-        ("psf_nir_coro", "H-band 3 λ/D Lyot Coro", 2.50),
+        ("psf_nir_coro", "H-band IP-S 170 μm Cone", 2.50),
     )
 
     fig, axes = plt.subplots(3, 4, figsize=(13.8, 10.2), constrained_layout=True)
@@ -928,7 +934,7 @@ def _plot_fig7_real_2d_reconstructions(
         sig_p = y_p - bias
         vmax_i = max(float(np.percentile(sig_t, 99.95)), float(sig_t.max()), 1.0)
         if cname == "psf_nir_coro":
-            vmin_i = max(0.15, 0.02 * vmax_i)
+            vmin_i = max(0.25, 0.004 * vmax_i)
         else:
             # Span ~3.8-4.2 decades below peak so core, Airy rings, spiders & outer speckle halo are all bright!
             vmin_i = max(0.30, 8e-5 * vmax_i)
@@ -946,7 +952,7 @@ def _plot_fig7_real_2d_reconstructions(
             ax = axes[row_i, col_j]
             im = ax.imshow(arr, cmap=cmap, norm=norm, origin="lower", extent=ext)
             if cname == "psf_nir_coro":
-                ax.add_patch(plt.Circle((0, 0), 3.0, fill=False, ec="#38bdf8", lw=1.1, ls="--", alpha=0.90))
+                ax.add_patch(plt.Circle((0, 0), 1.8184, fill=False, ec="#38bdf8", lw=1.1, ls="--", alpha=0.90))
             if row_i == 0:
                 ax.set_title(col_titles[col_j], fontsize=9.8)
             if row_i == 2:
@@ -1007,8 +1013,8 @@ def _plot_fig8_gric_local(out_dir: Path, meta: dict[str, Any]) -> Path:
     ax.plot(sig, l12, "s-", color=C_BLUE, lw=2.5, ms=5.8, label="GRIC Local (1-NN): Inner Halo (1.25–4 λ/D)")
     ax.plot(sig, g48, "D--", color=C_TEAL, lw=1.6, ms=4.6, alpha=0.78, label="Global 2-Ch: Mid Halo (4–8 λ/D)")
     ax.plot(sig, l48, "D-", color=C_GREEN, lw=2.4, ms=5.5, label="GRIC Local (1-NN): Mid Halo (4–8 λ/D)")
-    ax.plot(sig, gly, "^--", color="#9333ea", lw=1.6, ms=4.6, alpha=0.75, label="Global 2-Ch: Real 3 λ/D Lyot")
-    ax.plot(sig, lly, "^-", color=C_PURPLE, lw=2.3, ms=5.5, label="GRIC Local (1-NN): Real 3 λ/D Lyot")
+    ax.plot(sig, gly, "^--", color="#9333ea", lw=1.6, ms=4.6, alpha=0.75, label="Global 2-Ch: IP-S 170 μm Cone")
+    ax.plot(sig, lly, "^-", color=C_PURPLE, lw=2.3, ms=5.5, label="GRIC Local (1-NN): IP-S 170 μm Cone")
     ax.axhline(0.50, color=C_SLATE, ls=":", lw=1.1)
     ax.set_title("(a) Low-Order Breakdown Extension: GRIC Local vs. Global (K=80)")
     ax.set_xlabel("Total Wavefront RMS σ_tot [rad eq.]  (Kolmogorov + TT, 10⁵ ph/fr)")
@@ -1126,17 +1132,23 @@ def _plot_fig8_gric_local(out_dir: Path, meta: dict[str, Any]) -> Path:
                 fontweight="bold",
             )
     med_us = float(np.median([r["gric_lookup_us"] for r in rt_rows]))
+    top3_note = (
+        f"Top-3 beats 2 kHz @ K=280 ({rt_rows[-1]['gric_top3_hz']/1e3:.1f} kHz)!"
+        if max(t_3b) < 0.50
+        else "Top-3 beats 2 kHz up to K ≈ 160"
+    )
     ax.annotate(
         f"Native libgric (d=4, C=16):\n"
         f"Key + anchor lookup ≈ {med_us:.1f} µs!\n"
         f"1-NN beats 2 kHz @ K=280 ({rt_rows[-1]['gric_1nn_hz']/1e3:.1f} kHz)\n"
-        f"Top-3 beats 2 kHz up to K ≈ 160",
-        xy=(1.0, t_1n[1]),
-        xytext=(0.05, max(max(t_3b) * 0.88, 0.56)),
-        fontsize=6.9,
+        f"{top3_note}",
+        xy=(3.0 + wb, t_3b[-1]),
+        xytext=(1.60, max(max(t_3b) * 1.12, 0.55)),
+        fontsize=6.8,
         fontweight="bold",
         color="#1e3a8a",
         bbox={"boxstyle": "round,pad=0.30", "facecolor": "#eff6ff", "edgecolor": "#93c5fd"},
+        arrowprops={"arrowstyle": "->", "color": C_GREEN, "lw": 1.1},
     )
     ax.set_title("(d) Real-Time CPU Inference Budget: Global vs. GRIC Local (C=16)")
     ax.set_xticks(xg)

@@ -14,7 +14,7 @@ import numpy as np
 
 from report_site.constants import DEFAULT_REPOS
 
-from .physics import BAND_BY_KEY, OPTIC_PRESETS, SPECTRAL_BANDS
+from .physics import BAND_BY_KEY, IPS_FPM_PRESETS, OPTIC_PRESETS, SPECTRAL_BANDS
 
 
 def _collect_repo_commits(src_root: Path) -> list[dict[str, str]]:
@@ -109,6 +109,7 @@ def write_report_outputs(
     tbb = inst["train_by_band"]
     cbb = inst["component_by_band"]
     perf = manifest["adc_performance"]
+    ips = manifest["ips_cone_fpm"]
     cpar = manifest["c_parity"]
     repos = _collect_repo_commits(src_root)
 
@@ -121,22 +122,37 @@ def write_report_outputs(
     k30_d = perf["K"]["trajectories"]["el30_phi180"]["def_pv_mas"]
     k30_o = perf["K"]["trajectories"]["el30_phi180"]["opt_pv_mas"]
     pup_ir_mm = tbb["default_scexao"]["IR_900_2500"]["pup_shear_pv_mm_7p95m"]
+    ips_s165 = ips["snapshots"]["1.65"]
+    ips_s230 = ips["snapshots"]["2.30"]
+    ips_s240 = ips["snapshots"]["2.40"]
+    ips_h_t170 = ips_s165["presets"]["scexao_ips_170"]["T_apex_pct"]
+    ips_h_t290 = ips_s165["presets"]["scexao_ips_290"]["T_apex_pct"]
+    ips_k23_t170 = ips_s230["presets"]["scexao_ips_170"]["T_apex_pct"]
+    ips_k23_t290 = ips_s230["presets"]["scexao_ips_290"]["T_apex_pct"]
 
     study_meta = {
         "report_type": "tech_report",
         "domain": "atmosphere-optics",
         "subtopic": "chromaticity",
         "topic": (
-            "Chromatic Dispersion & AO188 ADC Performance: Instrument-Only Transmissive Optics, "
-            "2D (Elevation, Azimuth) Cancellation & Chromatic Aberrations (600-2500 nm)"
+            "Chromatic Dispersion, AO188 ADC Performance & Nanoscribe IP-S Coronagraph FPM "
+            "Chromaticity (600-2500 nm)"
         ),
         "cacao_features": [
             "cacaosim.optic 37-Ray 3D Snell Engine",
             "cacaosim.adc AO188 Zemax S-LAH60/S-BAH27",
             "Ciddor (1996) + Seidelmann Maunakea Refraction",
             "2D Band-Optimized Total ADC Control",
+            "Nanoscribe IP-S Cone-on-Pedestal FPM (OpticsMaterials)",
+            "5-λ Fourier Rytov + PyWFS Chromatic Defaults",
         ],
         "referenced_simulations": [
+            "ao3k_scexao_2stage_fourier_rnull_mopt",
+            "default-bright",
+            "default-slow",
+            "default-bright-slow",
+        ],
+        "archived_simulations": [
             "ao3k_scexao_2stage_opt_ttm1hz",
             "ao3k_stg1_opt_unmod_petalctrl_step_coslave",
             "ao3k_scexao_s08_realistic_mod3",
@@ -144,20 +160,24 @@ def write_report_outputs(
         "nav_label": "Chromatic Dispersion & ADC",
         "button_label": "Read Chromatic Dispersion & ADC Report",
         "summary": (
-            "Two-part optical chromaticity study for Subaru AO188/AO3k + SCExAO across 8 spectral "
+            "Three-part optical chromaticity study for Subaru AO188/AO3k + SCExAO across 8 spectral "
             "bands (VIS 600-800, 800-900, 600-900 nm; IR 900-2500 nm; I, J, H, K). Part 1 "
             "tabulates instrument-only chromatic dispersion, pupil shear, focus (Z4), astigmatism "
             "(Z6/Z5), and coma (Z8/Z7) across all 8 internal transmissive optical prescriptions "
             "excluding the ADC. Part 2 evaluates exact 6-interface 3D Snell AO188 ADC cancellation "
             "of total (atmosphere + instrument) dispersion as 2D (elevation, azimuth) curves from "
-            "zenith (90 deg) down to 20 deg elevation, comparing the default broadband LUT against "
-            "2D band-optimized ADC settings with downloadable CSV datasets for every figure."
+            "zenith (90 deg) down to 20 deg elevation. Part 3 characterizes the Nanoscribe IP-S "
+            "transparent cone-on-pedestal coronagraph FPM across 0.60-2.40 um (hybrid refractive "
+            "index, peak/pedestal phase delay, angular radius, and the K-band PMMA vibrational "
+            "absorption cliff at 2.30-2.40 um) alongside the current post-Nov-28 bench chromatic "
+            "defaults, with downloadable CSV datasets for all 9 figures."
         ),
         "badges": [
             "FEATURED STUDY",
             f"Inst-Only (No ADC): VIS 600-900 {inst_vis69:.1f} mas · IR {inst_ir:.1f} mas · K {inst_k:.1f} mas",
             f"H-Band @ 45° (φ=90°): {h45_d:.1f} → {h45_o:.2f} mas ({h45_d / max(h45_o, 1e-6):.1f}×)",
             f"K-Band @ 30° (φ=180°): {k30_d:.1f} → {k30_o:.2f} mas ({k30_d / max(k30_o, 1e-6):.1f}×)",
+            f"IP-S Cone FPM: H T={ips_h_t170:.2f}–{ips_h_t290:.2f}% · K 2.3μm T={ips_k23_t170:.1f}–{ips_k23_t290:.1f}%",
             f"IR Pupil Shear: 0.311% D ({pup_ir_mm:.1f} mm on M1)",
         ],
         "reproducibility": {
@@ -388,6 +408,74 @@ def write_report_outputs(
         bk: perf_compact[bk]["map_2d_summary"]["gain_pv_median"] for bk in BAND_BY_KEY
     }
 
+    # Table 3.1: Nanoscribe IP-S optical constants & default 170 um FPM at key wavelengths
+    ips_snap_rows: list[str] = []
+    for lkey in ("0.60", "0.75", "1.00", "1.25", "1.65", "1.70", "2.00", "2.20", "2.30", "2.40"):
+        s = ips["snapshots"][lkey]
+        p170 = s["presets"]["scexao_ips_170"]
+        p290 = s["presets"]["scexao_ips_290"]
+        reg = (
+            "Cauchy `<1.0 μm`"
+            if float(lkey) < 1.0
+            else ("IP-S AGF" if float(lkey) <= 1.65 else "PMMA NIR")
+        )
+        ips_snap_rows.append(
+            f"| **`{lkey} μm`** ({reg}) "
+            f"| `{s['n_hybrid']:.5f}` | `{s['k']:.2e}` | `{s['alpha_inv_um']:.4e}` "
+            f"| `{s['phi_ped_waves']:.3f} λ` (`{s['phi_ped_rad']:.2f} rad`) "
+            f"| `{s['T_ped_pct']:.2f}%` "
+            f"| `{p170['phi_peak_waves']:.3f} λ` (`{p170['phi_peak_rad']:.2f} rad`) "
+            f"| `{p170['r_cone_ld']:.2f} λ/D` "
+            f"| `{p170['T_apex_pct']:.2f}%` / `{p290['T_apex_pct']:.2f}%` |"
+        )
+
+    # Table 3.2: All 4 SCExAO Nanoscribe IP-S cone-on-pedestal FPM presets across I, J, H, K
+    ips_preset_rows: list[str] = []
+    ib = ips["by_band"]
+    for p in IPS_FPM_PRESETS:
+        tag = " **(default)**" if p.default_in else ""
+        bi = ib["I"]["presets"][p.key]
+        bj = ib["J"]["presets"][p.key]
+        bh = ib["H"]["presets"][p.key]
+        bk = ib["K"]["presets"][p.key]
+        t_h165 = ips_s165["presets"][p.key]["T_apex_pct"]
+        t_k220 = ips["snapshots"]["2.20"]["presets"][p.key]["T_apex_pct"]
+        t_k230 = ips_s230["presets"][p.key]["T_apex_pct"]
+        t_k240 = ips_s240["presets"][p.key]["T_apex_pct"]
+        ips_preset_rows.append(
+            f"| `{p.key}`{tag} "
+            f"| `{p.diam_um:.0f}` / `{p.h_cone_um:.2f}+{p.h_ped_um:.1f}={p.h_total_um:.2f}` "
+            f"| `{bi['r_cone_cen_ld']:.2f}` / `{bj['r_cone_cen_ld']:.2f}` / **`{bh['r_cone_cen_ld']:.2f}`** / `{bk['r_cone_cen_ld']:.2f}` "
+            f"| `{bi['phi_peak_cen_waves']:.2f}` / `{bj['phi_peak_cen_waves']:.2f}` / **`{bh['phi_peak_cen_waves']:.2f}`** (`{bh['phi_peak_cen_rad']:.1f} rad`) / `{bk['phi_peak_cen_waves']:.2f}` "
+            f"| `{bh['phi_peak_pv_waves']:.2f} λ` (`{bh['r_ring_cen_rpup']:.2f} R_pup`) "
+            f"| **`{t_h165:.2f}%`** | `{t_k220:.2f}%` → **`{t_k230:.2f}%`** (`{t_k240:.2f}%`) |"
+        )
+    # Add pedestal-only row for reference
+    ips_preset_rows.append(
+        f"| *Pedestal only (`h = 6.0 μm`)* "
+        f"| `—` / `0.00+6.0=6.00` "
+        f"| `—` "
+        f"| `{ib['I']['phi_ped_cen_waves']:.2f}` / `{ib['J']['phi_ped_cen_waves']:.2f}` / **`{ib['H']['phi_ped_cen_waves']:.2f}`** (`{ib['H']['phi_ped_cen_rad']:.1f} rad`) / `{ib['K']['phi_ped_cen_waves']:.2f}` "
+        f"| `{ib['H']['phi_ped_pv_waves']:.2f} λ` (`—`) "
+        f"| **`{ips_s165['T_ped_pct']:.2f}%`** | `{ips['snapshots']['2.20']['T_ped_pct']:.2f}%` → **`{ips_s230['T_ped_pct']:.2f}%`** (`{ips_s240['T_ped_pct']:.2f}%`) |"
+    )
+
+    # Table 3.3: Per-band summary for default scexao_ips_170 across I, J, H, SCExAO H (18% BW), K
+    ips_band_rows: list[str] = []
+    for bk in ("I", "J", "H", "H_coro_18pct", "K"):
+        binfo = ib[bk]
+        p170 = binfo["presets"]["scexao_ips_170"]
+        p290 = binfo["presets"]["scexao_ips_290"]
+        ips_band_rows.append(
+            f"| **{binfo['label']}** (`{binfo['lam_min_um']*1000:.0f}–{binfo['lam_max_um']*1000:.0f} nm`) "
+            f"| `{binfo['n_cen']:.5f}` (`Δn={binfo['dn_pv']:.5f}`) "
+            f"| `{binfo['k_min']:.2e}–{binfo['k_max']:.2e}` "
+            f"| `{p170['r_cone_min_ld']:.2f}–{p170['r_cone_max_ld']:.2f} λ/D` "
+            f"| `{p170['phi_peak_min_waves']:.2f}–{p170['phi_peak_max_waves']:.2f} λ` (`Δ={p170['phi_peak_pv_waves']:.2f} λ`) "
+            f"| `{binfo['T_ped_min_pct']:.2f}%–{binfo['T_ped_max_pct']:.2f}%` "
+            f"| `{p170['T_apex_min_pct']:.2f}%–{p170['T_apex_max_pct']:.2f}%` (`290 μm min: {p290['T_apex_min_pct']:.2f}%`) |"
+        )
+
     # Reproducibility repository table
     repro_rows = [
         f"| [{r['name']}]({r['url']}) | `{r.get('branch', 'main')}` "
@@ -395,11 +483,25 @@ def write_report_outputs(
         for r in repos
     ]
 
-    report_md = f"""# Chromatic Dispersion & AO188 ADC Performance Report (600–2500 nm)
+    ips_k_jump_ratio = ips_s230["k"] / ips_s165["k"]
+    ips_k22_jump_ratio = ips_s230["k"] / ips["snapshots"]["2.20"]["k"]
+    ips_170_h = ips_s165["presets"]["scexao_ips_170"]
+    ips_290_h = ips_s165["presets"]["scexao_ips_290"]
+    ips_170_k23 = ips_s230["presets"]["scexao_ips_170"]
+    ips_290_k23 = ips_s230["presets"]["scexao_ips_290"]
+    ips_170_h_coro = ib["H_coro_18pct"]["presets"]["scexao_ips_170"]
+    ips_parity_str = (
+        f", **`{cpar['max_ips_n_err']:.2e}`** (`IP-S n_hybrid`), and **`{cpar['max_ips_k_err']:.2e}`** (`IP-S k`)"
+        if cpar.get("ips_verified", 0.0) > 0.5
+        else ""
+    )
 
-> **Scope**: Quantitative two-part chromatic optics analysis for the **Subaru Telescope (7.95 m Nasmyth-IR, Maunakea 4205 m)** **AO188/AO3k + SCExAO** optical train across **8 spectral passbands** (`VIS 600–800`, `VIS 800–900`, `VIS 600–900`, `IR 900–2500 nm`, and specific filters `I`, `J`, `H`, `K`).
+    report_md = f"""# Chromatic Dispersion, AO188 ADC Performance & Nanoscribe IP-S Coronagraph FPM Report (600–2500 nm)
+
+> **Scope**: Quantitative three-part chromatic optics analysis for the **Subaru Telescope (7.95 m Nasmyth-IR, Maunakea 4205 m)** **AO188/AO3k + SCExAO** optical train across **8 spectral passbands** (`VIS 600–800`, `VIS 800–900`, `VIS 600–900`, `IR 900–2500 nm`, and specific filters `I`, `J`, `H`, `K`).
 > **Part 1** isolates and tabulates **instrument-only chromatic dispersion, pupil chromatic shear, focus (`Z4`), astigmatism (`Z6/Z5`), and coma (`Z8/Z7`)** across all 8 internal transmissive prescriptions *excluding the ADC*.
-> **Part 2** evaluates exact 6-interface 3D Snell **AO188 ADC cancellation of total dispersion (atmosphere + instrument)** as 2D `(elevation, azimuth)` curves from **zenith (`90°`) down to `20°` elevation (`z = 0°–70°`)**, comparing the **Default AO188 `whole` LUT** against **2D Band-Optimized ADC control**. Every graph below is paired with a downloadable CSV dataset.
+> **Part 2** evaluates exact 6-interface 3D Snell **AO188 ADC cancellation of total dispersion (atmosphere + instrument)** as 2D `(elevation, azimuth)` curves from **zenith (`90°`) down to `20°` elevation (`z = 0°–70°`)**, comparing the **Default AO188 `whole` LUT** against **2D Band-Optimized ADC control**.
+> **Part 3** characterizes the **Nanoscribe IP-S transparent cone-on-pedestal coronagraph focal-plane mask** (`scexao_ips_170/200/240/290` at `f/28.33`, matching `OpticsMaterials/optmat_ips.c` and `cacaosim_coro_engine.c`) across `0.60–2.40 μm` (`I`, `J`, `H`, `K`), alongside the post-Nov-28 `ao3k_scexao.bench` chromatic defaults. Every graph below is paired with a downloadable CSV dataset.
 
 ---
 
@@ -414,8 +516,11 @@ def write_report_outputs(
    - Optimizing both ADC prism angle `ψ` and dispersion azimuth `PA_adc` in 2D for total `(atmosphere + instrument)` dispersion achieves **median P-V reductions across `(90°→20°, 0°–360°)`** of **`{med_g['VIS_600_800']:.1f}×` (`VIS 600–800`)**, **`{med_g['VIS_800_900']:.1f}×` (`VIS 800–900`)**, **`{med_g['VIS_600_900']:.1f}×` (`VIS 600–900`)**, **`{med_g['IR_900_2500']:.1f}×` (`IR 900–2500`)**, **`{med_g['I']:.1f}×` (`I`)**, **`{med_g['J']:.1f}×` (`J`)**, **`{med_g['H']:.1f}×` (`H`)**, and **`{med_g['K']:.1f}×` (`K`)**.
    - **K-Band Breakthrough**: Because fused silica (`SiO2`) and ADC glasses (`S-LAH60 / S-BAH27`) have strong IR phonon-edge dispersion whereas moist air dispersion vanishes (`∝ λ⁻³`), the default `whole` LUT **over-compensates K-band atmospheric dispersion by `~2×`** and ignores the `{inst_k:.2f} mas` SiO2 instrument dispersion — yielding **`{k30_d:.2f} mas` (`{k30_d / BAND_BY_KEY['K'].ld_mas:.2f} λ/D`)** residual at `el = 30°, φ = 180°`. 2D Band-Optimized control steers `PA_adc` and cuts K-band residuals to **`{perf['K']['trajectories']['el90_phi90']['opt_pv_mas']:.2f} mas` at zenith (`{inst_k / perf['K']['trajectories']['el90_phi90']['opt_pv_mas']:.0f}×` gain)**, **`{perf['K']['trajectories']['el45_phi90']['opt_pv_mas']:.2f} mas` at `el = 45°, φ = 90°`**, and **`{perf['K']['trajectories']['el20_phi90']['opt_pv_mas']:.2f}–{perf['K']['trajectories']['el20_phi180']['opt_pv_mas']:.2f} mas` all the way to `el = 20°` without saturating** for `φ ∈ [90°, 270°]`.
    - **Azimuth-Dependent ADC Saturation Boundary**: The default `whole` LUT hits its mechanical prism stop (`ψ = 90°`) at **`el ≈ 26.5°` (`z ≈ 63.5°`)**. Under total `(atm + inst)` band optimization, constructive vs. destructive vector addition with the bench optics shifts the saturation elevation by **`7°–9°` with azimuth `φ`** (e.g., `H`-band saturates at `el = 31°` when aligned `φ = 0°`, `26°` when orthogonal `φ = 90°`, and `22°` when anti-aligned `φ = 180°`).
-3. **Bit-Level Verification Against Compiled `cacaosim` C Engine**:
-   - All Python 3D Snell optical ray traces, Ciddor air refractivities, and AO188 Zemax ADC deflections were cross-checked directly against `libmilkcacaosim.so`: max discrepancy **`{cpar['max_optic_disp_err_mas']:.2e} mas`** (optics dispersion), **`{cpar['max_optic_zern_err_nm']:.2e} nm`** (optics Zernikes), **`{cpar['max_atm_disp_err_mas']:.2e} mas`** (Maunakea atmosphere), **`{cpar['max_adc_disp_err_mas']:.2e} mas`** (AO188 Zemax ADC), and **`{cpar['max_lut_psi_err_deg']:.2e}°`** (Egner LUT `ψ`).
+3. **Nanoscribe IP-S Cone-on-Pedestal Coronagraph FPM: Near-Lossless in H-Band vs. Sharp PMMA Absorption Cliff in K-Band (Part 3)**:
+   - Across the 4 SCExAO `f/28.33` IP-S masks (`scexao_ips_170/200/240/290`, `h_ped = 6.0 μm`, `h_tot = 13.37–18.06 μm`), H-band (`1.65 μm`, `n_hybrid = {ips_s165['n_hybrid']:.5f}`, `k = {ips_s165['k']:.2e}`) is **nearly lossless**: bulk intensity transmission is **`{ips_s165['T_ped_pct']:.2f}%`** through the pedestal and **`{ips_h_t170:.2f}%` (`170 μm`) to `{ips_h_t290:.2f}%` (`290 μm`)** through the cone apex (all `> 99.7%`), delivering peak phase delays of **`{ips_170_h['phi_peak_waves']:.2f}–{ips_290_h['phi_peak_waves']:.2f} waves` (`{ips_170_h['phi_peak_rad']:.1f}–{ips_290_h['phi_peak_rad']:.1f} rad`)** and cone angular radii `r_cone = {ips_170_h['r_cone_ld']:.2f}–{ips_290_h['r_cone_ld']:.2f} λ/D`.
+   - At the long-wavelength end of **K-band (`2.30–2.40 μm`)**, the PMMA C–H vibrational absorption band causes `k(λ)` to jump **`{ips_k_jump_ratio:.0f}×`** relative to `1.65 μm` (and **`{ips_k22_jump_ratio:.0f}×`** relative to `2.20 μm`) to **`{ips_s230['k']:.2e}` (`2.30 μm`) and `{ips_s240['k']:.2e}` (`2.40 μm`)**, plunging bulk transmission to **`{ips_s230['T_ped_pct']:.2f}%`** through the `6.0 μm` pedestal and **`{ips_k23_t170:.2f}%` (`170 μm`) down to `{ips_k23_t290:.2f}%` (`290 μm`)** at the cone apex (`{ips_170_k23['abs_apex_pct']:.1f}%–{ips_290_k23['abs_apex_pct']:.1f}%` apex absorption).
+4. **Bit-Level Verification Against Compiled `cacaosim` C Engine**:
+   - All Python 3D Snell optical ray traces, Ciddor air refractivities, AO188 Zemax ADC deflections, and Nanoscribe IP-S optical constants were cross-checked directly against `libmilkcacaosim.so`: max discrepancy **`{cpar['max_optic_disp_err_mas']:.2e} mas`** (optics dispersion), **`{cpar['max_optic_zern_err_nm']:.2e} nm`** (optics Zernikes), **`{cpar['max_atm_disp_err_mas']:.2e} mas`** (Maunakea atmosphere), **`{cpar['max_adc_disp_err_mas']:.2e} mas`** (AO188 Zemax ADC), **`{cpar['max_lut_psi_err_deg']:.2e}°`** (Egner LUT `ψ`){ips_parity_str}.
 
 ---
 
@@ -441,6 +546,17 @@ All 8 spectral bands are evaluated on dense `41`-wavelength uniform grids across
 - **Chromatic Dispersion Metrics**: For a 2D polychromatic centroid curve `(x(λ), y(λ))` across band `B`, **P-V Span** is the exact 2D maximum pairwise diameter `max_{{λ1,λ2}} ||r(λ1) − r(λ2)||` `[mas]`, and **2D RMS** is the band-centered spot radius `sqrt(mean_λ ||r(λ) − r̄||²)` `[mas]`.
 - **Chromatic Zernikes (`Focus`, `Astig`, `Coma`, `Spherical`)**: Exact 37-ray Hamilton OPL projection (`cacaosim_optic.c`) converted from unnormalized Wyant coefficients `c_m` to **Noll-normalized wavefront RMS `[nm RMS]`** on the unit disk (`Z4 = c_4/√3`, `Z5,6 = c_5,6/√6`, `Z7,8 = c_7,8/√8`, `Z11 = c_11/√5`). Tabulated values are **P-V chromatic change across each band `[nm RMS]`** (plus band-centered spectral std dev in parentheses for the default train).
 - **Pupil Chromatic Shear**: Lateral shift of the conjugate telescope pupil image across the band, reported as **`% D_pup`** (fraction of pupil diameter), **`μm` on the 18 mm SCExAO pupil**, and **`mm` projected onto the 7.95 m primary mirror**. Includes (i) collimated-beam tilted plates (`scexao_vis_ir_dichro`), (ii) converging-beam wedge exit-angle shift `F# · Δθ_chief(λ)` (`ao188_bs_ircs`), and in Part 2 (iii) exact 6-interface thick-prism AO188 ADC beam walk (`15 + 15 mm` doublets + `10 mm` gap in `90 mm` beam).
+
+### 0.3 Post-Nov-28 Production `ao3k_scexao.bench` Chromatic Defaults
+
+Following the Dec 2026 physics upgrades across `AtmosphericTurbulenceSimul`, `OpticsMaterials`, and `cacaosim`, all four live production `DEFAULT*` simulations ([DEFAULT](../ao3k_scexao_2stage_fourier_rnull_mopt/index.html), [DEFAULT-BRIGHT](../default-bright/index.html), [DEFAULT-SLOW](../default-slow/index.html), [DEFAULT-BRIGHT-SLOW](../default-bright-slow/index.html)) run with the following end-to-end chromatic defaults in `benches/ao3k_scexao/ao3k_scexao.bench`:
+
+| Bench Node / Subsystem | Production Default Parameters (`ao3k_scexao.bench`) | Chromatic Physics Role |
+| :--- | :--- | :--- |
+| **`[bench]` Atmospheric Cube** | `chrom_turb = 1`, `chrom_lambdas = "0.65,0.75,1.22,1.65,1.85"`, `atmturb_fresnel = 2`, `atm_disp_enable = 1`, `zenith_deg = 30.0`, `atm_disp_ref_um = 1.65` | 5-anchor multi-λ Fourier Rytov phase + scintillation amplitude cube (`outarraypha`, `outarrayamp`) spanning Vis/J/H bands on Maunakea (`4205 m`, `615 hPa`, `2 °C`, `20% RH`). |
+| **`[pyrwfs.wfs_nir]` Stage-1 NIR PyWFS** | `lambda_um = 1.22`, `bw_frac = 0.20`, `nlambda = 5`, **`chrom_sep = -0.031`**, `rate_hz = 1000.0`, `mod_rad = 3.0` | Models J-band pyramid-prism glass chromatic pupil-separation slope `d(pup_sep)/d(λ/λ₀) = -0.031` (`±0.31%` pupil shift across the `±10%` J passband edges). |
+| **`[pyrwfs.wfs_vis]` Stage-2 Vis PyWFS** | `lambda_um = 0.75`, `bw_frac = 0.20`, `nlambda = 5`, **`align_center_lam = 1`**, `rate_hz = 2000.0`, `mod_rad = 3.0` | Recenters static bench tip-tilt (`TT`) and defocus (`Z4`) onto the pyramid apex at `λ₀ = 0.75 μm`, isolating genuine in-band `675–825 nm` chromatic spread from static Vis–H reference offsets. |
+| **`[coro.coro_nir]` Stage-3 Coronagraph & LLOWFS** | `mode = "cone_pedestal"`, **`fpm_preset = "scexao_ips_170"`**, `fpm_mat = "IP-S"`, `f/28.33`, `D = 170 μm`, `h = 7.37 + 6.0 μm`, `r_apex = 1.0 μm`, `rough = 7.5 nm`; `lowfs_mode = "lyot_refl"`, **`lowfs_pup_diam = 2.2222`** (`20 mm` reflective Lyot stop on `9.0 mm` pupil) | Polychromatic 5-ch H-band (`1.65 μm`, `18%` BW) Nanoscribe IP-S transparent refractive cone-on-pedestal FPM (`4` hardware masks `170/200/240/290 μm`) feeding a `+200 nm Z4` defocused `64×64` LLOWFS @ `500 Hz` via the `20 mm` reflective Lyot stop. |
 
 ---
 
@@ -606,7 +722,51 @@ Because the AO188 ADC sits in the `90 mm` collimated beam, its flat prism surfac
 
 ---
 
-## 3. Operational & Design Recommendations for AO188/AO3k + SCExAO
+## 3. Part 3 — Nanoscribe IP-S Focal-Plane Coronagraph Mask Chromaticity (`0.60–2.40 μm`)
+
+The SCExAO Stage-3 coronagraph (`coro.coro_nir` in `ao3k_scexao.bench:344-368`, implemented in `cacaosim_coro_engine.c`) replaces a classical opaque Lyot spot with a **3D-printed transparent Nanoscribe IP-S cone-on-pedestal focal-plane mask** on an AR-coated fused-silica substrate at **`f/28.33`** (`AO188 f/13.92 × OAP2 519 mm / OAP1 255 mm`), paired with a **`20 mm` reflective Lyot stop** (`lowfs_pup_diam = 2.2222` on the `9.0 mm` pupil) feeding the `500 Hz` LLOWFS. Four physical masks are defined (`scexao_ips_170` default, `scexao_ips_200`, `scexao_ips_240`, `scexao_ips_290`), all sharing pedestal height `h_ped = 6.0 μm`, rounded tip apex radius `r_apex = 1.0 μm`, and surface roughness `σ_h = 7.5 nm RMS`.
+
+### 3.1 Material Dispersion `n_hybrid(λ)` & PMMA Vibrational Absorption `k(λ)` (`optmat_ips.c`)
+
+Matching `OpticsMaterials/optmat_ips.c` (`k_ips_lam_um`, `k_ips_n`, `k_ips_k`) and `cacaosim_optic.c` (`cacaosim_optic_glass_n`/`k`, verified to `{cpar.get('max_ips_n_err', 0.0):.2e}` in `n` and `{cpar.get('max_ips_k_err', 0.0):.2e}` in `k`), Nanoscribe IP-S is modeled across `0.60–2.40 μm` via three smoothly stitched optical regimes:
+1. **Visible / I-Band Cauchy Extension (`< 1.00 μm`)**: Continuous Schmid et al. (2019) Cauchy extension `n(λ) = 1.50172 + 0.00426 (λ⁻² − 1)` (with `k(λ)` clamped at `k(1.00 μm) = 1.21 × 10⁻⁷`, i.e., optically transparent `T > 99.995%`).
+2. **Near-IR IP-S AGF Table (`1.00–1.65 μm`)**: Direct IP-S Zemax AGF refractive index (`n = 1.50172 → 1.49256`) paired with PMMA vibrational extinction (`k = 1.21 × 10⁻⁷ → 1.82 × 10⁻⁵`).
+3. **Long-NIR Offset-Matched PMMA (`1.70–2.40 μm`)**: Offset-matched PMMA NIR refractive index (`n = 1.49214 → 1.48613` at `2.30 μm`, rebounding slightly to `1.48806` at `2.40 μm` across the C–H vibrational resonance) paired with measured PMMA vibrational absorption `k(λ)` rising sharply to **`5.01 × 10⁻³` (`2.30 μm`) and `5.18 × 10⁻³` (`2.40 μm`)**.
+
+#### Table 3.1: Nanoscribe IP-S Optical Constants, Pedestal (`6.0 μm`) & Default `scexao_ips_170` (`h_tot = 13.37 μm`) Chromatic Response
+
+| Wavelength `λ` (Regime) | `n_hybrid(λ)` | Extinction `k(λ)` | `α = 4πk/λ` `[μm⁻¹]` | Pedestal `φ_ped` (`6.0 μm`) | Pedestal `T_ped` | `170 μm` Peak `φ_peak` (`13.37 μm`) | `170 μm` `r_cone` | Apex `T_apex` (`170` / `290 μm`) |
+| :--- | ---: | ---: | ---: | :---: | ---: | :---: | ---: | :---: |
+{chr(10).join(ips_snap_rows)}
+
+### 3.2 Chromatic Phase Delay, Angular Radius & Bulk Absorption Across All 4 SCExAO Presets (`I`, `J`, `H`, `K`)
+
+For each mask of diameter `D`, cone height `h_cone`, and pedestal height `h_ped = 6.0 μm` at `F/# = 28.33`, the focal-plane transmission phasor in `cacaosim_coro_engine.c` exhibits three coupled chromatic behaviors:
+- **Peak & Pedestal Optical Phase Delay**: `φ_peak(λ) = 2π (n(λ) − 1)(h_cone + h_ped) / λ` and `φ_ped(λ) = 2π (n(λ) − 1) h_ped / λ` decrease roughly as `1/λ` (modulated by `dn/dλ`), sweeping through multiple full phase wraps across `0.60–2.40 μm` and shifting by **`{ips_170_h_coro['phi_peak_pv_waves']:.2f} waves` (`{ips_170_h_coro['phi_peak_pv_rad']:.2f} rad`)** across the `18%` SCExAO H-band (`1.50–1.80 μm`) for the default `170 μm` mask (`{ib['H_coro_18pct']['phi_ped_pv_waves']:.2f} waves` / `{ib['H_coro_18pct']['phi_ped_pv_rad']:.2f} rad` for the pedestal step). Hyperbolic tip rounding (`r_apex = 1.0 μm`) trims the peak thickness by `~0.083–0.087 μm` (`~0.025–0.026 waves` at `1.65 μm`), while `7.5 nm RMS` surface roughness adds only **`{ips_s165['rough_sigma_phi_mrad']:.1f} mrad`** (`0.020%` coherent scatter loss) at `1.65 μm`.
+- **Inverse-λ Angular Mask Scaling & Axicon Lyot-Ring Deflection**: The fixed physical cone radius `R = D/2` subtends `r_cone(λ) = (D/2) / (F/# · λ)` in `λ/D`, shrinking by `18%` across the SCExAO H-band (`{ips_170_h_coro['r_cone_min_ld']:.2f}–{ips_170_h_coro['r_cone_max_ld']:.2f} λ/D` for `170 μm`). Meanwhile, the conical slope deflects on-axis starlight radially to an axicon ring at `r_ring(λ) = 2 · F/# · (n(λ) − 1) · (h_cone / R) ≈ 2.27–2.42 R_pup` (`1.65 μm`), throwing the starlight cleanly outside the `0.85 R_pup` Lyot stop aperture onto the `2.2222 R_pup` (`20 mm`) reflective Lyot stop for LLOWFS sensing — with only `~0.4%` radial ring drift across H-band because `n(λ) − 1` varies weakly there.
+- **Bulk Absorption `T(λ) = exp(−4π k(λ) h / λ)` — Near-Lossless H-Band vs. K-Band PMMA Cliff**:
+  - **H-Band (`1.65 μm`)**: With `k = {ips_s165['k']:.2e}`, bulk transmission is **`{ips_s165['T_ped_pct']:.2f}%`** through the `6.0 μm` pedestal and **`{ips_h_t170:.2f}%` (`170 μm`) to `{ips_h_t290:.2f}%` (`290 μm`)** at the cone apex (all `> 99.7%`). Even at the minor `1.70 μm` overtone bump (`k = 6.74 × 10⁻⁵`), apex transmission remains `≥ {ips['snapshots']['1.70']['presets']['scexao_ips_290']['T_apex_pct']:.2f}%`.
+  - **K-Band (`2.30–2.40 μm`)**: Entering the PMMA C–H vibrational band (`k = {ips_s230['k']:.2e}` at `2.30 μm`, `{ips_s240['k']:.2e}` at `2.40 μm` — a **`{ips_k_jump_ratio:.0f}×`** jump above `1.65 μm` and **`{ips_k22_jump_ratio:.0f}×`** above `2.20 μm`), pedestal transmission drops to **`{ips_s230['T_ped_pct']:.2f}%`** (`15.1%` loss) and cone-apex transmission plunges to **`{ips_k23_t170:.2f}%` (`170 μm`) down to `{ips_k23_t290:.2f}%` (`290 μm`)** (`{ips_170_k23['abs_apex_pct']:.1f}%–{ips_290_k23['abs_apex_pct']:.1f}%` apex absorption; disk-averaged cone transmission drops to `{ips_170_k23['T_disk_mean_pct']:.1f}%–{ips_290_k23['T_disk_mean_pct']:.1f}%`). This radially varying amplitude apodization alters the Babinet focal-mask contrast balance across `2.25–2.40 μm`, confirming Nanoscribe IP-S is optically optimal for `I`/`J`/`H` and short-`K` (`λ ≲ 2.20 μm`), whereas full-`K` coronagraphy requires either calibrated complex-mask models or low-absorption inorganic substrates.
+
+#### Table 3.2: All 4 SCExAO Nanoscribe IP-S FPM Presets (`f/28.33`, `h_ped = 6.0 μm`, `r_apex = 1.0 μm`, `rough = 7.5 nm`)
+
+| FPM Preset | `D` `[μm]` / `h_cone+h_ped=h_tot` `[μm]` | `r_cone` `[λ/D]` (`I / J / H / K`) | `φ_peak` `[waves]` (`I / J / H / K`) | H-Band `Δφ_peak` (`r_ring`) | `T_apex` @ `1.65 μm` (H) | `T_apex` @ `2.20` → `2.30` (`2.40 μm`) |
+| :--- | :---: | :---: | :---: | :---: | ---: | :---: |
+{chr(10).join(ips_preset_rows)}
+
+#### Table 3.3: Per-Band Chromatic Span (`I`, `J`, `H`, SCExAO `H 18% BW`, `K`) for Default `scexao_ips_170`
+
+| Spectral Band | `n_hybrid` Center (`Δn` P-V) | `k(λ)` Band Range | `170 μm` `r_cone` Range | `170 μm` `φ_peak` Range (`Δφ` P-V) | Pedestal `T_ped` Range | Apex `T_apex` Range (`170 μm` & `290 μm` min) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+{chr(10).join(ips_band_rows)}
+
+![Nanoscribe IP-S Cone-on-Pedestal FPM Chromatic Dispersion, Phase & Bulk Transmission](fig9_ips_cone_fpm_chromaticity.png)
+
+**Download Figure 9 graph data**: [fig9_ips_cone_fpm_chromaticity.csv](fig9_ips_cone_fpm_chromaticity.csv) (`181` wavelengths `600–2400 nm`, `10 nm` step: `n_hybrid`, `k`, `α`, pedestal & all 4 SCExAO presets' `φ_peak`, `r_cone`, `r_ring`, `T_apex`, `T_disk_mean`)
+
+---
+
+## 4. Operational & Design Recommendations for AO188/AO3k + SCExAO
 
 1. **Deploy a 2D Total-Dispersion `(ψ, PA_adc)` Band-Optimized ADC LUT**:
    - Replace the atmosphere-only broadband `whole` LUT whenever observing in a dedicated science band (`H` coronagraphy, `K` imaging/spectroscopy, `J`, or visible VAMPIRES/PyWFS), feeding the exact active optical-bench configuration (`BS1`, `NIRWFS v2`, `LTAO pickoff`) plus current IMR bench-to-zenith azimuth `φ` into a lightweight 2D vector lookup (`cacaosim.adc` `lut_plus_shm` or direct `shm` prism-angle commands).
@@ -618,10 +778,15 @@ Because the AO188 ADC sits in the `90 mm` collimated beam, its flat prism surfac
 4. **Mitigate Chromatic Pupil Shear & Focus in Broadband IR (`900–2500 nm`)**:
    - The `{pup_ir_mm:.1f} mm` (`{tbb['default_scexao']['IR_900_2500']['pup_shear_pv_pct']:.3f}% D`) chromatic pupil shear across `900–2500 nm` from the `7 mm SiO2 @ 45°` SCExAO VIS/IR dichroic is **`~25×` larger than the AO188 ADC thick-prism pupil shear** (`~0.01% D`). For ultra-broadband `Y–K` coronagraphy (`CHARIS` / `MEC`), thinning the dichroic substrate or adding a matched `45°` compensating plate in the IR collimated beam directly cancels both pupil shear and lateral beam walk on the Lyot stop.
    - Within single IR filters (`J`, `H`, `K`), chromatic defocus (`1.2–3.6 nm RMS`), astigmatism (`< 0.01 nm RMS`), and coma (`< 0.003 nm RMS`) in the default `BS1 SCExAO` train are negligible (`Strehl > 99.98%`); only when swapping to `BS1 LTAO` (`20 mm SiO2`) or `BS1 IRCS` (`20.43 mm CaF2` + wedge) do chromatic focus (`{ltao_z4_ir:.1f} nm RMS` across IR) and astigmatism (`{ircs_ast_ir:.1f} nm RMS` across IR) become significant for broadband multi-band AO/coronagraphy.
+5. **Respect Nanoscribe IP-S K-Band Absorption & Keep PyWFS Chromatic Calibration Active**:
+   - Use the Nanoscribe IP-S cone-on-pedestal masks (`scexao_ips_170/200/240/290`) preferentially in **`H`-band (`T > 99.7%`)**, `J`-band (`T > 99.97%`), and short-`K` (`λ ≤ 2.20 μm`, `T ≥ 99.1%`); for full-`K` (`2.03–2.37 μm`) coronagraphy, explicitly account for the `15%–39%` PMMA vibrational absorption jump above `2.25 μm` (or deploy an etched fused-silica/inorganic FPM).
+   - Retain `pyrwfs.wfs_vis` `align_center_lam = 1` (preventing static Vis–H bench dispersion from biasing the `0.75 μm` pyramid apex) and `pyrwfs.wfs_nir` `chrom_sep = -0.031` (capturing J-band pyramid prism pupil separation) whenever simulating multi-band closed-loop AO under the 5-anchor Rytov atmosphere.
 
 ---
 
-## Reproducibility & Downloadable Graph Data Catalog
+## Reproducibility & GitHub Provenance
+
+### Downloadable Graph Data Catalog
 
 Every figure in this report is backed by a dedicated, self-documented machine-readable CSV dataset staged alongside this webpage:
 
@@ -635,7 +800,8 @@ Every figure in this report is backed by a dedicated, self-documented machine-re
 | **Figure 6** — 2D `(el, az)` Maps (IR & J,H,K) | [fig6_2d_maps_el_az_ir_jhk.csv](fig6_2d_maps_el_az_ir_jhk.csv) | Full `36 × 73` `(el=90°..20°, φ=0°..360°)` maps for IR 900–2500, J, H & K (Default vs Band-Opt + pupil shear) |
 | **Figure 7** — Elevation/Azimuth Curves | [fig7_elevation_azimuth_curves_all_bands.csv](fig7_elevation_azimuth_curves_all_bands.csv) | Dense `1°`-step `el=90°..20°` × 5 azimuths (`0°, 45°, 90°, 135°, 180°`) across all 8 bands (Pre-ADC, Default, Atm-Only Opt, 2D Band-Opt) |
 | **Figure 8** — ADC Angles, Shear & Swaps | [fig8_adc_angles_pupil_shear_and_configs.csv](fig8_adc_angles_pupil_shear_and_configs.csv) | Optimal `(ψ, PA_adc)`, total & ADC-only pupil shear across `90°→20°`, plus 5 hardware-swap configurations |
-| **Complete Summary Manifest** | [chromatic_dispersion_metrics.json](chromatic_dispersion_metrics.json) | Machine-readable JSON summary, C-library parity verification metrics, and hardware parameters |
+| **Figure 9** — Nanoscribe IP-S Cone FPM | [fig9_ips_cone_fpm_chromaticity.csv](fig9_ips_cone_fpm_chromaticity.csv) | `181` wavelengths (`600–2400 nm`, `10 nm` step): `n_hybrid`, `k`, `α`, pedestal & 4 SCExAO IP-S presets (`φ_peak`, `r_cone`, `r_ring`, `T_apex`, `T_disk_mean`) |
+| **Complete Summary Manifest** | [chromatic_dispersion_metrics.json](chromatic_dispersion_metrics.json) | Machine-readable JSON summary, C-library parity verification metrics, hardware parameters & `ips_cone_fpm` chromatic dataset |
 
 ### Regeneration & Deployment Commands
 

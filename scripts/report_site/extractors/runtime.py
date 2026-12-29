@@ -20,39 +20,82 @@ def classify_unit_category(name: str) -> str:
     ) or low.startswith(("csim_", "milk-fpsexec-at", "milk-fpsexec-ca")):
         return "simulation"
     if (
-        low.startswith(("tlog", "milk-fpsexec-me"))
-        or any(k in low for k in ("mctrlstats", "streamfitslog", "report", "perf"))
+        low.startswith(("tlog", "vistt_log", "milk-fpsexec-me"))
+        or any(
+            k in low
+            for k in (
+                "mctrlstats",
+                "streamfitslog",
+                "pyrwfstlm",
+                "modalwhite",
+                "report",
+                "perf",
+            )
+        )
     ):
         return "analysis"
-    if any(
-        k in low
-        for k in (
-            "mlat",
-            "measlinresp",
-            "compstrcm",
-            "mkarpf",
-            "mkeofpf",
-            "calib",
-            "selfrm",
-            "testol",
+    if (
+        low.startswith(("wl-", "takeref-", "mkdmmodes-", "pywfsfftcal-", "modalog-", "pfvalid-"))
+        or any(
+            k in low
+            for k in (
+                "mlat",
+                "measlinresp",
+                "compstrcm",
+                "mkarpf",
+                "mkeofpf",
+                "calib",
+                "selfrm",
+                "testol",
+                "takeref",
+                "mkdmmodes",
+                "pywfsfftcal",
+                "modalog",
+                "pfvalid",
+                "windlayers",
+            )
         )
     ):
         return "calibration"
-    if any(
-        k in low
-        for k in (
-            "dmch2disp",
-            "acquwfs",
-            "acquirewfs",
-            "wfs2cmodeval",
-            "mfilt",
-            "mvalc2dm",
-            "zpo",
-            "applyarpf",
-            "applyeofpf",
-            "dmcomb",
+    if (
+        low.startswith(
+            (
+                "dmpreshaper-",
+                "vis_tt-",
+                "petal-",
+                "mvalpacer-",
+                "selflearn-",
+                "modalopt-",
+                "cmodes-",
+                "cacao-fpsexec-d",
+                "cacao-fpsexec-m",
+                "milk-fpsexec-li",
+            )
         )
-    ) or low.startswith(("cacao-fpsexec-d", "cacao-fpsexec-m", "milk-fpsexec-li")):
+        or any(
+            k in low
+            for k in (
+                "dmch2disp",
+                "acquwfs",
+                "acquirewfs",
+                "wfs2cmodeval",
+                "pywfsfft",
+                "mfilt",
+                "mvalc2dm",
+                "zpo",
+                "applyarpf",
+                "applyeofpf",
+                "dmcomb",
+                "dmpreshaper",
+                "vis_tt",
+                "petal",
+                "mvalpacer",
+                "selflearn",
+                "modalopt",
+                "cmodes",
+            )
+        )
+    ):
         return "loop_operation"
     if low.startswith("cacao-fpsexec-c"):
         return "calibration"
@@ -78,7 +121,7 @@ def classify_shm_category(stream_name: str) -> str:
     low = stream_name.lower()
     if any(k in low for k in ("_logbuff", "rms", "stat", "tlog", "cntfrac")):
         return "analysis"
-    if low.startswith(("csim_", "psf_", "coro_")) or low == "outarraypha":
+    if low.startswith(("csim_", "psf_", "coro_")) or low in ("outarraypha", "outarrayamp"):
         return "simulation"
     if any(
         k in low
@@ -107,16 +150,47 @@ def _classify_process(name: str) -> str:
     low = name.lower()
     if "htsim" in low or low.startswith("csim_"):
         return "Atmosphere" if "atmturb" in low else "Optical Bench"
-    if "arpf" in low or "eofpf" in low:
+    if low.startswith("wl-") or "windlayers" in low:
+        return "Atmosphere"
+    if any(k in low for k in ("arpf", "eofpf", "selflearn", "modalopt", "cmodes")):
         return "Predictive Control"
     if low.startswith("zpo"):
         return "ZPO"
-    if low.startswith("tlog"):
+    if low.startswith(("tlog", "vistt_log")):
         return "Telemetry"
-    if any(k in low for k in ("dmch2disp", "acquwfs", "wfs2cmodeval", "mfilt", "mvalc2dm")):
-        return "AO Control"
-    if any(k in low for k in ("mlat", "measlinresp", "compstrcm", "mctrlstats")):
+    if any(k in low for k in ("pyrwfstlm", "modalwhite")):
+        return "Diagnostics"
+    if any(
+        k in low
+        for k in (
+            "mlat",
+            "measlinresp",
+            "compstrcm",
+            "mctrlstats",
+            "takeref",
+            "mkdmmodes",
+            "pywfsfftcal",
+            "modalog",
+            "pfvalid",
+        )
+    ):
         return "Calib & Stats"
+    if any(
+        k in low
+        for k in (
+            "dmch2disp",
+            "acquwfs",
+            "wfs2cmodeval",
+            "pywfsfft",
+            "mfilt",
+            "mvalc2dm",
+            "dmpreshaper",
+            "vis_tt",
+            "petal",
+            "mvalpacer",
+        )
+    ):
+        return "AO Control"
     return "Orchestration"
 
 
@@ -318,6 +392,16 @@ def extract_runtime_summary(runtime_data: dict[str, object]) -> dict[str, object
         (p for p in phases if isinstance(p, dict) and p.get("id") == "closed_loop_10s"),
         None,
     )
+    if cl_phase is None:
+        cl_cands = [
+            p
+            for p in phases
+            if isinstance(p, dict)
+            and str(p.get("id", "")).lower().startswith("closed_loop")
+            and "warmup" not in str(p.get("id", "")).lower()
+        ]
+        if cl_cands:
+            cl_phase = max(cl_cands, key=lambda p: float(p.get("duration_s", 0.0) or 0.0))
     if run_d.get("wall_duration_s") is not None:
         summary["wall_duration_s"] = round(float(run_d["wall_duration_s"]), 2)
     if cl_phase:

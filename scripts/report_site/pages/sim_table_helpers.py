@@ -9,16 +9,17 @@ import html
 import re
 
 from ..extractors.common import (
+    is_default_bright_simulation_meta,
+    is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
     is_default_simulation_meta,
+    is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
 )
 from ..extractors.params import TRACKED_PARAMS
 from .fragments import (
-    render_default_f_sim_badge,
-    render_default_sim_badge,
     render_domain_badge,
-    render_stage1_sim_badge,
+    render_standard_sim_badge,
 )
 
 
@@ -186,26 +187,38 @@ def _render_param_cell(
     turb_profile: object = None,
     base: str = "..",
     is_default_sim: bool = False,
+    is_default_bright_sim: bool = False,
+    is_default_slow_sim: bool = False,
+    is_default_bright_slow_sim: bool = False,
     is_default_f_sim: bool = False,
     is_stage1_sim: bool = False,
     has_default_sim: bool = False,
 ) -> str:
     """Format the Changed Parameters cell HTML for one simulation row."""
     turb_pill = _render_turb_pill(turb_profile, base)
+
+    def _std_pill_html() -> str:
+        if is_default_sim:
+            return '<span class="param-pill param-pill-default">&#9733; DEFAULT Standard</span>'
+        if is_default_bright_sim:
+            return '<span class="param-pill param-pill-default-f">&#9733; DEFAULT-BRIGHT</span>'
+        if is_default_slow_sim:
+            return '<span class="param-pill param-pill-stage1">&#9733; DEFAULT-SLOW</span>'
+        if is_default_bright_slow_sim:
+            return (
+                '<span class="param-pill param-pill-default-f">&#9733; DEFAULT-BRIGHT-SLOW</span>'
+            )
+        if is_default_f_sim:
+            return '<span class="param-pill param-pill-default-f">&#9733; DEFAULT-F Fourier</span>'
+        if is_stage1_sim:
+            return '<span class="param-pill param-pill-stage1">&#9733; STAGE 1 Standard</span>'
+        return ""
+
+    std_pill = _std_pill_html()
     if n_runs == 1:
         pills_out: list[str] = []
-        if is_default_sim:
-            pills_out.append(
-                '<span class="param-pill param-pill-default">&#9733; DEFAULT Standard</span>'
-            )
-        elif is_default_f_sim:
-            pills_out.append(
-                '<span class="param-pill param-pill-default-f">&#9733; DEFAULT-F Fourier</span>'
-            )
-        elif is_stage1_sim:
-            pills_out.append(
-                '<span class="param-pill param-pill-stage1">&#9733; STAGE 1 Standard</span>'
-            )
+        if std_pill:
+            pills_out.append(std_pill)
         pills_out.extend(
             format_param_pill(k, lbl, pd[k], False, c)
             for k, lbl in TRACKED_PARAMS[:5]
@@ -219,16 +232,7 @@ def _render_param_cell(
             else '<span class="muted">&mdash;</span>'
         )
     if not changed_specs:
-        if is_default_sim or is_default_f_sim or is_stage1_sim:
-            std_pill = (
-                '<span class="param-pill param-pill-default">&#9733; DEFAULT Standard</span>'
-                if is_default_sim
-                else (
-                    '<span class="param-pill param-pill-default-f">&#9733; DEFAULT-F Fourier</span>'
-                    if is_default_f_sim
-                    else '<span class="param-pill param-pill-stage1">&#9733; STAGE 1 Standard</span>'
-                )
-            )
+        if std_pill:
             pills_eq = [std_pill]
             if turb_pill:
                 pills_eq.append(turb_pill)
@@ -239,17 +243,9 @@ def _render_param_cell(
 
     pills_out = []
     if is_default_sim and is_baseline:
-        pills_out.append(
-            '<span class="param-pill param-pill-default">&#9733; DEFAULT Standard</span>'
-        )
-    elif is_default_f_sim:
-        pills_out.append(
-            '<span class="param-pill param-pill-default-f">&#9733; DEFAULT-F Fourier</span>'
-        )
-    elif is_stage1_sim:
-        pills_out.append(
-            '<span class="param-pill param-pill-stage1">&#9733; STAGE 1 Standard</span>'
-        )
+        pills_out.append(std_pill)
+    elif std_pill and not is_default_sim:
+        pills_out.append(std_pill)
     elif compact_diff_only and is_baseline:
         pills_out.append('<span class="param-pill param-pill-base">Baseline</span>')
     for pkey, plabel in changed_specs:
@@ -290,6 +286,9 @@ def build_sim_table_row(
     mslug_esc = html.escape(mslug, quote=True)
     mslug_lbl = html.escape(mslug, quote=False)
     is_def = is_default_simulation_meta(m)
+    is_db = is_default_bright_simulation_meta(m)
+    is_ds = is_default_slow_simulation_meta(m)
+    is_dbs = is_default_bright_slow_simulation_meta(m)
     is_deff = is_default_f_simulation_meta(m)
     is_s1 = is_stage1_simulation_meta(m)
     c = m.get("comparison") if isinstance(m.get("comparison"), dict) else {}
@@ -336,6 +335,12 @@ def build_sim_table_row(
         cmp_payload["figures"] = list(m["staged_figures"])
     if is_def:
         cmp_payload["is_default"] = True
+    elif is_db:
+        cmp_payload["is_default_bright"] = True
+    elif is_ds:
+        cmp_payload["is_default_slow"] = True
+    elif is_dbs:
+        cmp_payload["is_default_bright_slow"] = True
     elif is_deff:
         cmp_payload["is_default_f"] = True
     elif is_s1:
@@ -343,15 +348,8 @@ def build_sim_table_row(
     has_cmp = bool(m.get("has_compute_report", False))
     badges = m.get("badges") if isinstance(m.get("badges"), list) else []
     ctrl_pills = [str(b) for b in badges if "PSOL" in str(b) or "CALIB" in str(b)]
-    badge_line = (
-        (render_default_sim_badge() + " ")
-        if is_def
-        else (
-            (render_default_f_sim_badge() + " ")
-            if is_deff
-            else ((render_stage1_sim_badge() + " ") if is_s1 else "")
-        )
-    )
+    std_b = render_standard_sim_badge(m)
+    badge_line = f"{std_b} " if std_b else ""
     badge_line += "".join(
         f'<span class="metric-pill metric-pill-accent">{html.escape(p)}</span> '
         for p in ctrl_pills
@@ -391,6 +389,9 @@ def build_sim_table_row(
         turb_profile=m.get("turbulence_profile"),
         base=base,
         is_default_sim=is_def,
+        is_default_bright_sim=is_db,
+        is_default_slow_sim=is_ds,
+        is_default_bright_slow_sim=is_dbs,
         is_default_f_sim=is_deff,
         is_stage1_sim=is_s1,
         has_default_sim=has_default_sim,
@@ -506,12 +507,24 @@ def build_sim_table_row(
         ' class="sim-row-default" data-pinned-top="1" data-default-sim="1"'
         if is_def
         else (
-            ' class="sim-row-default-f" data-pinned-top="1" data-default-f-sim="1"'
-            if is_deff
+            ' class="sim-row-default-f" data-pinned-top="1" data-default-bright-sim="1"'
+            if is_db
             else (
-                ' class="sim-row-stage1" data-pinned-top="1" data-stage1-sim="1"'
-                if is_s1
-                else ""
+                ' class="sim-row-stage1" data-pinned-top="1" data-default-slow-sim="1"'
+                if is_ds
+                else (
+                    ' class="sim-row-default-f" data-pinned-top="1" data-default-bright-slow-sim="1"'
+                    if is_dbs
+                    else (
+                        ' class="sim-row-default-f" data-pinned-top="1" data-default-f-sim="1"'
+                        if is_deff
+                        else (
+                            ' class="sim-row-stage1" data-pinned-top="1" data-stage1-sim="1"'
+                            if is_s1
+                            else ""
+                        )
+                    )
+                )
             )
         )
     )
@@ -535,6 +548,9 @@ def render_filter_panel(
     llowfs_counts: dict[str, int],
     c2d_counts: dict[str, int],
     run_slugs: list[str] | None = None,
+    has_default: bool = True,
+    has_default_f: bool = False,
+    has_stage1: bool = False,
 ) -> str:
     """Render the interactive multi-facet simulation filter & comparison bar."""
     slugs_list = run_slugs or []
@@ -597,6 +613,26 @@ def render_filter_panel(
         "2-WFS/1-DM telemetry calibration disabled",
     )
 
+    delta_btns = [
+        '<button type="button" class="tristate-btn active" data-delta-mode="abs" '
+        'aria-pressed="true">Absolute</button>'
+    ]
+    if has_default:
+        delta_btns.append(
+            '<button type="button" class="tristate-btn" data-delta-mode="default" '
+            'aria-pressed="false">&Delta; vs DEFAULT</button>'
+        )
+    if has_default_f:
+        delta_btns.append(
+            '<button type="button" class="tristate-btn" data-delta-mode="default_f" '
+            'aria-pressed="false">&Delta; vs DEFAULT-F</button>'
+        )
+    if has_stage1:
+        delta_btns.append(
+            '<button type="button" class="tristate-btn" data-delta-mode="stage1" '
+            'aria-pressed="false">&Delta; vs STAGE 1</button>'
+        )
+
     return (
         '<div class="sim-filter-panel">\n'
         '<div class="filter-categories">\n'
@@ -621,10 +657,7 @@ def render_filter_panel(
         '<span class="opt-ctrl-sep"></span>'
         '<span class="filter-inline-label">Values:</span>'
         '<div class="tristate" role="group" id="sim-delta-grp" aria-label="Metric display mode">'
-        '<button type="button" class="tristate-btn active" data-delta-mode="abs" aria-pressed="true">Absolute</button>'
-        '<button type="button" class="tristate-btn" data-delta-mode="default" aria-pressed="false">&Delta; vs DEFAULT</button>'
-        '<button type="button" class="tristate-btn" data-delta-mode="default_f" aria-pressed="false">&Delta; vs DEFAULT-F</button>'
-        '<button type="button" class="tristate-btn" data-delta-mode="stage1" aria-pressed="false">&Delta; vs STAGE 1</button>'
+        f'{"".join(delta_btns)}'
         "</div>"
         "</div>\n"
         '<div class="toolbar-group">'

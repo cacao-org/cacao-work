@@ -407,7 +407,7 @@
     var r0_165 = r0_500 * Math.pow(1.65 / 0.5, 1.2);
     var opdAtm = interpGrid(see, DATA.seeing_grid, DATA.opd_vk_nm);
     var vEff = (DATA.v_eff_nom_mps || 9.736) * wScale;
-    var hEff = DATA.h_eff_m || 5622.7;
+    var hEff = DATA.h_eff_m || 5627.7;
     var r0m = r0_500 / 100.0;
     var tau0Ms = (0.314 * r0m / Math.max(vEff, 1e-6)) * 1000.0;
     var fGHz = (0.427 * vEff) / Math.max(r0m, 1e-6);
@@ -432,15 +432,16 @@
       petOn && petRms > 0 ? Math.round(petPis) + " / " + Math.round(petPtv) + " nm \u00b7 " + petFc.toFixed(3) + " Hz" : "OFF (0 nm)";
 
     var flags = [], diffs = [];
-    var runnerParams = { preset: "DEFAULT", phys_time: 10.0, seeing: Number(see.toFixed(2)) };
+    var runnerParams = { preset: "DEFAULT", phys_time: 30.0, seeing: Number(see.toFixed(2)) };
     if (Math.abs(see - defSeeing) > 0.005) {
       flags.push("--seeing " + see.toFixed(2));
       var rs = ratioStr(see, defSeeing);
       diffs.push('Seeing ' + see.toFixed(2) + '"' + (rs ? " (" + rs + ")" : ""));
     }
-    if (Math.abs(wScale - 1.0) > 0.01) {
-      flags.push("# FPS: csim_atmturb.wind_speed_scale=" + wScale.toFixed(2));
-      diffs.push("Wind speed " + wScale.toFixed(2) + "x default");
+    if (Math.abs(wScale - 1.0) > 0.005) {
+      flags.push("--disturb-speed " + wScale.toFixed(2));
+      runnerParams.disturb_speed = Number(wScale.toFixed(2));
+      diffs.push("Disturbance speed " + wScale.toFixed(2) + "x default");
     }
     var allOff = !wVar && !wBurst && (!vibOn || vibRms <= 0) && (!petOn || petRms <= 0);
     if (allOff) {

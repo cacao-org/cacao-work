@@ -12,11 +12,20 @@ from ..extractors.chart_specs import extract_turbulence_dynamic_charts
 from ..extractors.common import meta_sort_key
 from ..extractors.options_catalog import RUNNER_CLI_OPTIONS, make_runner_opt_anchor
 from ..extractors.turbulence_model import (
+    DEFAULT_ATMTURB_FRESNEL,
+    DEFAULT_CHROM_LAMBDAS,
+    DEFAULT_CHROM_TURB,
+    DEFAULT_DISTURB_SPEED,
     DEFAULT_DYNWIND_SPEC,
     DEFAULT_PETAL_RMS_NM,
     DEFAULT_PETAL_TAU_S,
+    DEFAULT_PETAL_TEST_INJECT,
+    DEFAULT_REGIME_PROFILE,
+    DEFAULT_REGIME_RAMP_S,
     DEFAULT_SEEING_ARCSEC,
+    DEFAULT_SITE_ALT_M,
     DEFAULT_TEL_DIAM_M,
+    DEFAULT_VIB_FREQ_SCALE,
     DEFAULT_VIB_RMS_NM,
     TURBULENCE_VISUAL_FILES,
     compute_atmosphere_stats,
@@ -109,22 +118,36 @@ def _unchanged_summary(resolved: dict[str, object], changed_keys: set[str]) -> s
     kept: list[str] = []
     if "seeing" not in changed_keys:
         kept.append(f'Seeing {DEFAULT_SEEING_ARCSEC:.2f}" (7-layer Maunakea)')
-    if "wind_speed_scale" not in changed_keys:
-        kept.append("Wind speeds 1.0x")
+    if "disturb_speed" not in changed_keys:
+        kept.append("Disturbance speed 1.0x")
+    if "regime_profile" not in changed_keys and "regime_ramp_s" not in changed_keys:
+        kept.append(f"3-regime {DEFAULT_REGIME_PROFILE} ({DEFAULT_REGIME_RAMP_S:g} s C1 ramp)")
     if "wind_var" not in changed_keys and "wind_var_scale" not in changed_keys:
         kept.append("Wind meandering ON (1.0x)")
     if "wind_burst" not in changed_keys and "wind_burst_scale" not in changed_keys:
         kept.append("Gust bursts ON (1.0x)")
-    if "vib_enable" not in changed_keys and "vib_rms_nm" not in changed_keys:
+    if (
+        "vib_enable" not in changed_keys
+        and "vib_rms_nm" not in changed_keys
+        and "vib_freq_scale" not in changed_keys
+    ):
         kept.append(f"Vibrations ON ({DEFAULT_VIB_RMS_NM:.0f} nm)")
     if (
         "petal_enable" not in changed_keys
         and "petal_rms_nm" not in changed_keys
         and "petal_tau_s" not in changed_keys
+        and "petal_test_inject" not in changed_keys
     ):
         kept.append(
-            f"Thermal petaling ON ({DEFAULT_PETAL_RMS_NM:.0f} nm, {DEFAULT_PETAL_TAU_S:.1f} s)"
+            f"Thermal petaling ON ({DEFAULT_PETAL_RMS_NM:.0f} nm, {DEFAULT_PETAL_TAU_S:.1f} s, "
+            f"step {DEFAULT_PETAL_TEST_INJECT})"
         )
+    if (
+        "atmturb_fresnel" not in changed_keys
+        and "chrom_turb" not in changed_keys
+        and "chrom_lambdas" not in changed_keys
+    ):
+        kept.append("5-wl Fourier Rytov (fresnel=2)")
     if not kept:
         return ""
     return (
@@ -159,20 +182,29 @@ def _render_detailed_comparison_table(
     r0_cm = float(res.get("r0_500nm_cm", r0_def))
     v_eff = float(res.get("v_eff_53_mps", veff_def))
     tau0 = float(res.get("tau0_500nm_ms", tau0_def))
-    w_spd = float(res.get("wind_speed_scale", 1.0))
+    d_spd = float(res.get("disturb_speed", res.get("wind_speed_scale", DEFAULT_DISTURB_SPEED)))
+    reg_prof = str(res.get("regime_profile", DEFAULT_REGIME_PROFILE))
+    reg_ramp = float(res.get("regime_ramp_s", DEFAULT_REGIME_RAMP_S))
     w_var = bool(res.get("wind_var", True))
     w_var_s = float(res.get("wind_var_scale", 1.0))
     w_bst = bool(res.get("wind_burst", True))
     w_bst_s = float(res.get("wind_burst_scale", 1.0))
     vib_on = bool(res.get("vib_enable", True))
     vib_rms = float(res.get("vib_rms_nm", DEFAULT_VIB_RMS_NM))
+    vib_fs = float(res.get("vib_freq_scale", DEFAULT_VIB_FREQ_SCALE))
     pet_on = bool(res.get("petal_enable", True))
     pet_rms = float(res.get("petal_rms_nm", DEFAULT_PETAL_RMS_NM))
     pet_tau = float(res.get("petal_tau_s", DEFAULT_PETAL_TAU_S))
+    pet_inj = str(res.get("petal_test_inject", DEFAULT_PETAL_TEST_INJECT))
     w_sw_s = float(res.get("wind_switch_sec", 0.0))
     w_sw_d = float(res.get("wind_switch_deg", 60.0))
-    boil_m = int(res.get("boil_mode", 0))
+    fresnel_m = int(res.get("atmturb_fresnel", DEFAULT_ATMTURB_FRESNEL))
+    chrom_on = bool(res.get("chrom_turb", DEFAULT_CHROM_TURB))
+    chrom_lam = str(res.get("chrom_lambdas", DEFAULT_CHROM_LAMBDAS))
 
+    fresnel_lbl = {0: "0 (geometric)", 1: "1 (split-step)", 2: "2 (Fourier Rytov)"}.get(
+        fresnel_m, str(fresnel_m)
+    )
     rows_spec: list[tuple[str, str, str, str, str, str | None]] = [
         (
             "Atmospheric Profile & Seeing (0.50 um)",
@@ -184,12 +216,22 @@ def _render_detailed_comparison_table(
             "seeing" if "seeing" in chg_by_key else None,
         ),
         (
-            "Layer Wind Speed Scale",
-            f"{w_spd:g}x nominal (v_eff = {v_eff:.1f} m/s)",
-            f"1.0x nominal (v_eff = {veff_def:.1f} m/s)",
+            "Global Disturbance Speed Scale",
+            f"{d_spd:g}x nominal (v_eff = {v_eff:.2f} m/s, tau0 = {tau0:.1f} ms)",
+            f"1.0x nominal (v_eff = {veff_def:.2f} m/s, tau0 = {tau0_def:.2f} ms)",
             "wind-dynamics",
-            "--wind-speed-scale",
-            "wind_speed_scale" if "wind_speed_scale" in chg_by_key else None,
+            "--disturb-speed",
+            "disturb_speed" if "disturb_speed" in chg_by_key else None,
+        ),
+        (
+            "3-Regime Schedule & C1 Cosine Slew",
+            f"{reg_prof} (ramp={reg_ramp:g} s)" if reg_prof != "none" else "none (stationary envelope)",
+            f"{DEFAULT_REGIME_PROFILE} (R0/R1/R2, ramp={DEFAULT_REGIME_RAMP_S:g} s)",
+            "wind-dynamics",
+            "--regime-profile",
+            "regime_profile"
+            if "regime_profile" in chg_by_key
+            else ("regime_ramp_s" if "regime_ramp_s" in chg_by_key else None),
         ),
         (
             "Wind Meandering (Matern-3/2)",
@@ -213,18 +255,22 @@ def _render_detailed_comparison_table(
         ),
         (
             "Telescope & Bench Vibrations",
-            f"ON ({vib_rms:.1f} nm RMS)" if vib_on else "OFF",
-            f"ON ({DEFAULT_VIB_RMS_NM:.1f} nm RMS across 14.5-138 Hz)",
+            f"ON ({vib_rms:.1f} nm RMS, freq {vib_fs:g}x)" if vib_on else "OFF",
+            f"ON ({DEFAULT_VIB_RMS_NM:.1f} nm RMS across 14.5-138 Hz, 1.0x)",
             "vibrations-model",
-            "--no-vib" if not vib_on else "--vib-rms-nm",
+            "--no-vib" if not vib_on else ("--vib-freq-scale" if "vib_freq_scale" in chg_by_key else "--vib-rms-nm"),
             "vib_enable"
             if "vib_enable" in chg_by_key
-            else ("vib_rms_nm" if "vib_rms_nm" in chg_by_key else None),
+            else (
+                "vib_rms_nm"
+                if "vib_rms_nm" in chg_by_key
+                else ("vib_freq_scale" if "vib_freq_scale" in chg_by_key else None)
+            ),
         ),
         (
             "Thermal Petaling / LWE (4 Islands)",
-            f"ON ({pet_rms:.0f} nm RMS, tau={pet_tau:g} s)" if pet_on else "OFF",
-            f"ON ({DEFAULT_PETAL_RMS_NM:.0f} nm RMS, tau={DEFAULT_PETAL_TAU_S:.1f} s, 75% piston)",
+            f"ON ({pet_rms:.0f} nm, tau={pet_tau:g} s, step={pet_inj or 'OFF'})" if pet_on else "OFF",
+            f"ON ({DEFAULT_PETAL_RMS_NM:.0f} nm, tau={DEFAULT_PETAL_TAU_S:.1f} s, step={DEFAULT_PETAL_TEST_INJECT})",
             "petaling-model",
             "--no-petal" if not pet_on else "--petal-rms-nm",
             "petal_enable"
@@ -232,7 +278,11 @@ def _render_detailed_comparison_table(
             else (
                 "petal_rms_nm"
                 if "petal_rms_nm" in chg_by_key
-                else ("petal_tau_s" if "petal_tau_s" in chg_by_key else None)
+                else (
+                    "petal_tau_s"
+                    if "petal_tau_s" in chg_by_key
+                    else ("petal_test_inject" if "petal_test_inject" in chg_by_key else None)
+                )
             ),
         ),
         (
@@ -244,12 +294,18 @@ def _render_detailed_comparison_table(
             "wind_switch" if "wind_switch" in chg_by_key else None,
         ),
         (
-            "Fourier Turbulence Boiling",
-            f"AR({abs(boil_m)})" if boil_m != 0 else "OFF (rolling cross-fade)",
-            "OFF (rolling cross-fade)",
+            "Multi-λ Fresnel Rytov & Chromaticity",
+            f"fresnel={fresnel_lbl}; chrom={'ON (' + chrom_lam + ' um)' if chrom_on else 'OFF'}",
+            f"fresnel=2 (Fourier Rytov); chrom=ON ({DEFAULT_CHROM_LAMBDAS} um)",
             "atmosphere-profile",
-            "--boil-mode",
-            "boil_mode" if "boil_mode" in chg_by_key else None,
+            "--atmturb-fresnel",
+            "atmturb_fresnel"
+            if "atmturb_fresnel" in chg_by_key
+            else (
+                "chrom_turb"
+                if "chrom_turb" in chg_by_key
+                else ("chrom_lambdas" if "chrom_lambdas" in chg_by_key else None)
+            ),
         ),
     ]
 
@@ -260,9 +316,13 @@ def _render_detailed_comparison_table(
         notes: list[str] = []
         if chg_key and chg_key in chg_by_key:
             notes.append(chg_by_key[chg_key]["explanation"])
-        if label.startswith("Thermal Petaling") and "petal_tau_s" in chg_by_key:
-            if chg_key != "petal_tau_s":
-                notes.append(chg_by_key["petal_tau_s"]["explanation"])
+        if label.startswith("Thermal Petaling"):
+            for extra_k in ("petal_tau_s", "petal_test_inject"):
+                if extra_k in chg_by_key and chg_key != extra_k:
+                    notes.append(chg_by_key[extra_k]["explanation"])
+        if label.startswith("Telescope & Bench Vibrations") and "vib_freq_scale" in chg_by_key:
+            if chg_key != "vib_freq_scale":
+                notes.append(chg_by_key["vib_freq_scale"]["explanation"])
         row_cls = ' class="turb-row-changed"' if is_chg else ""
         stat_cell = (
             '<span class="turb-status-pill turb-pill-mod">Changed</span> '
@@ -503,7 +563,7 @@ def _build_calculator_payload() -> dict[str, object]:
         "layers": norm_layers,
         "defaults": {
             "seeing": DEFAULT_SEEING_ARCSEC,
-            "wind_speed_scale": 1.0,
+            "disturb_speed": DEFAULT_DISTURB_SPEED,
             "wind_var": True,
             "wind_var_scale": 1.0,
             "wind_burst": True,
@@ -516,7 +576,7 @@ def _build_calculator_payload() -> dict[str, object]:
         },
         "vib_z_shares": [
             round(float(z["share_pct"]) / 100.0, 6)
-            for z in compute_vibration_stats(45.0)["zernikes"]  # type: ignore[index]
+            for z in compute_vibration_stats(DEFAULT_VIB_RMS_NM)["zernikes"]  # type: ignore[index]
         ],
     }
 
@@ -701,9 +761,9 @@ def build_turbulence_model_html(
         f'value="{DEFAULT_SEEING_ARCSEC:.2f}">'
         "  </div>\n"
         '  <div class="field-box">'
-        '    <label for="tc-wind-scale">Layer Wind Speed Multiplier '
+        '    <label for="tc-wind-scale">Disturbance Speed Multiplier (<code>--disturb-speed</code>) '
         '(<span id="tc-wind-scale-val">1.00x</span>)</label>'
-        '    <input id="tc-wind-scale" type="range" min="0.25" max="3.00" step="0.05" value="1.00">'
+        '    <input id="tc-wind-scale" type="range" min="0.05" max="3.00" step="0.05" value="1.00">'
         "  </div>\n"
         '  <div class="field-box">'
         '    <label for="tc-vib-rms">Vibration Total RMS [nm] '
@@ -825,29 +885,32 @@ def build_turbulence_model_html(
         '<h2 id="atmosphere-profile">1. Atmospheric Turbulence Profile &amp; Statistics '
         f'{render_section_badges(["simulation"])}</h2>\n'
         "<p>The baseline atmospheric profile is the 7-layer Maunakea summit profile "
-        "(<code>h_site = 4215 m</code> ASL, <code>AtmosphericTurbulenceSimul/"
-        "atmturb_profile.c</code>) split between four boundary-layer slabs "
-        "(<strong>71.35%</strong> of total C<sub>n</sub><sup>2</sup>, outer scale "
+        f"(<code>site_alt_m = {DEFAULT_SITE_ALT_M:.0f} m</code> ASL in <code>ao3k_scexao.bench</code> / "
+        "<code>sim-ao3k-scexao.milk</code>; layer table in "
+        "<code>AtmosphericTurbulenceSimul/src/AtmosphericTurbulence/atmturb_profile.c</code>) split "
+        "between four boundary-layer slabs "
+        "(<strong>71.35%</strong> of total C<sub>n</sub><sup>2</sup>, 10&ndash;802 m AGL, outer scale "
         "<code>L0 = 25 m</code>, moving at 6.5&ndash;6.7 m/s along 84&deg;&ndash;101&deg;) and "
         "three free-atmosphere layers (<strong>28.65%</strong> C<sub>n</sub><sup>2</sup>, "
-        "<code>L0 = 100 m</code>, dominated by the 12 km ASL jet stream at 22.0 m/s along "
-        "178&deg;). The effective C<sub>n</sub><sup>2</sup>-weighted outer scale is "
+        "7.8&ndash;19.5 km AGL, <code>L0 = 100 m</code>, dominated by the 12 km ASL jet stream at "
+        "22.0 m/s along 178&deg;). The effective C<sub>n</sub><sup>2</sup>-weighted outer scale is "
         f'<code>L0_eff = {float(atm_stats["l0_eff_m"]):.2f} m</code>, mean wind '
         f'<code>v_mean = {float(atm_stats["v_mean_mps"]):.2f} m/s</code>, effective 5/3-moment '
         f'wind <code>v_eff = {float(atm_stats["v_eff_53_mps"]):.2f} m/s</code>, and effective '
         f'turbulence altitude <code>h_eff = {float(atm_stats["h_eff_53_m"]):.0f} m</code> AGL.</p>\n'
         "<p><strong>Exact von Karman seeing solver:</strong> Because finite outer scale "
         "(<code>L0 = 25/100 m</code>) reduces low-order tilt and narrows the long-exposure PSF "
-        "relative to Kolmogorov turbulence, <code>atmturb_seeing.c</code> numerically inverts the "
-        "exact Hankel-transformed long-exposure OTF so that the simulated 0.50 um PSF FWHM equals "
-        f'the requested seeing (at default <code>{DEFAULT_SEEING_ARCSEC:.2f}"</code>, von Karman '
-        f'<code>r0 = {r0_500:.2f} cm</code> vs. Kolmogorov <code>'
+        "relative to Kolmogorov turbulence, "
+        "<code>AtmosphericTurbulenceSimul/src/AtmosphericTurbulence/atmturb_seeing.c</code> "
+        "numerically inverts the exact Hankel-transformed long-exposure OTF so that the simulated "
+        f'0.50 um PSF FWHM equals the requested seeing (at default <code>{DEFAULT_SEEING_ARCSEC:.2f}"</code>, '
+        f'von Karman <code>r0 = {r0_500:.2f} cm</code> vs. Kolmogorov <code>'
         f'{float(atm_stats["r0_kolm_500_cm"]):.2f} cm</code>). Across the Subaru '
         f"<code>D = {DEFAULT_TEL_DIAM_M:.2f} m</code> pupil, exact piston-removed OPD RMS is "
         f'<strong><code>{float(atm_stats["opd_vk_nm"]):.0f} nm</code></strong> '
         f'(vs. <code>{float(atm_stats["opd_kolm_nm"]):.0f} nm</code> Kolmogorov; tip/tilt-removed '
         f'<code>{float(atm_stats["opd_tt_removed_nm"]):.0f} nm</code>).</p>\n'
-        "<h3>7-Layer Maunakea Vertical Profile (<code>atmturb_profile.c</code>)</h3>\n"
+        "<h3>7-Layer Maunakea Vertical Profile (<code>atmturb_profile.c</code>, <code>h_site = 4205 m</code>)</h3>\n"
         '<div class="table-wrap" data-sortable="1">'
         "<table><thead><tr>"
         "<th>Layer</th><th>Regime</th>"
@@ -870,18 +933,29 @@ def build_turbulence_model_html(
         '<th style="text-align:right;">Greenwood f_G</th>'
         '<th style="text-align:right;">Isoplanatic theta_0</th>'
         f'</tr></thead><tbody>{"".join(band_rows)}</tbody></table></div>\n'
-        "<p><strong>Wavefront synthesis &amp; stepping:</strong> Master screens are synthesized on "
-        "<code>1024x1024</code> grids (<code>master_oversample = 2</code>, "
-        "<code>lowfreq = 1</code> sub-harmonics), sampled onto the <code>256x256</code> pupil "
-        "(<code>0.0331 m/px</code>) using Keys bicubic interpolation (<code>interp = 1</code>) and "
-        "variance-preserving quadrature rolling cross-fade (<code>rolling = 1</code>, "
-        "<code>boil_mode = 0</code>) with multi-wavelength Fourier Rytov diffractive propagation "
-        "(<code>fresnel = 2</code>, <code>chrom_turb = 1</code> across 5 anchor wavelengths "
-        "<code>0.65, 0.75, 1.22, 1.65, 1.85 um</code> producing coupled 3D OPD and scintillation "
-        "amplitude cubes interpolated between bracketing anchors in every broadband sensor). Outer "
-        "turbulence ticks advance at <code>2.0 kHz</code> (<code>dt = 500 us</code>) and both phase "
-        "and amplitude are linearly interpolated on GPU across <code>4x</code> sub-steps to the "
-        "<code>8.0 kHz</code> (<code>125 us</code>) polychromatic optical bench clock.</p>\n"
+        "<p><strong>Wavefront synthesis, 5-anchor multi-&lambda; Fourier Rytov &amp; AO188 ADC optics:</strong> "
+        "Master phase screens are synthesized on <code>1024x1024</code> grids (the AO3k/SCExAO bench "
+        "override; standalone C default in <code>atmturb_mkwfs_FPS.c</code> is <code>2048x2048</code>) "
+        "with <code>master_oversample = 2</code> and <code>lowfreq = 1</code> sub-harmonics, sampled onto "
+        "the <code>256x256</code> pupil (<code>0.0331 m/px</code>) using Keys bicubic interpolation "
+        "(<code>interp = 1</code>) and variance-preserving quadrature rolling cross-fade "
+        "(<code>rolling = 1</code>). Diffractive propagation runs <strong>5-anchor multi-&lambda; "
+        "Fourier Rytov</strong> ("
+        f"{_flag_link('--atmturb-fresnel', '..')} <code>= 2</code>, "
+        f"{_flag_link('--chrom-turb', '..')} <code>= 1</code>, "
+        f"{_flag_link('--chrom-lambdas', '..')} <code>= &quot;{DEFAULT_CHROM_LAMBDAS}&quot;</code> um) "
+        "using <strong>Moisan periodic-plus-smooth boundary decomposition</strong> "
+        "(<code>atmturb_rytov.c</code> / <code>atmturb_chrom.c</code>) to avoid circular wrap-around "
+        "edge ringing while publishing coupled 3D phase (<code>outarraypha</code>) and scintillation "
+        "amplitude (<code>outarrayamp</code>) cubes interpolated between bracketing anchors in every "
+        "broadband sensor and fed to <code>mlt-windlayers</code>. Upstream atmospheric refraction at "
+        "<code>zenith_deg = 30&deg;</code> (Maunakea 615 hPa, 2&deg;C, 20% RH) is compensated by the "
+        "<strong>AO188 double-Amici ADC</strong> (<code>adc_preset = ao188</code>, "
+        "<code>adc_mode = lut</code>) plus physically modeled transmissive optics (BS1 dichroic, "
+        "NIR/Vis pickoff, and SCExAO DM fused-silica window). Outer turbulence ticks advance at "
+        "<code>2.0 kHz</code> (<code>dt = 500 us</code>) and both phase and amplitude are linearly "
+        "interpolated on GPU across <code>4x</code> sub-steps to the <code>8.0 kHz</code> "
+        "(<code>125 us</code>) polychromatic optical bench clock.</p>\n"
         + _render_figure_block(
             TURBULENCE_VISUAL_FILES[0][0],
             TURBULENCE_VISUAL_FILES[0][1],
@@ -907,20 +981,21 @@ def build_turbulence_model_html(
     bc0, bc1 = dyn["burst_cn2_amp"]  # type: ignore[misc]
 
     wind_sec = (
-        '<h2 id="wind-dynamics">2. Non-Stationary Wind Statistics, Meandering &amp; Gust Bursts '
+        '<h2 id="wind-dynamics">2. Non-Stationary Wind Statistics, 3-Regime Schedule &amp; Gust Bursts '
         f'{render_section_badges(["simulation"])}</h2>\n'
         "<p>Real Maunakea turbulence is non-stationary: both wind vectors and local C<sub>n</sub>"
         "<sup>2</sup> strength evolve continuously over multi-second timescales. Implemented in "
-        "<code>AtmosphericTurbulenceSimul/atmturb_dynwind.c</code> and enabled by default "
-        f"({_flag_link('--wind-var-scale', '..')} <code>1.0</code>, "
+        "<code>AtmosphericTurbulenceSimul/src/AtmosphericTurbulence/atmturb_dynwind.c</code> and "
+        f"enabled by default ({_flag_link('--wind-var-scale', '..')} <code>1.0</code>, "
         f"{_flag_link('--wind-burst-scale', '..')} <code>1.0</code>), each layer's screen "
         "translation is integrated along a <strong>phase-continuous</strong> trajectory "
-        "<code>dx_k += vx_k(t) * dt</code> so wind shifts never cause artificial phase jumps.</p>\n"
-        "<h3>Matern-3/2 Wind Meandering &amp; Asymmetric C<sup>1</sup> Gust Burst Parameters</h3>\n"
+        "<code>dx_k += vx_k(t) * dt</code> so wind shifts and macro-regime slews never cause "
+        "artificial phase jumps.</p>\n"
+        "<h3>Matern-3/2 Wind Meandering, C<sup>1</sup> Regime Slewing &amp; Gust Burst Parameters</h3>\n"
         '<div class="table-wrap" data-sortable="1">'
         "<table><thead><tr>"
         "<th>Component</th><th>Default State</th><th>Timescale / Cadence</th>"
-        "<th>Amplitude &amp; Coupling</th><th>Physical Effect</th>"
+        "<th>Amplitude &amp; Clamps</th><th>Physical Effect</th>"
         "</tr></thead><tbody>"
         "<tr><td><strong>Boundary Layer Band (h_AGL &le; 2 km)</strong></td>"
         "<td><code>ON (1.0x)</code></td>"
@@ -936,13 +1011,18 @@ def build_turbulence_model_html(
         f'<code>sigma_dir=&plusmn;{dyn["fa_dir_sigma_deg"]:.0f}&deg;</code></td>'
         "<td class='wrap-cell'>Slower jet-stream shear modulation shared across L4&ndash;L6 "
         "(weight 0.78)</td></tr>"
-        "<tr><td><strong>Per-Layer Independent Residuals</strong></td>"
+        "<tr><td><strong>Per-Layer Independent Residuals &amp; Clamps</strong></td>"
         "<td><code>ON (1.0x)</code></td>"
         f'<td>BL <code>{dyn["lay_bl_tau_s"]} s</code> / FA <code>{dyn["lay_fa_tau_s"]} s</code></td>'
         f'<td>BL <code>{dyn["lay_bl_spd_sigma_log"]}/{dyn["lay_bl_dir_sigma_deg"]:.0f}&deg;</code>; '
         f'FA <code>{dyn["lay_fa_spd_sigma_log"]}/{dyn["lay_fa_dir_sigma_deg"]:.0f}&deg;</code> (wt 0.62)</td>'
-        "<td class='wrap-cell'>Breaks rigid inter-layer lockstep; combined speed factor clamped to "
-        f'<code>[{dyn["speed_clamp_min"]}x, {dyn["speed_clamp_max"]}x]</code></td></tr>'
+        "<td class='wrap-cell'>Combined per-layer speed clamped to "
+        f'<code>[{dyn["speed_clamp_min"]:.2f}x, {dyn["speed_clamp_max"]:.2f}x]</code> and '
+        f'C<sub>n</sub><sup>2</sup> amplitude to <code>[{dyn["cn2_amp_clamp_min"]:.2f}x, '
+        f'{dyn["cn2_amp_clamp_max"]:.2f}x]</code>; live FPS overrides <code>.wind_spd_scale</code> '
+        f'&isin; <code>[{dyn["fps_spd_scale_min"]:.2f}, {dyn["fps_spd_scale_max"]:.2f}]</code> and '
+        f'<code>.seeing_scale</code> &isin; <code>[{dyn["fps_see_scale_min"]:.2f}, '
+        f'{dyn["fps_see_scale_max"]:.2f}]</code></td></tr>'
         "<tr><td><strong>Asymmetric C<sup>1</sup> Gust Bursts</strong></td>"
         "<td><code>ON (1.0x)</code></td>"
         f"<td>1st gap <code>{bg0}&ndash;{bg1} s</code>, next <code>{g0}&ndash;{g1} s</code>; "
@@ -952,6 +1032,24 @@ def build_turbulence_model_html(
         f"Cn2 <code>+{bc0*100:.0f}&ndash;{bc1*100:.0f}%</code> (0.20x FA)</td>"
         "<td class='wrap-cell'>Half-cosine onset + <code>exp(-1.2u) cos^2(pi u / 2)</code> tail; "
         "active ~28% of time, driving transient tau0 drops and predictor adaptation tests</td></tr>"
+        "<tr><td><strong>3-Regime Macro-Envelope &amp; C<sup>1</sup> Cosine Slew</strong></td>"
+        f"<td><code>{DEFAULT_REGIME_PROFILE}</code></td>"
+        f"<td>3&times;10 s warmup + 3&times;10 s science; slew {_flag_link('--regime-ramp-s', '..')} "
+        f"(FPS <code>.regime_ramp_s = {DEFAULT_REGIME_RAMP_S:g} s</code>)</td>"
+        "<td>R0 (<code>1.00x / 0&deg; / 0.80&quot;</code>), R1 (<code>1.35x / +55&deg; / 0.92&quot;</code>), "
+        "R2 (<code>0.65x / &minus;50&deg; / 0.56&quot;</code>)</td>"
+        "<td class='wrap-cell'>Smooth half-cosine interpolation "
+        "<code>0.5 &middot; (1 &minus; cos(&pi; u))</code> in <code>atmturb_slew_step()</code> across "
+        "<code>.wind_spd_scale</code>, <code>.wind_rot_deg</code>, and <code>.seeing_scale</code></td></tr>"
+        "<tr><td><strong>Global Disturbance Speed &amp; 4 Standard Presets</strong></td>"
+        "<td><code>1.0x</code> (or <code>0.05x</code> slow)</td>"
+        f"<td>{_flag_link('--disturb-speed', '..')} &amp; {_flag_link('--vib-freq-scale', '..')}</td>"
+        "<td><code>DEFAULT</code>/<code>DEFAULT-BRIGHT</code>: <code>1.0x</code> (m=8 / m=6); "
+        "<code>DEFAULT-SLOW</code>/<code>DEFAULT-BRIGHT-SLOW</code>: <code>0.05x</code></td>"
+        "<td class='wrap-cell'>Scales layer wind speeds, dynamic meandering/burst time evolution, "
+        "petaling timescale (<code>3 s &rarr; 60 s</code>), and vibration frequencies uniformly so "
+        "<code>0.05x</code> yields quasi-static photon-noise benchmarks (<code>v_eff = 0.49 m/s</code>, "
+        "<code>tau0 = 69.2 ms</code>)</td></tr>"
         "<tr><td><strong>Live Wind-Direction Step (Optional)</strong></td>"
         "<td><code>OFF (0 s)</code></td>"
         f"<td>Trigger via {_flag_link('--wind-switch-sec', '..')}</td>"
@@ -1075,7 +1173,13 @@ def build_turbulence_model_html(
         f'<td><code>tau = {float(pet_stats["tau_s"]):.1f} s</code> '
         f'(<code>f_c = {float(pet_stats["corner_hz"]):.3f} Hz</code>)</td>'
         "<td class='wrap-cell'>Smooth C<sup>1</sup> evolution with -40 dB/dec PSD rolloff above "
-        "<code>f_c = 1 / (2 pi tau)</code>; no white-noise jitter</td></tr>"
+        "<code>f_c = 1 / (2 pi tau)</code>; scales as <code>tau / disturb_speed</code> (60 s in "
+        "<code>DEFAULT-SLOW</code>)</td></tr>"
+        "<tr><td><strong>Deterministic Petal Step Test Injection</strong></td>"
+        f'<td><code>{DEFAULT_PETAL_TEST_INJECT}</code> ({_flag_link("--petal-test-inject", "..")})</td>'
+        "<td class='wrap-cell'>Injects a deterministic <code>&plusmn;1 &lambda;_J</code> step on "
+        "island 3 (South) at <code>t = 3.0 s</code> directly onto entrance-pupil LWE offsets "
+        "<code>petal_off0..3_nm</code> to benchmark Stage-1/Stage-2 Vernier unwrapping</td></tr>"
         "</tbody></table></div>\n"
         + _render_figure_block(
             TURBULENCE_VISUAL_FILES[4][0],
@@ -1088,18 +1192,27 @@ def build_turbulence_model_html(
     # Section 5: CLI Overrides & Provenance
     override_flags = (
         "--seeing",
+        "--disturb-speed",
+        "--regime-profile",
+        "--regime-ramp-s",
         "--no-wind-var",
         "--wind-var-scale",
         "--no-wind-burst",
         "--wind-burst-scale",
         "--no-vib",
         "--vib-rms-nm",
+        "--vib-freq-scale",
         "--no-petal",
         "--petal-rms-nm",
         "--petal-tau-s",
+        "--petal-test-inject",
         "--no-perturb",
         "--wind-switch-sec",
         "--wind-switch-deg",
+        "--atmturb-fresnel",
+        "--chrom-turb",
+        "--chrom-lambdas",
+        "--no-chrom-turb",
     )
     opt_by_flag = {str(o["flag"]): o for o in RUNNER_CLI_OPTIONS}
     cli_rows: list[str] = []

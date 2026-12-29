@@ -128,7 +128,13 @@ def main(argv: list[str] | None = None) -> int:
             "Cross-Mode Block-EOF (VAR)",
             "Stage-3 LLOWFS",
         ],
-        "referenced_simulations": list(
+        "referenced_simulations": [
+            "ao3k_scexao_2stage_fourier_rnull_mopt",
+            "default-bright",
+            "default-slow",
+            "default-bright-slow",
+        ],
+        "archived_simulations": list(
             dict.fromkeys(spec["slug"] for spec in RUN_SPECS + EOF_RUN_SPECS)
         ),
         "nav_label": "Predictive Control Report",

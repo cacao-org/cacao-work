@@ -23,7 +23,7 @@ def parse_bench_file(bench_path: Path | None) -> list[dict[str, object]]:
         return []
     sections: list[dict[str, object]] = []
     cur: dict[str, object] | None = None
-    in_keys = {"in", "in_wf", "in_pup", "in_cmd", "in_wfe"}
+    in_keys = {"in", "in_wf", "in_amp", "in_pup", "in_cmd", "in_wfe"}
     out_keys = {
         "out",
         "out_beam",
@@ -35,6 +35,7 @@ def parse_bench_file(bench_path: Path | None) -> list[dict[str, object]]:
         "out_lowfs",
         "out_pre_lyot",
         "out_pre_lyot_long",
+        "out_state",
     }
     for raw_line in bench_path.read_text(encoding="utf-8", errors="replace").splitlines():
         line = raw_line.strip()

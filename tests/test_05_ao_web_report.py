@@ -1130,35 +1130,58 @@ def test_topic_hierarchy_crossrefs_and_link_integrity(
         def __init__(self) -> None:
             super().__init__()
             self.refs: list[str] = []
+            self.ids: set[str] = set()
             self.has_style = False
 
         def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
             if tag == "style":
                 self.has_style = True
             for k, v in attrs:
-                if k in ("href", "src") and v:
+                if k == "id" and v:
+                    self.ids.add(v)
+                elif k in ("href", "src") and v:
                     self.refs.append(v)
 
     html_files = sorted(pub_dir.rglob("*.html"))
     assert len(html_files) >= 20
+    parsed_pages: dict[Path, LinkCollector] = {}
     for html_path in html_files:
         parser = LinkCollector()
         parser.feed(html_path.read_text(encoding="utf-8"))
         assert not parser.has_style, f"Unexpected inline <style> in {html_path}"
+        parsed_pages[html_path.resolve()] = parser
+
+    for html_path, parser in parsed_pages.items():
         for ref in parser.refs:
-            if ref.startswith(("http://", "https://", "#", "data:", "javascript:", "mailto:")):
+            if ref.startswith(("http://", "https://", "data:", "javascript:", "mailto:")):
                 continue
-            rel_part = ref.split("#", 1)[0].split("?", 1)[0]
+            if ref.startswith("#"):
+                frag = ref[1:]
+                if frag:
+                    assert frag in parser.ids, f"Broken same-page anchor {ref!r} in {html_path}"
+                continue
+            rel_no_q = ref.split("?", 1)[0]
+            rel_part, frag = (rel_no_q.split("#", 1) if "#" in rel_no_q else (rel_no_q, ""))
             if not rel_part:
                 continue
             target = (html_path.parent / rel_part).resolve()
             assert target.exists(), f"Broken local link {ref!r} in {html_path}"
+            if frag and target in parsed_pages:
+                assert frag in parsed_pages[target].ids, (
+                    f"Broken cross-page anchor {ref!r} in {html_path} (target={target})"
+                )
 
     for cli_name in (
         "build-ao-web-report.py",
         "build-calib-2wfs1dm-report.py",
-        "build-predictive-control-report.py",
+        "build-chromatic-dispersion-report.py",
         "build-chromaticity-report.py",
+        "build-dm-dynamics-report.py",
+        "build-dm-preshaper-demo-report.py",
+        "build-dm64-dyn-rm-report.py",
+        "build-framerate-report.py",
+        "build-predictive-control-report.py",
+        "build-wfspsf-hessian-report.py",
     ):
         res_help = subprocess.run(
             [sys.executable, str(repo_root / "scripts" / cli_name), "--help"],
@@ -1426,13 +1449,12 @@ def test_runner_cli_and_cacaoloop_env_drift_guards(repo_root: Path) -> None:
     assert not missing_catalog, f"Flags parsed in case but missing from catalog: {missing_catalog}"
     assert not extra_catalog, f"Stale flags in RUNNER_CLI_OPTIONS: {extra_catalog}"
 
-    loop_lines = (
+    loop_text = (
         repo_root / "benches" / "ao3k_scexao" / "cacaoloop-ao3k-scexao.milk"
-    ).read_text(encoding="utf-8").splitlines()
-    env_block = "\n".join(loop_lines[94:180])
-    script_envs = set(re.findall(r"\$\{(CACAO_[A-Z0-9_]+):-", env_block))
+    ).read_text(encoding="utf-8")
+    script_envs = set(re.findall(r"\$\{(CACAO_[A-Z0-9_]+):-", loop_text))
     catalog_envs = {item["name"] for item in CACAOLOOP_ENV_VARS}
-    assert len(script_envs) >= 40
+    assert len(script_envs) >= 180
     assert not (script_envs - catalog_envs), (
         f"CACAO_* env vars missing from CACAOLOOP_ENV_VARS: {script_envs - catalog_envs}"
     )
@@ -1442,7 +1464,9 @@ def test_runner_cli_and_cacaoloop_env_drift_guards(repo_root: Path) -> None:
     assert counts["bench_options"] >= 160
     assert counts["cacaosim_units"] == 14
     assert counts["atmturb_units"] == 5
-    assert counts["fps_params"] >= 400
+    assert counts["cacao_units"] >= 21
+    assert counts["mltools_units"] >= 6
+    assert counts["fps_params"] >= 1500
     unit_names = {(u["package"], u["unit"]) for u in catalog["fps_units"]}
     assert ("cacaosim", "adc") in unit_names
     assert ("cacaosim", "optic") in unit_names
@@ -2428,7 +2452,7 @@ def test_default_turbulence_model_page_and_per_sim_diffs(
     sims_html = (pub / "simulations" / "index.html").read_text(encoding="utf-8")
     assert "../turbulence/index.html" in sims_html
     assert "Default model" in sims_html
-    assert "Wind speed 2x" in sims_html
+    assert "Speed 2x" in sims_html
     assert "Petal 500 nm (0.50x default)" in sims_html
     assert 'Seeing 0.60&quot; · perturb OFF' in sims_html or 'Seeing 0.60" · perturb OFF' in sims_html
 
@@ -2475,7 +2499,8 @@ def test_predictive_control_guide_and_cacao_fps_reference(
 
     opt_cat = build_options_catalog()
     counts = opt_cat["counts"]
-    assert counts["cacao_units"] == 9
+    assert counts["cacao_units"] == 21
+    assert counts["mltools_units"] == 6
     unit_keys = {(u["package"], u["unit"]) for u in opt_cat["fps_units"]}
     for uname in (
         "mkARPF",
@@ -2485,10 +2510,22 @@ def test_predictive_control_guide_and_cacao_fps_reference(
         "selflearn",
         "modalfilter",
         "modalwhite",
+        "modalopt",
+        "modalog",
+        "dmpreshaper",
+        "mvalpacer",
+        "mkdmmodes",
         "pyWFSfft",
         "pyWFSfftcal",
+        "pyWFStlm",
+        "dmpsfacq",
+        "dmpsfcal",
+        "dmpsfstrobharm",
+        "dmpsfvibfit",
     ):
         assert ("cacao", uname) in unit_keys, f"Missing cacao FPS unit {uname}"
+    for mname in ("windlayers", "cmodes", "pfvalid", "sysid", "aoopt", "psfrecon"):
+        assert ("milk-mltools", mname) in unit_keys, f"Missing milk-mltools FPS unit {mname}"
 
     site_dir = tmp_path / "web_site"
     rep_dir = tmp_path / "sim_pc_check"
@@ -3065,8 +3102,8 @@ def test_default_simulation_pinned_labeled_and_options_map_reset(
     (r_def / "ao3k_scexao_metrics.json").write_text(
         json.dumps(
             {
-                "star_and_atmosphere": {"seeing_arcsec_500nm": 0.80, "physical_time_s": 10.0},
-                "coronagraph_metrics": {"llowfs": {"enabled_closed_loop": False}},
+                "star_and_atmosphere": {"seeing_arcsec_500nm": 0.80, "physical_time_s": 30.0},
+                "coronagraph_metrics": {"llowfs": {"enabled_closed_loop": True}},
                 "predictive_control": {
                     "enabled": True,
                     "pf_mode": "eof",
@@ -3074,8 +3111,8 @@ def test_default_simulation_pinned_labeled_and_options_map_reset(
                     "pf_order": 24,
                 },
                 "psf_metrics": {
-                    "vis": {"final": {"strehl_peak": 0.535}},
-                    "nir": {"final": {"strehl_peak": 0.846}},
+                    "vis": {"final": {"strehl_peak": 0.546}},
+                    "nir": {"final": {"strehl_peak": 0.869}},
                 },
             }
         )
@@ -3089,31 +3126,48 @@ def test_default_simulation_pinned_labeled_and_options_map_reset(
                 "runner": "sim-ao3k-scexao.milk",
                 "simulation_utc": "2026-11-24T12:00:00Z",
                 "options": {
+                    "preset": "DEFAULT",
                     "seeing": 0.8,
                     "phys_time": 30.0,
                     "pf_warmup_sec": 30.0,
                     "regime_profile": "standard",
                     "regime_ramp_s": 0.5,
                     "bench_mode": "fused",
-                    "fast_calib": 0,
+                    "fast_calib": 1,
                     "wfs1_mod_rad": 0,
                     "wfs2_mod_rad": 0,
+                    "wfs1_recon": "fft",
+                    "wfs2_recon": "fft",
+                    "fft_reg_mode": 1,
+                    "wfs_bias": 1,
+                    "pyrwfs_tlm": 1,
                     "wfs1_rate": 1000,
                     "mr_dm1": 0,
                     "enable_stage2": 1,
-                    "enable_lowfs": 0,
-                    "dm1_preshaper": "/tmp/dm01_preshaper_m32.fits",
-                    "mgain_alpha": 0.6,
-                    "mgain_floor": 0.22,
+                    "enable_lowfs": 1,
+                    "dm1_preshaper": "/tmp/dm01_preshaper_k4_sstat.fits",
+                    "cm1_basis": "auto",
+                    "cm2_basis": "auto",
+                    "cm1_pin_petals": 1,
+                    "cmodes_enable": 1,
+                    "cmodes_stage2": 1,
+                    "cmodes_notch": 1,
+                    "mgain_alpha": 3.8,
+                    "mgain_floor": 0.002,
                     "predictive": 1,
                     "pf_mode": "eof",
+                    "pf_blend_mode": "parallel",
                     "pf_blocksize": 32,
                     "pf_order": 24,
                     "pf_zoh_ridge": "ON",
-                    "pf_zoh_ridge2": "OFF",
+                    "pf_zoh_ridge2": "ON",
                     "pf_gram_halflife": 60000,
                     "pf_gram_halflife2": 120000,
                     "pf_regime_kmax": 8,
+                    "pf_regime_act_scale": 1,
+                    "pf_regime_merge": 1,
+                    "pf_regime_bw_adapt": 1,
+                    "pf_regime_metric_adapt": 1,
                     "selflearn": 1,
                     "selflearn_modes": 128,
                     "selflearn_kmax": 16,
@@ -3128,6 +3182,7 @@ def test_default_simulation_pinned_labeled_and_options_map_reset(
                     "save_telemetry": "standard",
                     "run_tlm_analysis": 1,
                     "petal_ctrl": 1,
+                    "petal_vernier": 1,
                     "vis_ttm_mode": "stage2",
                 },
             }
@@ -3271,7 +3326,7 @@ def test_default_simulation_pinned_labeled_and_options_map_reset(
     presets_txt = algos_html.split('id="algo-pipe-presets">', 1)[1].split("</script>", 1)[0]
     presets_cfg = json.loads(presets_txt)
     assert "default-sim" in presets_cfg
-    assert presets_cfg["default-sim"]["stages"] == ["stg1", "stg2"]
+    assert presets_cfg["default-sim"]["stages"] == ["stg1", "stg2", "stg3"]
     assert presets_cfg["default-sim"]["codes"] == def_cfg["codes"]
 
     # Verify JS assets support pinned-top sorting and dynamic #algo-pipe-default reset
@@ -3495,6 +3550,8 @@ def test_stage1_simulation_pinned_labeled_and_options_map(
                     "fast_calib": 1,
                     "wfs1_mod_rad": 0,
                     "wfs2_mod_rad": 0,
+                    "wfs_bias": 1,
+                    "pyrwfs_tlm": 1,
                     "wfs1_rate": 1000,
                     "mr_dm1": 0,
                     "enable_stage2": 0,
@@ -4763,7 +4820,7 @@ def test_dynamic_figure_static_parity_and_3d_views(
         assert len(ar_sp["panels"]) == 6
         assert len(ar_sp["panels"][0]["categories"]) == 8
 
-    if (work / "unmod_pyrwfs_bias_report" / "unmod_pyrwfs_bias_data.json").is_file():
+    if (work / "unmod_pyrwfs_bias_report" / "unmod_bias_metrics.json").is_file():
         ub_dir = work / "unmod_pyrwfs_bias_report"
         ub_charts, _ = extract_tech_report_dynamic_charts(ub_dir, "unmod_pyrwfs_bias_report", src_dir=ub_dir)
         assert set(ub_charts.keys()) == {"fig2_unmod_bias_modulation_scaling.png"}
@@ -5908,6 +5965,177 @@ def test_selfrm_asymmetric_zsize_cal10_sky26_and_zero_residual(
     assert st1["cal_z"] == 10
     assert st1["sky_z"] == 26
     assert st1["cube_z"] == 26
+
+
+def test_algorithms_catalog_sources_and_fps_refs_integrity(repo_root: Path) -> None:
+    """Verify every source path and FPS ref in algorithms_catalog resolves cleanly."""
+    scripts_dir = str(repo_root / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from report_site.extractors import build_algorithms_catalog, build_options_catalog
+
+    opt_cat = build_options_catalog()
+    algo_cat = build_algorithms_catalog()
+    entries = algo_cat["entries"]
+    assert len(entries) >= 36
+
+    src_root = repo_root.parent
+    cmodes = next(e for e in entries if e["code"] == "CMODES")
+    assert cmodes["status"] == "verified"
+    assert cmodes["role"] == "loop_operation"
+    codes = {e["code"] for e in entries}
+    for req in ("PYWFS/FFT", "PF/VALID", "DM/BASIS", "PETAL", "WFSBIAS", "PYR/TLM", "DMPSF", "FGATE"):
+        assert req in codes, f"Missing expected catalog entry {req}"
+
+    fps_index: dict[tuple[str, str], set[str]] = {}
+    for u in opt_cat["fps_units"]:
+        pkeys = {str(p["keyword"]) for p in u.get("params") or []}
+        fps_index[(str(u["package"]), str(u["unit"]))] = pkeys
+
+    missing_sources: list[str] = []
+    missing_fps: list[str] = []
+    for entry in entries:
+        for repo, rel in entry.get("sources") or []:
+            rdir = src_root / str(repo)
+            if str(repo) == "ImageStreamIO" and not rdir.is_dir():
+                rdir = src_root / "milk" / "src" / "engine" / "ImageStreamIO"
+            if not (rdir / str(rel)).is_file():
+                missing_sources.append(f"{entry['code']}:{repo}/{rel}")
+        for pkg, unit, pkey in entry.get("fps_refs") or []:
+            if pkey not in fps_index.get((str(pkg), str(unit)), set()):
+                missing_fps.append(f"{entry['code']}:{pkg}.{unit}{pkey}")
+
+    assert not missing_sources, f"Missing source files in algorithms_catalog: {missing_sources}"
+    assert not missing_fps, f"Unresolved fps_refs in algorithms_catalog: {missing_fps}"
+
+
+def test_media_opt_and_firebase_storage_budget_guard(
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify lossless web PNG optimization, storage budget estimator, and Cache-Control."""
+    import numpy as np
+    from PIL import Image
+
+    scripts_dir = str(repo_root / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from report_site.builder import build_site
+    from report_site.media_opt import (
+        format_storage_summary,
+        optimize_png_for_web,
+        summarize_site_storage,
+    )
+
+    # 1. Oversized opaque RGBA PNG should be downscaled to <=1600 px & RGB-stripped
+    src_png = tmp_path / "big_plot.png"
+    dst_png = tmp_path / "out_plot.png"
+    rng = np.random.default_rng(7)
+    arr = np.zeros((1800, 2400, 4), dtype=np.uint8)
+    arr[:, :, 0] = rng.integers(0, 255, size=(1800, 2400), dtype=np.uint8)
+    arr[:, :, 1] = np.linspace(0, 255, 2400, dtype=np.uint8)[None, :]
+    arr[:, :, 2] = np.linspace(0, 255, 1800, dtype=np.uint8)[:, None]
+    arr[:, :, 3] = 255
+    Image.fromarray(arr, mode="RGBA").save(src_png, compress_level=1)
+
+    res_opt = optimize_png_for_web(src_png, dst_png, cache_dir=None, max_width=1600)
+    assert dst_png.is_file()
+    assert res_opt["out_bytes"] < res_opt["raw_bytes"]
+    with Image.open(dst_png) as im_out:
+        assert im_out.width <= 1600
+        assert im_out.mode == "RGB"
+
+    # 2. Built site sets public max-age Cache-Control on media and reports storage summary
+    rep_dir = tmp_path / "sim_storage"
+    _create_synthetic_report(rep_dir)
+    site_dir = tmp_path / "site_storage"
+    build_site(rep_dir, site_dir, "sim_storage", optimize_media=True)
+    fb_cfg = json.loads((site_dir / "firebase.json").read_text(encoding="utf-8"))
+    hdrs = fb_cfg["hosting"]["headers"]
+    media_hdr = next(h for h in hdrs if "mp4" in h["source"])
+    assert "max-age=86400" in media_hdr["headers"][0]["value"]
+
+    summary = summarize_site_storage(site_dir / "public", retained_releases=2)
+    assert summary["total_raw_bytes"] > 0
+    assert summary["estimated_version_bytes"] <= summary["total_raw_bytes"]
+    assert summary["worst_case_retained_bytes"] == 2 * summary["estimated_version_bytes"]
+    txt = format_storage_summary(summary)
+    assert "10.00 GiB" in txt or "10 GiB" in txt or "free tier" in txt.lower()
+
+
+def test_live_staged_site_integrity_and_storage_budget(repo_root: Path) -> None:
+    """When _work/_web_site/public exists, audit all live HTML links, anchors, refs & budget."""
+    from html.parser import HTMLParser
+
+    pub = repo_root / "_work" / "_web_site" / "public"
+    if not (pub / "index.html").is_file():
+        pytest.skip("No locally staged _work/_web_site/public directory present")
+
+    scripts_dir = str(repo_root / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from report_site.media_opt import summarize_site_storage
+
+    class _Audit(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.refs: list[str] = []
+            self.ids: set[str] = set()
+            self.has_style = False
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag == "style":
+                self.has_style = True
+            for k, v in attrs:
+                if k == "id" and v:
+                    self.ids.add(v)
+                elif k in ("href", "src") and v:
+                    self.refs.append(v)
+
+    pages: dict[Path, _Audit] = {}
+    for hp in sorted(pub.rglob("*.html")):
+        ap = _Audit()
+        ap.feed(hp.read_text(encoding="utf-8"))
+        assert not ap.has_style, f"Inline <style> in live page {hp}"
+        pages[hp.resolve()] = ap
+
+    assert len(pages) >= 50
+    for hp, ap in pages.items():
+        for ref in ap.refs:
+            if ref.startswith(("http://", "https://", "data:", "javascript:", "mailto:")):
+                continue
+            if ref.startswith("#"):
+                frag = ref[1:]
+                if frag:
+                    assert frag in ap.ids, f"Broken anchor {ref!r} in {hp}"
+                continue
+            no_q = ref.split("?", 1)[0]
+            rel_part, frag = no_q.split("#", 1) if "#" in no_q else (no_q, "")
+            if not rel_part:
+                continue
+            tgt = (hp.parent / rel_part).resolve()
+            assert tgt.exists(), f"Broken live link {ref!r} in {hp}"
+            if frag and tgt in pages:
+                assert frag in pages[tgt].ids, f"Broken live cross-anchor {ref!r} in {hp}"
+
+    for mp in sorted(pub.glob("*/report_meta.json")):
+        d = json.loads(mp.read_text(encoding="utf-8"))
+        if d.get("report_type") == "tech_report":
+            txt = (mp.parent / "index.html").read_text(encoding="utf-8")
+            assert "No matching simulation reports staged locally yet." not in txt, (
+                f"Tech report {mp.parent.name} has zero live referenced_simulations"
+            )
+
+    summary = summarize_site_storage(pub, retained_releases=2)
+    assert summary["estimated_version_bytes"] < 500 * 1024 * 1024, (
+        f"Live site exceeds 500 MiB single-release cap: {summary['estimated_version_bytes']}"
+    )
+    assert summary["worst_case_retained_bytes"] < 2 * 1024 * 1024 * 1024, (
+        f"Worst-case 2x retained exceeds 2 GiB safety target: "
+        f"{summary['worst_case_retained_bytes']}"
+    )
+
+
 
 
 

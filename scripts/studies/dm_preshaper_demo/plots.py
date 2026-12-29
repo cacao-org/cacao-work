@@ -295,6 +295,11 @@ def build_all_figures_and_metrics(raw_dir: Path, out_dir: Path) -> dict[str, Any
     _set_mpl_style()
     out_dir.mkdir(parents=True, exist_ok=True)
     calib_meta = json.loads((raw_dir / "calib_meta.json").read_text(encoding="utf-8"))
+    plate_pde = calib_meta.get("plate_pde", {})
+    f0_hz = float(plate_pde.get("f0_hz", 1355.0))
+    t_half_ms = 500.0 / f0_hz
+    astro_meta = calib_meta.get("astro_meta", [])
+    f_res_k8 = float(astro_meta[0]["f_res_hz"]) if astro_meta else 1637.9
     pup_2d = fits.getdata(raw_dir / "pupil.fits").astype(np.float64)
     pup = pup_2d > 0.5
 
@@ -507,12 +512,12 @@ def build_all_figures_and_metrics(raw_dir: Path, out_dir: Path) -> dict[str, Any
     F_zf = _fir_tf(c_zern[:, 2, 2])
     F_ag = _fir_tf(c_astro[:, 0, 0])
 
-    ax.plot(freqs_f, H_zf_off, color="#dc2626", lw=2.2, label="Unshaped plate DM |H_DM(f)| — Focus Z4 (f₀ ≈ 1.0 kHz)")
-    ax.plot(freqs_f, F_zf, color="#dc2626", ls=":", lw=1.8, label="Focus MIMO Pre-Shaper |F_PS(f)| (notch @ 1.0 kHz)")
+    ax.plot(freqs_f, H_zf_off, color="#dc2626", lw=2.2, label=f"Unshaped plate DM |H_DM(f)| — Focus Z4 (f₀ = {f0_hz:,.0f} Hz)")
+    ax.plot(freqs_f, F_zf, color="#dc2626", ls=":", lw=1.8, label=f"Focus MIMO Pre-Shaper |F_PS(f)| (notch @ {f0_hz:,.0f} Hz)")
     ax.plot(freqs_f, H_zf_on, color="#059669", lw=2.3, label="Combined Pre-Shaped |H_DM · F_PS| — Focus Z4")
-    ax.plot(freqs_f, F_ag, color="#2563eb", ls="--", lw=2.1, label="Astrogrid k=8 Pre-Shaper |F_PS(f)| (deep notch @ 1.57 kHz)")
-    ax.axvline(1000.0, color="#dc2626", ls=":", lw=0.9, alpha=0.6)
-    ax.axvline(1567.0, color="#2563eb", ls=":", lw=0.9, alpha=0.6)
+    ax.plot(freqs_f, F_ag, color="#2563eb", ls="--", lw=2.1, label=f"Astrogrid k=8 Pre-Shaper |F_PS(f)| (deep notch @ {f_res_k8:,.0f} Hz)")
+    ax.axvline(f0_hz, color="#dc2626", ls=":", lw=0.9, alpha=0.6)
+    ax.axvline(f_res_k8, color="#2563eb", ls=":", lw=0.9, alpha=0.6)
     ax.axhline(1.0, color="#0f172a", ls=":", lw=0.9)
     ax.set_xlim(0.0, 2800.0)
     ax.set_ylim(0.0, 3.6)
@@ -724,8 +729,8 @@ def build_all_figures_and_metrics(raw_dir: Path, out_dir: Path) -> dict[str, Any
     ax.semilogy(t_z, np.maximum(ks_zern["off_taps"], 1e-4), color="#dc2626", ls="--", lw=1.6, label="Zernike 28×28 MIMO — off-diag (rim-reflection cancel)")
     ax.semilogy(t_a, np.maximum(ks_astro["diag_taps"], 1e-4), color="#2563eb", lw=2.0, label="Astrogrid 20×20 MIMO — diagonal")
     ax.semilogy(t_a, np.maximum(ks_astro["off_taps"], 1e-4), color="#2563eb", ls="--", lw=1.6, label="Astrogrid 20×20 MIMO — off-diag (Bessel rim cancel)")
-    ax.axvline(0.50, color="#64748b", ls=":", lw=1.0, alpha=0.8)
-    ax.text(0.55, 2.8, "Posicast\nT₀/2", fontsize=7.8, color="#475569")
+    ax.axvline(t_half_ms, color="#64748b", ls=":", lw=1.0, alpha=0.8)
+    ax.text(t_half_ms + 0.05, 2.8, f"Posicast\nT₀/2 ({t_half_ms:.2f} ms)", fontsize=7.8, color="#475569")
     ax.set_xlim(0.0, 8.2)
     ax.set_ylim(3e-3, 5.5)
     ax.set_xlabel("Look-ahead buffer lag τ = k · 125 μs [ms]")
@@ -807,7 +812,7 @@ def build_all_figures_and_metrics(raw_dir: Path, out_dir: Path) -> dict[str, Any
     ax.plot(m_pi["off"]["freqs"], m_pi["off"]["psd_db"], color="#dc2626", lw=2.1, label="WITHOUT pre-shaper")
     ax.plot(m_pi["siso"]["freqs"], m_pi["siso"]["psd_db"], color="#d97706", lw=1.9, label="WITH Uniform SISO (KMODE 2)")
     ax.plot(m_pi["mimo"]["freqs"], m_pi["mimo"]["psd_db"], color="#059669", lw=2.3, label="WITH Radial-Ring MIMO (KMODE 0)")
-    ax.axvline(1000.0, color="#64748b", ls=":", lw=1.1, label="Plate fundamental f₀ = 1,000 Hz")
+    ax.axvline(f0_hz, color="#64748b", ls=":", lw=1.1, label=f"Plate fundamental f₀ = {f0_hz:,.0f} Hz")
     ax.set_xlim(50.0, 2800.0)
     ax.set_ylim(-68.0, -5.0)
     ax.set_xlabel("Temporal frequency f [Hz]")
@@ -942,12 +947,12 @@ def build_all_figures_and_metrics(raw_dir: Path, out_dir: Path) -> dict[str, Any
     ax.plot(m_zf["mimo"]["freqs"], m_zf["mimo"]["psd_db"], color="#059669", lw=2.3, label="Focus Z4 WITH 28×28 MIMO")
     ax.plot(m_za["off"]["freqs"], m_za["off"]["psd_db"], color="#f97316", ls="--", lw=1.8, label="Astigmatism Z5 WITHOUT")
     ax.plot(m_za["mimo"]["freqs"], m_za["mimo"]["psd_db"], color="#2563eb", ls="--", lw=2.0, label="Astigmatism Z5 WITH 28×28 MIMO")
-    ax.axvline(1000.0, color="#64748b", ls=":", lw=1.1, label="Plate fundamental f₀ = 1,000 Hz")
+    ax.axvline(f0_hz, color="#64748b", ls=":", lw=1.1, label=f"Plate fundamental f₀ = {f0_hz:,.0f} Hz")
     ax.set_xlim(50.0, 2800.0)
     ax.set_ylim(-60.0, 5.0)
     ax.set_xlabel("Temporal frequency f [Hz]")
     ax.set_ylabel("Post-step ringing amplitude [dB rel. static]")
-    ax.set_title("(d) Modal Standing-Wave Resonance Spectrum (1 kHz Peak Crushed)")
+    ax.set_title(f"(d) Modal Standing-Wave Resonance Spectrum ({f0_hz:,.0f} Hz Peak Crushed)")
     ax.grid(True)
     ax.legend(loc="upper right", frameon=True, facecolor="white", fontsize=8.2)
 
@@ -1053,8 +1058,9 @@ def build_all_figures_and_metrics(raw_dir: Path, out_dir: Path) -> dict[str, Any
             label=f"WITHOUT (pk {m_ag_sq['off']['mod_pk_nm']:.0f} nm, ring-down {m_ag_sq['off']['ringdown_rms_nm']:.1f} nm)")
     ax.plot(t_ag_ms, m_ag_sq["mimo"]["proj0_nm"], color="#059669", lw=2.0,
             label=f"WITH Astrogrid MIMO (pk {m_ag_sq['mimo']['mod_pk_nm']:.0f} nm, ring-down {m_ag_sq['mimo']['ringdown_rms_nm']:.1f} nm)")
+    ag_ylim = max(390.0, float(m_ag_sq["off"]["mod_pk_nm"]) * 1.15)
     ax.set_xlim(0.0, 40.0)
-    ax.set_ylim(-390.0, 390.0)
+    ax.set_ylim(-ag_ylim, ag_ylim)
     ax.set_xlabel("Time [ms]")
     ax.set_ylabel("Astrogrid k=8 modal OPD [nm RMS]")
     ax.set_title("(a) 500 Hz Polarity-Flipping Astrogrid Burst: Turn-On, Modulation & Turn-Off")
@@ -1080,7 +1086,7 @@ def build_all_figures_and_metrics(raw_dir: Path, out_dir: Path) -> dict[str, Any
     ax2.tick_params(axis="y", labelcolor="#2563eb")
     ax2.set_ylim(-0.48, 0.48)
     ax.set_xlim(10.0, 16.0)
-    ax.set_ylim(-390.0, 390.0)
+    ax.set_ylim(-ag_ylim, ag_ylim)
     ax.set_xlabel("Time [ms] (zoomed 3 full 500 Hz cycles)")
     ax.set_ylabel("Astrogrid k=8 physical OPD [nm RMS]")
     ax.set_title("(b) Sub-Millisecond 8 kHz Command Shaping vs. Physical DM Surface")
@@ -1098,9 +1104,9 @@ def build_all_figures_and_metrics(raw_dir: Path, out_dir: Path) -> dict[str, Any
            label=f"WITH Uniform SISO (1.5 kHz = {m_ag_sq['siso']['a1500_nm']:.1f} nm)")
     ax.bar(f_sp + w_bar, m_ag_sq["mimo"]["spec_nm"], width=w_bar, color="#059669", alpha=0.92,
            label=f"WITH Astrogrid MIMO (1.5 kHz = {m_ag_sq['mimo']['a1500_nm']:.1f} nm, 3rd/1st = {m_ag_sq['mimo']['ratio_3_1']:.2f})")
-    ax.axvline(1567.0, color="#1e40af", ls="--", lw=1.2, label="Plate resonance f_res(k=8) = 1,567 Hz")
+    ax.axvline(f_res_k8, color="#1e40af", ls="--", lw=1.2, label=f"Plate resonance f_res(k=8) = {f_res_k8:,.0f} Hz")
     ax.set_xlim(0.0, 3050.0)
-    ax.set_ylim(0.0, 355.0)
+    ax.set_ylim(0.0, max(355.0, float(m_ag_sq["off"]["a1500_nm"]) * 1.22))
     ax.set_xlabel("Temporal frequency f [Hz]")
     ax.set_ylabel("Fourier amplitude [nm RMS]")
     ax.set_title(f"(c) 500 Hz Astrogrid Spectrum (8 kHz): 1.5 kHz Resonance Crushed {ag_1500_title:.1f}×")
@@ -1390,7 +1396,7 @@ def build_all_figures_and_metrics(raw_dir: Path, out_dir: Path) -> dict[str, Any
             "-pix_fmt",
             "yuv420p",
             "-crf",
-            "18",
+            "22",
             "-movflags",
             "+faststart",
             str(out_mp4),
@@ -1612,8 +1618,8 @@ def build_all_figures_and_metrics(raw_dir: Path, out_dir: Path) -> dict[str, Any
                 (m_ag_sq["mimo"]["proj0_nm"][p2_ticks], (5, 150, 105)),
             ],
             k_idx,
-            -380.0,
-            380.0,
+            -ag_ylim,
+            ag_ylim,
             f"Astrogrid k=8 OPD [nm] (Red=OFF: {m_ag_sq['off']['a1500_nm']:.0f} nm @ 1.5 kHz | Green=ON: {m_ag_sq['mimo']['a1500_nm']:.0f} nm, {ag_1500_fac:.1f}× lower)",
         )
         y_ftr = h_p2 - ftr_h

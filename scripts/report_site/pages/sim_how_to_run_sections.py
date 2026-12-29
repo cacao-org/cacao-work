@@ -22,6 +22,33 @@ def _opt_label(for_id: str, text: str, flag: str) -> str:
     )
 
 
+_CORE_CUSTOMIZER_KEYS: frozenset[str] = frozenset(
+    {
+        "seeing",
+        "star_mag",
+        "disturb_speed",
+        "phys_time",
+        "bench_mode",
+        "oversample",
+        "wfs_recon",
+        "cm_basis",
+        "gain1",
+        "gain2",
+        "gain3",
+        "no_lowfs",
+        "predictive",
+        "pf_mode",
+        "pf_order",
+        "pf_blocksize",
+        "pf_reg",
+        "modalopt",
+        "cmodes",
+        "calib_2wfs1dm",
+        "save_telemetry",
+    }
+)
+
+
 def _render_advanced_customizer(
     run_options: dict[str, object] | None = None,
 ) -> tuple[str, list[dict[str, object]]]:
@@ -34,12 +61,35 @@ def _render_advanced_customizer(
     adv_opts = [
         o
         for o in RUNNER_CLI_OPTIONS
-        if o.get("tier") == "advanced" and not o.get("customizer_omit")
+        if str(o.get("key") or "") not in _CORE_CUSTOMIZER_KEYS
+        and not o.get("customizer_omit")
     ]
     groups: dict[str, list[dict[str, object]]] = {}
     for o in adv_opts:
         grp = str(o.get("group") or "Other")
         groups.setdefault(grp, []).append(o)
+
+    neg_map = {
+        "no_stage2": "enable_stage2",
+        "no_lowfs": "enable_lowfs",
+        "no_petal": "petal_enable",
+        "no_vib": "vib_enable",
+        "no_wind_var": "wind_var",
+        "no_wind_burst": "wind_burst",
+        "no_pyrwfs_tlm": "pyrwfs_tlm",
+        "no_scexao_dm_win": "scexao_dm_win",
+        "no_fast_calib": "fast_calib",
+        "no_selfrm": "run_selfrm",
+        "no_tlm_analysis": "run_tlm_analysis",
+        "no_dmmask_cobs_slave": "dmmask_cobs_slave",
+        "no_modalopt_pfmix": "modalopt_apply_pfmix",
+    }
+    alias_map = {
+        "modalwhite": "run_modalwhite",
+        "selfrm_iter": "selfrm_onsky_iter",
+        "selfrm_zsize": "selfrm_onsky_zsize",
+        "selfrm_nbsettle": "selfrm_onsky_nbsettle",
+    }
 
     specs_js: list[dict[str, object]] = []
     grp_blocks: list[str] = []
@@ -51,22 +101,19 @@ def _render_advanced_customizer(
             otype = str(o.get("type") or "string")
             dflt = str(o.get("default") or "")
             lbl = str(o.get("label") or flag)
+            choices = o.get("choices") if isinstance(o.get("choices"), (list, tuple)) else None
             cid = f"cust-adv-{okey}"
             init_val = ""
             if isinstance(raw_opts, dict):
-                neg_map = {
-                    "no_fast_calib": "fast_calib",
-                    "no_selfrm": "run_selfrm",
-                    "no_tlm_analysis": "run_tlm_analysis",
-                }
+                ro_key = alias_map.get(okey, okey)
                 if okey in neg_map and neg_map[okey] in raw_opts:
                     raw_v = raw_opts[neg_map[okey]]
-                    if str(raw_v) in ("0", "False", "false"):
+                    if str(raw_v).lower() in ("0", "false"):
                         init_val = "1"
-                elif okey in raw_opts and raw_opts[okey] is not None:
-                    cand = str(raw_opts[okey]).strip()
+                elif ro_key in raw_opts and raw_opts[ro_key] is not None:
+                    cand = str(raw_opts[ro_key]).strip()
                     if otype == "bool":
-                        if cand in ("1", "True", "true", "ON"):
+                        if cand.lower() in ("1", "true", "on", "yes"):
                             init_val = "1"
                     elif cand and cand != dflt and not dflt.startswith("matches"):
                         init_val = cand
@@ -88,6 +135,18 @@ def _render_advanced_customizer(
                     f'<input id="{cid}" type="checkbox">'
                     f'<span class="muted">Enable <code>{html.escape(flag)}</code></span>'
                     "</div></div>"
+                )
+            elif choices:
+                opts_html = ['<option value="">(default)</option>']
+                for ch in choices:
+                    ch_s = str(ch)
+                    opts_html.append(
+                        f'<option value="{html.escape(ch_s, quote=True)}">'
+                        f"{html.escape(ch_s, quote=False)}</option>"
+                    )
+                fields.append(
+                    f'<div class="field-box">{lbl_html}'
+                    f'<select id="{cid}">{"".join(opts_html)}</select></div>'
                 )
             else:
                 ph = html.escape(dflt or str(o.get("arg") or ""), quote=True)
@@ -143,6 +202,11 @@ def render_customizer_section(
         '<div class="customizer-grid">\n'
         f'<div class="field-box">{_opt_label("cust-seeing", "Seeing [arcsec]", "--seeing")}'
         '<input id="cust-seeing" type="number" step="0.05" min="0.2" max="2.0"></div>\n'
+        f'<div class="field-box">{_opt_label("cust-star_mag", "Star Mag [mV=mH]", "--star-mag")}'
+        '<input id="cust-star_mag" type="number" step="0.5" min="-2" max="16" '
+        'placeholder="8.0 (bench)"></div>\n'
+        f'<div class="field-box">{_opt_label("cust-disturb_speed", "Disturbance Speed", "--disturb-speed")}'
+        '<input id="cust-disturb_speed" type="number" step="0.05" min="0.01" max="10"></div>\n'
         f'<div class="field-box">{_opt_label("cust-phys_time", "Phys Time [s]", "--phys-time")}'
         '<input id="cust-phys_time" type="number" step="0.5" min="0.5" max="60"></div>\n'
         f'<div class="field-box">{_opt_label("cust-bench_mode", "cacaosim Mode", "--bench-mode")}'
@@ -152,6 +216,14 @@ def render_customizer_section(
         '<select id="cust-oversample"><option value="1">1x (2 kHz)</option>'
         '<option value="2">2x (4 kHz)</option><option value="4">4x (8 kHz)</option>'
         "</select></div>\n"
+        f'<div class="field-box">{_opt_label("cust-wfs_recon", "PyWFS Reconstructor", "--wfs-recon")}'
+        '<select id="cust-wfs_recon"><option value="mvm">mvm (Linear SVD)</option>'
+        '<option value="fft">fft (Cal-FFT-GN)</option></select></div>\n'
+        f'<div class="field-box">{_opt_label("cust-cm_basis", "Outer Control Basis", "--cm-basis")}'
+        '<select id="cust-cm_basis"><option value="auto">auto</option>'
+        '<option value="wfs-orth">wfs-orth (SVD)</option>'
+        '<option value="dm-kl">dm-kl (von Karman KL)</option>'
+        '<option value="dm-fourier">dm-fourier (DM Laplacian)</option></select></div>\n'
         f'<div class="field-box">{_opt_label("cust-gain1", "Stage-1 Gain", "--gain1")}'
         '<input id="cust-gain1" type="number" step="0.05" min="0.0" max="1.0"></div>\n'
         f'<div class="field-box">{_opt_label("cust-gain2", "Stage-2 Gain", "--gain2")}'
@@ -167,14 +239,21 @@ def render_customizer_section(
         '<option value="eof">PSOL Cross-Mode Block-EOF</option></select></div>\n'
         f'<div class="field-box">{_opt_label("cust-pf_order", "PF Order P", "--pf-order")}'
         '<select id="cust-pf_order"><option value="4">4</option><option value="8">8</option>'
-        '<option value="16">16</option><option value="32">32</option>'
-        '<option value="64">64</option></select></div>\n'
+        '<option value="16">16</option><option value="24">24</option>'
+        '<option value="32">32</option><option value="64">64</option></select></div>\n'
         '<div class="field-box">'
         f'{_opt_label("cust-pf_blocksize", "EOF Block Size B", "--pf-blocksize")}'
-        '<select id="cust-pf_blocksize"><option value="64">64</option>'
+        '<select id="cust-pf_blocksize"><option value="16">16</option>'
+        '<option value="32">32</option><option value="64">64</option>'
         '<option value="128">128</option></select></div>\n'
         f'<div class="field-box">{_opt_label("cust-pf_reg", "PF Reg lambda", "--pf-reg")}'
         '<input id="cust-pf_reg" type="text"></div>\n'
+        f'<div class="field-box">{_opt_label("cust-modalopt", "Coordinated ModalOpt", "--modalopt")}'
+        '<select id="cust-modalopt"><option value="off">OFF</option>'
+        '<option value="on">ON (--modalopt)</option></select></div>\n'
+        f'<div class="field-box">{_opt_label("cust-cmodes", "Inner CMODES + Notch", "--cmodes")}'
+        '<select id="cust-cmodes"><option value="off">OFF</option>'
+        '<option value="on">ON (--cmodes)</option></select></div>\n'
         '<div class="field-box">'
         f'{_opt_label("cust-calib_2wfs1dm", "2-WFS/1-DM Calib", "--calib-2wfs1dm")}'
         '<select id="cust-calib_2wfs1dm"><option value="off">OFF</option>'
@@ -234,14 +313,22 @@ def render_cacaosim_launcher_section(defaults: dict[str, str]) -> str:
         "<th>Direction</th><th>Category</th><th>SHM Stream(s)</th>"
         "<th>Grid / Rate</th><th>Description</th>"
         "</tr></thead><tbody>"
-        '<tr class="cat-row cat-simulation"><td>Input</td>'
+        '<tr class="cat-row cat-simulation"><td>Input (Atm)</td>'
         f'<td>{render_cat_badge("simulation")}</td>'
-        "<td><code>outarraypha</code></td><td>256x256 @ 2 kHz</td>"
-        "<td>Atmospheric phase screen from <code>csim_atmturb</code></td></tr>"
-        '<tr class="cat-row cat-loop_operation"><td>Input</td>'
+        "<td><code>outarraypha</code>, <code>outarrayamp</code></td>"
+        "<td>256x256xN<sub>&lambda;</sub> @ 2 kHz</td>"
+        "<td>Chromatic atmospheric phase &amp; Rytov Fresnel scintillation cubes from "
+        "<code>csim_atmturb</code></td></tr>"
+        '<tr class="cat-row cat-loop_operation"><td>Input (DM)</td>'
         f'<td>{render_cat_badge("loop_operation")}</td>'
-        "<td><code>dm01disp</code>, <code>dm02disp</code></td>"
-        "<td>64x64 / 50x50</td><td>Stage-1 &amp; Stage-2 DM surface actuators</td></tr>"
+        "<td><code>dm01disp</code> / <code>dm01shaped</code>, <code>dm02disp</code></td>"
+        "<td>64x64 (4 kHz shaped) / 50x50</td>"
+        "<td>Stage-1 (<code>dmpreshaper-01</code> pre-shaped) &amp; Stage-2 DM actuators</td></tr>"
+        '<tr class="cat-row cat-loop_operation"><td>Input (TTM/ADC)</td>'
+        f'<td>{render_cat_badge("loop_operation")}</td>'
+        "<td><code>dm_nir_pyrwfs_tt</code>, <code>dm_vis_pyrwfs_tt</code>, "
+        "<code>ao188_adc_cmd</code></td><td>2x1 / slow offload</td>"
+        "<td>Stage-1 NIR &amp; Stage-2 Vis PyWFS steering TTMs and AO188 ADC prism commands</td></tr>"
         '<tr class="cat-row cat-simulation"><td>Output (WFS)</td>'
         f'<td>{render_cat_badge("simulation")}</td>'
         "<td><code>csim_wfs_nir</code>, <code>csim_wfs_vis</code>, "
@@ -251,7 +338,7 @@ def render_cacaosim_launcher_section(defaults: dict[str, str]) -> str:
         f'<td>{render_cat_badge("analysis")}</td>'
         "<td><code>psf_vis_*</code>, <code>psf_nir_*</code>, "
         "<code>coro_pre_lyot</code></td><td>256x256</td>"
-        "<td>Short/long-exposure Visible, H-band, and Lyot coronagraph cameras</td></tr>"
+        "<td>Short/long-exposure Visible, H-band, and IP-S cone Lyot coronagraph cameras</td></tr>"
         "</tbody></table></div>"
     )
 
@@ -397,16 +484,20 @@ def render_real_hardware_section() -> str:
         "<ul>\n"
         f'<li>{render_cat_badge("simulation")} <strong>Swap WFS &amp; DM streams</strong>: '
         "Replace <code>csim_wfs_*</code> with your camera frame-grabber SHM streams via "
-        "<code>CACAO_WFSSTREAM=&lt;cam_shm&gt;</code>, and replace simulated DM channels with "
-        "your physical DM driver reading <code>dm01disp</code> / <code>dm02disp</code>.</li>\n"
-        f'<li>{render_cat_badge("loop_operation")} <strong>GPU &amp; NUMA pinning</strong>: '
-        "Keep <code>wfs2cmodeval-*</code>, <code>mvalC2dm-*</code>, and <code>zpo-2</code> on "
-        "the same NUMA node as the CUDA GPU (<code>MILK_NUMANODE=auto</code>) and disable unused "
-        "monitor SHM streams to save memory bandwidth.</li>\n"
+        "<code>CACAO_WFSSTREAM=&lt;cam_shm&gt;</code>, and route <code>dm01disp</code> through "
+        "4 kHz <code>dmpreshaper</code> (<code>dm01shaped</code>) for coupled ALPAO DM dynamics "
+        "(plus physical Stage-2 driver on <code>dm02disp</code>).</li>\n"
+        f'<li>{render_cat_badge("loop_operation")} <strong>Reconstructor, CPU/GPU &amp; NUMA pinning</strong>: '
+        "Pin <code>pywfsfft</code> (<code>Cal-FFT-GN R_null</code>) AVX-512 worker threads on a "
+        "dedicated CCD while keeping <code>wfs2cmodeval-*</code>, <code>mvalC2dm-*</code>, and "
+        "<code>zpo-2</code> on the CUDA GPU NUMA node (<code>MILK_NUMANODE=auto</code>), and "
+        "disable unused monitor SHM streams to save memory bandwidth.</li>\n"
         f'<li>{render_cat_badge("calibration")} {render_cat_badge("loop_operation")} '
-        "<strong>Tune key loop parameters</strong>: Start conservatively with "
-        "<code>svdlim=0.004</code> and <code>gain=0.30..0.35</code>, measure on-sky "
-        "<code>selfRM</code> optical gain, then enable <code>--predictive --pf-mode ar "
-        "--pf-order 16</code> (or <code>Block-EOF</code> after 12 s of stationary sky).</li>\n"
+        "<strong>Commissioning ladder</strong>: Start with Track-B <code>dm-fourier</code> outer "
+        "control modes (under <code>Cal-FFT-GN R_null</code>) or conservative linear MVM "
+        "(<code>wfs-orth</code>, <code>svdlim=0.004</code>, <code>gain=0.30..0.35</code>), "
+        "verify on-sky <code>selfRM</code> optical gain, then engage <code>Block-EOF</code> "
+        "(<code>--pf-blend-mode parallel</code>), online coordinated <code>modalopt</code>, and "
+        "decoupled inner <code>CMODES</code> vibration notch.</li>\n"
         "</ul>"
     )

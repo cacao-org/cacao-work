@@ -35,8 +35,8 @@ _X_MACRO_CALL_RE = re.compile(
 )
 
 _X_MACRO_ANY_CALL_RE = re.compile(
-    r'X\(\s*"([^"]+)"\s*,\s*&?([a-zA-Z_][a-zA-Z0-9_]*)\s*,\s*'
-    r"(FPTYPE_[A-Z0-9_]+)\s*,\s*([01])\s*,\s*([^,]+?)\s*,\s*((?:\"[^\"]*\"\s*)+)\)",
+    r'X\(\s*"([^"]+)"\s*,\s*&?([a-zA-Z_][a-zA-Z0-9_]*(?:\[[0-9]+\])?)\s*,\s*'
+    r'(FPTYPE_[A-Z0-9_]+)\s*,\s*([01])\s*,\s*([^,]+?)\s*,\s*((?:"(?:[^"\\]|\\.)*"\s*)+)\)',
     re.DOTALL,
 )
 
@@ -102,19 +102,32 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
     {
         "flag": "--preset",
         "key": "preset",
-        "arg": "<DEFAULT|DEFAULT-BRIGHT|DEFAULT-SLOW|DEFAULT-BRIGHT-SLOW|DEFAULT-MVM|STAGE1>",
-        "type": "str",
+        "arg": "<DEFAULT|DEFAULT-BRIGHT|DEFAULT-SLOW|DEFAULT-BRIGHT-SLOW|DEFAULT-MVM|DEFAULT-F|DEFAULT-F-NULL|STAGE1>",
+        "type": "choice",
+        "choices": [
+            "DEFAULT",
+            "DEFAULT-BRIGHT",
+            "DEFAULT-SLOW",
+            "DEFAULT-BRIGHT-SLOW",
+            "DEFAULT-MVM",
+            "DEFAULT-F",
+            "DEFAULT-F-NULL",
+            "STAGE1",
+        ],
         "default": "",
         "group": "Atmosphere & Timing",
         "tier": "advanced",
         "label": "Standard Simulation Preset",
         "description": (
             "Apply maintained standard simulation preset before explicit CLI flags: "
-            "DEFAULT (m=8, 1x wind; dm-fourier + R_null + modalopt/EOF + CMODES), "
+            "DEFAULT (m=8, 1x wind; Cal-FFT-GN R_null + dm-fourier + modalopt/EOF + CMODES), "
             "DEFAULT-BRIGHT (m=6, 1x wind), "
             "DEFAULT-SLOW (m=8, 0.05x / 20x slower disturbances), "
             "DEFAULT-BRIGHT-SLOW (m=6, 0.05x / 20x slower disturbances), "
-            "DEFAULT-MVM, DEFAULT-F, DEFAULT-F-NULL, or STAGE1"
+            "DEFAULT-MVM (linear SVD wfs-orth MVM baseline), "
+            "DEFAULT-F (legacy pixel-Laplacian Cal-FFT-GN), "
+            "DEFAULT-F-NULL (Cal-FFT-GN R_null without modalopt/CMODES), "
+            "or STAGE1 (AO3k Stage 1 only)"
         ),
     },
     {
@@ -327,7 +340,9 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "label": "Dynamic WFS Bias Comp",
         "description": (
             "Enable dynamic unmodulated-PyWFS outer-cross diffraction-bias compensation "
-            "(acquireWFSim .comp.WFSbias; ON in DEFAULT and STAGE1 presets)"
+            "(acquireWFSim .comp.WFSbias on imWFS2; under Cal-FFT-GN / DEFAULT, pyWFSfft "
+            "reads raw imWFS0 natively while WFSbias on imWFS2 serves Stage-1 petal_unwrap, "
+            "pyrwfstlm, and linear-MVM runs)"
         ),
     },
     {
@@ -731,7 +746,8 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "flag": "--pf-blend-mode",
         "key": "pf_blend_mode",
         "arg": "<convex|parallel>",
-        "type": "str",
+        "type": "choice",
+        "choices": ["convex", "parallel"],
         "default": "convex",
         "group": "Predictive Control",
         "tier": "core",
@@ -817,14 +833,389 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
     },
     {
         "flag": "--no-modalopt-pfmix",
-        "key": "modalopt_apply_pfmix",
+        "key": "no_modalopt_pfmix",
         "arg": "",
         "type": "bool",
-        "default": "apply ON",
+        "default": "OFF",
         "group": "Predictive Control",
         "tier": "advanced",
         "label": "Disable ModalOpt PF Mix",
         "description": "Let modalopt optimize (gain, leak) only without writing aolX_mPFmixfact",
+    },
+    {
+        "flag": "--cm-basis",
+        "key": "cm_basis",
+        "arg": "<auto|wfs-orth|dm-kl|dm-fourier>",
+        "type": "choice",
+        "choices": ["auto", "wfs-orth", "dm-kl", "dm-fourier"],
+        "default": "auto",
+        "group": "Wavefront Control",
+        "tier": "core",
+        "label": "Outer Control Basis",
+        "description": (
+            "Outer control mode basis for Stage 1 & 2: auto (dm-fourier under R_null Cal-FFT-GN, "
+            "else wfs-orth), wfs-orth (SVD), dm-kl (von Karman KL), or dm-fourier (DM Laplacian)"
+        ),
+    },
+    {
+        "flag": "--cm1-basis",
+        "key": "cm1_basis",
+        "arg": "<auto|wfs-orth|dm-kl|dm-fourier>",
+        "type": "choice",
+        "choices": ["auto", "wfs-orth", "dm-kl", "dm-fourier"],
+        "default": "auto",
+        "group": "Wavefront Control",
+        "tier": "advanced",
+        "label": "Stage-1 Control Basis",
+        "description": "Stage-1 outer control mode basis override (auto, wfs-orth, dm-kl, or dm-fourier)",
+    },
+    {
+        "flag": "--cm2-basis",
+        "key": "cm2_basis",
+        "arg": "<auto|wfs-orth|dm-kl|dm-fourier>",
+        "type": "choice",
+        "choices": ["auto", "wfs-orth", "dm-kl", "dm-fourier"],
+        "default": "auto",
+        "group": "Wavefront Control",
+        "tier": "advanced",
+        "label": "Stage-2 Control Basis",
+        "description": "Stage-2 outer control mode basis override (auto, wfs-orth, dm-kl, or dm-fourier)",
+    },
+    {
+        "flag": "--cm-l0-diam",
+        "key": "cm_l0_diam",
+        "arg": "<float>",
+        "type": "float",
+        "default": "3.14465",
+        "group": "Wavefront Control",
+        "tier": "advanced",
+        "label": "DM-KL L0/D Ratio",
+        "description": "von Karman outer-scale ratio L0/D for Track-B dm-kl control mode basis",
+    },
+    {
+        "flag": "--cm-nbmode",
+        "key": "cm_nbmode",
+        "arg": "<int>",
+        "type": "int",
+        "default": "0",
+        "group": "Wavefront Control",
+        "tier": "advanced",
+        "label": "Track-B Mode Count",
+        "description": "Track-B DM control mode count override (0 = auto via --cm-mode-frac)",
+    },
+    {
+        "flag": "--cm-mode-frac",
+        "key": "cm_mode_frac",
+        "arg": "<float>",
+        "type": "float",
+        "default": "0.94 (Stg1), 0.88 (Stg2)",
+        "group": "Wavefront Control",
+        "tier": "advanced",
+        "label": "Controlled DM Fraction",
+        "description": "Controlled active DM actuator fraction for both stages (Track-B basis)",
+    },
+    {
+        "flag": "--cm1-mode-frac",
+        "key": "cm1_mode_frac",
+        "arg": "<float>",
+        "type": "float",
+        "default": "0.94",
+        "group": "Wavefront Control",
+        "tier": "advanced",
+        "label": "Stg1 Controlled DM Frac",
+        "description": "Stage-1 controlled active DM actuator fraction override (Track-B basis)",
+    },
+    {
+        "flag": "--cm2-mode-frac",
+        "key": "cm2_mode_frac",
+        "arg": "<float>",
+        "type": "float",
+        "default": "0.88",
+        "group": "Wavefront Control",
+        "tier": "advanced",
+        "label": "Stg2 Controlled DM Frac",
+        "description": "Stage-2 controlled active DM actuator fraction override (Track-B basis)",
+    },
+    {
+        "flag": "--cm-lap-sigma",
+        "key": "cm_lap_sigma",
+        "arg": "<float>",
+        "type": "float",
+        "default": "0.75",
+        "group": "Wavefront Control",
+        "tier": "advanced",
+        "label": "DM-Fourier Lap Sigma",
+        "description": "dm-fourier Gaussian Laplacian kernel width [actuator pitch]",
+    },
+    {
+        "flag": "--cm-pin-petals",
+        "key": "cm1_pin_petals",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF (ON in DEFAULT)",
+        "group": "Wavefront Control",
+        "tier": "advanced",
+        "label": "Pin Stage-1 Petals",
+        "description": (
+            "Pin canonical TT-orthogonal BFS pupil island-piston modes right after Tip/Tilt "
+            "on Stage 1 (ON in DEFAULT presets)"
+        ),
+    },
+    {
+        "flag": "--no-cm-pin-petals",
+        "key": "no_cm_pin_petals",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Wavefront Control",
+        "tier": "advanced",
+        "label": "Unpin Stage-1 Petals",
+        "description": "Keep pupil island-piston modes unpinned in Stage-1 outer control basis",
+    },
+    {
+        "flag": "--cmodes",
+        "key": "cmodes",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF (ON in DEFAULT)",
+        "group": "Predictive Control",
+        "tier": "core",
+        "label": "Inner CMODES + Notch",
+        "description": (
+            "Enable decoupled inner CMODES orthogonal rotation and selective AR(P) vibration "
+            "notch (milk-fpsexec-mlt-cmodes; ON in DEFAULT presets)"
+        ),
+    },
+    {
+        "flag": "--no-cmodes",
+        "key": "no_cmodes",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Disable CMODES",
+        "description": "Disable decoupled inner CMODES rotation & vibration notch (overrides DEFAULT)",
+    },
+    {
+        "flag": "--cmodes-stage2",
+        "key": "cmodes_stage2",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF (ON in DEFAULT)",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "CMODES on Stage 2",
+        "description": "Also enable decoupled inner CMODES rotation & AR(P) notch on Stage 2 (2 kHz)",
+    },
+    {
+        "flag": "--no-cmodes-stage2",
+        "key": "no_cmodes_stage2",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Disable Stage-2 CMODES",
+        "description": "Disable decoupled inner CMODES on Stage 2 (overrides DEFAULT)",
+    },
+    {
+        "flag": "--cmodes-rot-int",
+        "key": "cmodes_rot_int",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "CMODES Rotated Integrator",
+        "description": "Enable rotated-basis integrator update inside CMODES",
+    },
+    {
+        "flag": "--no-cmodes-rot-int",
+        "key": "no_cmodes_rot_int",
+        "arg": "",
+        "type": "bool",
+        "default": "ON",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Disable CMODES Rot-Int",
+        "description": "Disable rotated-basis integrator update inside CMODES (default)",
+    },
+    {
+        "flag": "--cmodes-modes",
+        "key": "cmodes_nbmode",
+        "arg": "<int>",
+        "type": "int",
+        "default": "128",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "CMODES Subspace M_rot",
+        "description": "Inner CMODES rotated subspace size M_rot (max 256)",
+    },
+    {
+        "flag": "--cmodes-notch",
+        "key": "cmodes_nbnotch",
+        "arg": "<int>",
+        "type": "int",
+        "default": "16",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "CMODES Max Notch Modes",
+        "description": "Maximum rotated CMODES channels eligible for selective AR(P) vibration notch",
+    },
+    {
+        "flag": "--cmodes-order",
+        "key": "cmodes_order",
+        "arg": "<int>",
+        "type": "int",
+        "default": "96",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "CMODES AR(P) Order",
+        "description": "Inner CMODES selective AR(P) vibration notch tap depth P (1..128)",
+    },
+    {
+        "flag": "--cmodes-max-notch",
+        "key": "cmodes_max_notch",
+        "arg": "<float>",
+        "type": "float",
+        "default": "0.15",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "CMODES Notch Clamp [um]",
+        "description": "Per-mode CMODES AR(P) notch delta command clamp [um DM]",
+    },
+    {
+        "flag": "--cmodes-hp-hz",
+        "key": "cmodes_cl_hp_hz",
+        "arg": "<float>",
+        "type": "float",
+        "default": "8.0",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "CMODES CL-PCA HP [Hz]",
+        "description": "H1hp high-pass cutoff [Hz] for CMODES CL-PCA vibration extraction (0=full-band)",
+    },
+    {
+        "flag": "--cmodes-vib-db",
+        "key": "cmodes_vib_snr_db",
+        "arg": "<float>",
+        "type": "float",
+        "default": "6.0",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "CMODES Vib SNR [dB]",
+        "description": "Narrowband spectral-line prominence threshold [dB] for CMODES notch gating",
+    },
+    {
+        "flag": "--cmodes-oos-min",
+        "key": "cmodes_oos_min",
+        "arg": "<float>",
+        "type": "float",
+        "default": "0.03",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "CMODES Min OOS Gain",
+        "description": "Minimum Fold-2 out-of-sample fractional MSE reduction to engage CMODES notch",
+    },
+    {
+        "flag": "--cmodes-ar-reg",
+        "key": "cmodes_ar_reg",
+        "arg": "<float>",
+        "type": "float",
+        "default": "0.02",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "CMODES AR Ridge",
+        "description": "Relative trace ridge regularization for CMODES AR(P) vibration notch solve",
+    },
+    {
+        "flag": "--cmodes-win",
+        "key": "cmodes_win_frames",
+        "arg": "<int>",
+        "type": "int",
+        "default": "4096",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "CMODES Window [frames]",
+        "description": "Sliding modal telemetry window length [frames] for CMODES solve",
+    },
+    {
+        "flag": "--cmodes-min",
+        "key": "cmodes_min_frames",
+        "arg": "<int>",
+        "type": "int",
+        "default": "1024",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "CMODES Min Frames",
+        "description": "Minimum modal telemetry frames before first CMODES basis/notch solve",
+    },
+    {
+        "flag": "--cmodes-min-swap",
+        "key": "cmodes_min_swap_sec",
+        "arg": "<sec>",
+        "type": "float",
+        "default": "6.0",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "CMODES Min Swap [s]",
+        "description": "Minimum physical dwell time [s] between consecutive CMODES basis swaps",
+    },
+    {
+        "flag": "--no-cmodes-notch",
+        "key": "no_cmodes_notch",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Disable CMODES Notch",
+        "description": "Disable inner AR(P) vibration notch while keeping CMODES Q rotation",
+    },
+    {
+        "flag": "--cmodes-whiten",
+        "key": "cmodes_whiten",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Enable CMODES Whitening",
+        "description": "Enable bounded noise whitening in CMODES inner basis Q",
+    },
+    {
+        "flag": "--no-cmodes-whiten",
+        "key": "no_cmodes_whiten",
+        "arg": "",
+        "type": "bool",
+        "default": "ON",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Disable CMODES Whitening",
+        "description": "Disable bounded noise whitening in CMODES (pure orthogonal Q)",
+    },
+    {
+        "flag": "--cmodes-psol-pca",
+        "key": "cmodes_psol_pca",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Enable CMODES PSOL-PCA",
+        "description": "Enable shrunk PSOL-PCA complement alongside CL-PCA vibration modes in CMODES",
+    },
+    {
+        "flag": "--no-cmodes-psol-pca",
+        "key": "no_cmodes_psol_pca",
+        "arg": "",
+        "type": "bool",
+        "default": "ON",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Disable CMODES PSOL-PCA",
+        "description": "Disable shrunk PSOL-PCA complement (rotate CL-PCA vibration modes only)",
     },
     {
         "flag": "--nbloop",
@@ -1162,15 +1553,29 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "description": "Stage-1 online-OG probe sample-and-hold length [frames]",
     },
     {
-        "flag": "--og1-warmup-only / --og1-continuous",
+        "flag": "--og1-warmup-only",
         "key": "og1_warmup_only",
         "arg": "",
         "type": "bool",
-        "default": "1",
+        "default": "ON",
         "group": "Calibration",
         "tier": "advanced",
         "label": "OG1 Warmup-Only Probing",
-        "description": "Freeze Stage-1 mWFSfact and disable DM probe after R0 warmup for zero-probe science (default: ON; --og1-continuous keeps probing during science)",
+        "description": (
+            "Freeze Stage-1 mWFSfact and disable DM probe after R0 warmup for zero-probe "
+            "science (default: ON)"
+        ),
+    },
+    {
+        "flag": "--og1-continuous",
+        "key": "og1_continuous",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Calibration",
+        "tier": "advanced",
+        "label": "OG1 Continuous Probing",
+        "description": "Keep Stage-1 modalog DM probe active throughout science integration",
     },
     {
         "flag": "--og1-no-apply",
@@ -1297,10 +1702,10 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
     },
     {
         "flag": "--no-dmmask-cobs-slave",
-        "key": "dmmask_cobs_slave",
+        "key": "no_dmmask_cobs_slave",
         "arg": "",
         "type": "bool",
-        "default": "1",
+        "default": "OFF",
         "group": "Calibration",
         "tier": "advanced",
         "label": "Disable Harmonic CO/Rim DM Slaving",
@@ -1360,6 +1765,28 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "tier": "advanced",
         "label": "Stg1 LO Override Modes",
         "description": "Number of leading Stage-1 modes receiving --pf-mix-tt / --mult-tt overrides",
+    },
+    {
+        "flag": "--pf-diff-basis",
+        "key": "pf_diff_basis",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Unified Diff-Basis EOF",
+        "description": "Use unified temporal-difference basis block-EOF solver across all modes",
+    },
+    {
+        "flag": "--no-pf-diff-basis",
+        "key": "no_pf_diff_basis",
+        "arg": "",
+        "type": "bool",
+        "default": "ON",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Disable Unified Diff-Basis",
+        "description": "Disable unified difference-basis block-EOF (use legacy 2-path solver)",
     },
     {
         "flag": "--pf-diff-nmode",
@@ -1481,6 +1908,117 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "tier": "advanced",
         "label": "PF Regime Spawn Radius",
         "description": "Minimum descriptor-space distance to spawn a new EOF/REG anchor",
+    },
+    {
+        "flag": "--pf-regime-act-scale",
+        "key": "pf_regime_act_scale",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF (ON in DEFAULT)",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "PF Regime Actuator Scale",
+        "description": (
+            "Scale EOF/REG wind descriptor by actuator-crossing shift v*tau_lat/d_act "
+            "(ON in DEFAULT presets)"
+        ),
+    },
+    {
+        "flag": "--no-pf-regime-act-scale",
+        "key": "no_pf_regime_act_scale",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Disable Regime Act Scale",
+        "description": "Disable actuator-crossing wind scaling in EOF/REG regime descriptor",
+    },
+    {
+        "flag": "--pf-regime-merge",
+        "key": "pf_regime_merge",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF (ON in DEFAULT)",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "PF Regime Gram Merge",
+        "description": (
+            "Enable closed-form Gram merge and bootstrap orphan eviction in EOF/REG library "
+            "(ON in DEFAULT presets)"
+        ),
+    },
+    {
+        "flag": "--no-pf-regime-merge",
+        "key": "no_pf_regime_merge",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Disable Regime Gram Merge",
+        "description": "Disable closed-form Gram merge & orphan eviction in EOF/REG library",
+    },
+    {
+        "flag": "--pf-regime-bw-adapt",
+        "key": "pf_regime_bw_adapt",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF (ON in DEFAULT)",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "PF Regime BW Ladder",
+        "description": (
+            "Enable 4-bandwidth causal OOS ladder for EOF/REG Gaussian kernel blending "
+            "(ON in DEFAULT presets)"
+        ),
+    },
+    {
+        "flag": "--no-pf-regime-bw-adapt",
+        "key": "no_pf_regime_bw_adapt",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Disable Regime BW Ladder",
+        "description": "Disable 4-bandwidth causal OOS ladder in EOF/REG regime blending",
+    },
+    {
+        "flag": "--pf-regime-metric-adapt",
+        "key": "pf_regime_metric_adapt",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF (ON in DEFAULT)",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "PF Regime NNLS Metric",
+        "description": (
+            "Enable online NNLS regime distance-metric refinement in EOF/REG "
+            "(ON in DEFAULT presets)"
+        ),
+    },
+    {
+        "flag": "--no-pf-regime-metric-adapt",
+        "key": "no_pf_regime_metric_adapt",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Disable Regime NNLS Metric",
+        "description": "Disable online NNLS regime distance-metric refinement in EOF/REG",
+    },
+    {
+        "flag": "--pf-regime-merge-thresh",
+        "key": "pf_regime_merge_thresh",
+        "arg": "<float>",
+        "type": "float",
+        "default": "1.25",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "PF Regime Merge Thresh",
+        "description": "Gram merge ratio threshold in EOF/REG library (<thresh triggers merge)",
     },
     {
         "flag": "--pf-fx1",
@@ -1666,6 +2204,72 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "description": "Self-learning PyWFS nonlinear basis mode (0=linear, 1=odd PyWFS terms, 2=odd+even; 1 in DEFAULT/STAGE1)",
     },
     {
+        "flag": "--selflearn-bw-adapt",
+        "key": "selflearn_bw_adapt",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF (ON in DEFAULT)",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Self-Learn BW Ladder",
+        "description": "Enable 4-bandwidth causal OOS kernel ladder in cacaopc-selflearn (ON in DEFAULT)",
+    },
+    {
+        "flag": "--no-selflearn-bw-adapt",
+        "key": "no_selflearn_bw_adapt",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Disable Self-Learn BW",
+        "description": "Disable 4-bandwidth causal OOS ladder in cacaopc-selflearn",
+    },
+    {
+        "flag": "--selflearn-merge",
+        "key": "selflearn_merge_on",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF (ON in DEFAULT)",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Self-Learn Cluster Merge",
+        "description": "Enable closed-form Gram merge of redundant GRIC clusters in cacaopc-selflearn (ON in DEFAULT)",
+    },
+    {
+        "flag": "--no-selflearn-merge",
+        "key": "no_selflearn_merge",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Disable Self-Learn Merge",
+        "description": "Disable closed-form Gram merge of redundant GRIC clusters in cacaopc-selflearn",
+    },
+    {
+        "flag": "--selflearn-metric-adapt",
+        "key": "selflearn_metric_adapt",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF (ON in DEFAULT)",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Self-Learn NNLS Metric",
+        "description": "Enable online NNLS key-metric refinement in cacaopc-selflearn (ON in DEFAULT)",
+    },
+    {
+        "flag": "--no-selflearn-metric-adapt",
+        "key": "no_selflearn_metric_adapt",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Predictive Control",
+        "tier": "advanced",
+        "label": "Disable Self-Learn Metric",
+        "description": "Disable online NNLS key-metric refinement in cacaopc-selflearn",
+    },
+    {
         "flag": "--no-pyrwfs-tlm",
         "key": "no_pyrwfs_tlm",
         "arg": "",
@@ -1731,7 +2335,7 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "key": "petal_alpha",
         "arg": "<float>",
         "type": "float",
-        "default": "0.0008",
+        "default": "0.0018",
         "group": "Loop Operation",
         "tier": "advanced",
         "label": "Petal EMA Alpha",
@@ -1742,7 +2346,7 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "key": "petal_warmup",
         "arg": "<int>",
         "type": "int",
-        "default": "1500",
+        "default": "900",
         "group": "Loop Operation",
         "tier": "advanced",
         "label": "Petal Warmup Frames",
@@ -1753,7 +2357,7 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "key": "petal_th_even",
         "arg": "<float>",
         "type": "float",
-        "default": "0.58",
+        "default": "0.62",
         "group": "Loop Operation",
         "tier": "advanced",
         "label": "Petal Even Threshold",
@@ -1764,7 +2368,7 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "key": "petal_th_sign",
         "arg": "<float>",
         "type": "float",
-        "default": "0.35",
+        "default": "0.65",
         "group": "Loop Operation",
         "tier": "advanced",
         "label": "Petal Sign Threshold",
@@ -1882,7 +2486,7 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
     },
     {
         "flag": "--no-petal-vernier",
-        "key": "petal_vernier",
+        "key": "no_petal_vernier",
         "arg": "",
         "type": "bool",
         "default": "OFF",
@@ -1937,7 +2541,7 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
     },
     {
         "flag": "--no-petal-lwe-offload",
-        "key": "petal_lwe_offload",
+        "key": "no_petal_lwe_offload",
         "arg": "",
         "type": "bool",
         "default": "ON",
@@ -2330,7 +2934,7 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "flag": "--coro-fpm",
         "key": "coro_fpm",
         "arg": "<id>",
-        "type": "enum",
+        "type": "choice",
         "default": "170",
         "choices": ["170", "200", "240", "290", "lyot_spot"],
         "group": "Optical Bench",
@@ -2736,7 +3340,7 @@ CACAOLOOP_ENV_VARS: list[dict[str, str]] = [
     {"name": "CACAO_MVM_GPUINDEX", "default": "-1 (Stg1/2), 99 (Stg3)", "group": "Runtime & GPU",
      "description": "Override MVMextract GPUindex (<0 CUDA Graph, 0..N cuBLAS, 99 CPU BLAS)"},
     {"name": "CACAO_CUDA_MPS", "default": "1", "group": "Runtime & GPU",
-     "description": "Enable per-sandbox NVIDIA CUDA MPS daemon (0 disables MPS)"},
+     "description": "Enable per-sandbox NVIDIA CUDA MPS daemon in scripts/shm-sandbox.sh (0 disables MPS)"},
     {"name": "CACAO_WFSFRATE", "default": "100", "group": "Timing & Latency",
      "description": "Expected WFS wall-clock frame rate [Hz] for calibration pacing"},
     {"name": "CACAO_LATENCYHARDWFR", "default": "1.5", "group": "Timing & Latency",
@@ -2793,8 +3397,8 @@ CACAOLOOP_ENV_VARS: list[dict[str, str]] = [
      "description": "Minimum per-mode leak multiplier alpha in modalopt"},
     {"name": "CACAO_MODALOPT_ALPHA_MAX", "default": "0.9995", "group": "Predictive Control",
      "description": "Maximum per-mode leak multiplier alpha in modalopt"},
-    {"name": "CACAO_MODALOPT_ALPHA_MAX_HI", "default": "0.88", "group": "Predictive Control",
-     "description": "High-order (m>=100) leak multiplier ceiling alpha_max_hi in modalopt"},
+    {"name": "CACAO_MODALOPT_ALPHA_MAX_HI", "default": "0.0", "group": "Predictive Control",
+     "description": "High-order (m>=100) leak multiplier ceiling alpha_max_hi in modalopt (0.0=disabled)"},
     {"name": "CACAO_MODALOPT_G_MIN", "default": "0.005", "group": "Predictive Control",
      "description": "Minimum raw modal gain floor in modalopt"},
     {"name": "CACAO_MODALOPT_G_MAX", "default": "0.80", "group": "Predictive Control",
@@ -2815,6 +3419,10 @@ CACAOLOOP_ENV_VARS: list[dict[str, str]] = [
      "description": "Faint low-SNR adaptive memory timescale [s] in modalopt"},
     {"name": "CACAO_MODALOPT_FRATE_HZ", "default": "(PF_FRATE_HZ)", "group": "Predictive Control",
      "description": "Loop frame rate [Hz] passed to modalopt"},
+    {"name": "CACAO_MODALOPT_RV_GDC_SCALE", "default": "60.0", "group": "Predictive Control",
+     "description": "Realized-variance DC gain scaling constant rv_gdc_scale passed to modalopt"},
+    {"name": "CACAO_PF_DIFF_BASIS", "default": "0", "group": "Predictive Control",
+     "description": "Use unified temporal-difference basis block-EOF solver across all modes in mkEOFPF (0/1)"},
     {"name": "CACAO_PF_DIFF_NMODE", "default": "0", "group": "Predictive Control",
      "description": "Leading modes solved in temporal-difference EOF space (0=off)"},
     {"name": "CACAO_PF_DIFF_ORDER", "default": "0", "group": "Predictive Control",
@@ -2857,6 +3465,18 @@ CACAOLOOP_ENV_VARS: list[dict[str, str]] = [
      "description": "Regime-weighted Gram Gaussian kernel bandwidth"},
     {"name": "CACAO_PF_REGIME_RLIM", "default": "4.0", "group": "Predictive Control",
      "description": "Regime-weighted Gram leader-clustering new-anchor radius threshold"},
+    {"name": "CACAO_PF_REGIME_ACT_SCALE", "default": "0", "group": "Predictive Control",
+     "description": "Scale mkEOFPF regime wind descriptor by actuator-crossing shift v*tau_lat/d_act (0/1)"},
+    {"name": "CACAO_PF_REGIME_MERGE", "default": "0", "group": "Predictive Control",
+     "description": "Enable closed-form Gram merge and bootstrap orphan eviction in mkEOFPF regime library (0/1)"},
+    {"name": "CACAO_PF_REGIME_METRIC_ADAPT", "default": "0", "group": "Predictive Control",
+     "description": "Enable online NNLS regime distance-metric refinement in mkEOFPF (0/1)"},
+    {"name": "CACAO_PF_REGIME_BW_ADAPT", "default": "0", "group": "Predictive Control",
+     "description": "Enable 4-bandwidth causal OOS ladder for mkEOFPF regime kernel blending (0/1)"},
+    {"name": "CACAO_PF_REGIME_MERGE_THRESH", "default": "1.25", "group": "Predictive Control",
+     "description": "Gram merge ratio threshold in mkEOFPF regime library (<thresh triggers merge)"},
+    {"name": "CACAO_PF_REGIME_MERGE_TAU", "default": "2.5", "group": "Predictive Control",
+     "description": "Minimum anchor age / dwell hysteresis [s] before regime Gram merge or eviction"},
     {"name": "CACAO_PF_MR_ENABLE", "default": "OFF", "group": "Predictive Control",
      "description": "Enable multi-rate zero-DC temporal-difference velocity output in mkEOFPF/applyEOFPF"},
     {"name": "CACAO_PF_MR_SUBSTEPS", "default": "1", "group": "Predictive Control",
@@ -2899,6 +3519,12 @@ CACAOLOOP_ENV_VARS: list[dict[str, str]] = [
      "description": "Key standardization warmup frame count in cacaopc-selflearn"},
     {"name": "CACAO_SELFLEARN_NL_MODE", "default": "0", "group": "Predictive Control",
      "description": "Nonlinear PyWFS basis (0=linear, 1=+odd sat/OG/TT, 2=+shared WFS xtalk)"},
+    {"name": "CACAO_SELFLEARN_BW_ADAPT", "default": "0", "group": "Predictive Control",
+     "description": "Enable 4-bandwidth causal OOS kernel-width ladder in cacaopc-selflearn (0/1)"},
+    {"name": "CACAO_SELFLEARN_MERGE_ON", "default": "0", "group": "Predictive Control",
+     "description": "Enable closed-form Gram merge of redundant GRIC clusters in cacaopc-selflearn (0/1)"},
+    {"name": "CACAO_SELFLEARN_METRIC_ADAPT", "default": "0", "group": "Predictive Control",
+     "description": "Enable online NNLS key-space metric refinement in cacaopc-selflearn (0/1)"},
     {"name": "CACAO_WFS_RECON", "default": "mvm", "group": "Loop Control",
      "description": "Stage PyWFS reconstructor: mvm (linear) or fft (cacao-fpsexec-pywfsfft)"},
     {"name": "CACAO_FFT_BENCH", "default": "", "group": "Loop Control",
@@ -2955,6 +3581,50 @@ CACAOLOOP_ENV_VARS: list[dict[str, str]] = [
      "description": "Causal EMA smoothing rate for incoherent super-Nyquist halo alpha"},
     {"name": "CACAO_FFT_PUB_PHI", "default": "0", "group": "Loop Control",
      "description": "Publish 2D reconstructed pupil phase stream aolN_fft_phi (0/1)"},
+    {"name": "CACAO_CM_BASIS", "default": "auto", "group": "Calibration",
+     "description": "Outer control mode basis: auto, wfs-orth (SVD), dm-kl (von Karman KL), or dm-fourier (DM Laplacian)"},
+    {"name": "CACAO_CM_L0_DIAM", "default": "3.14465", "group": "Calibration",
+     "description": "von Karman outer-scale ratio L0/D for Track-B dm-kl basis in mkdmmodes"},
+    {"name": "CACAO_CM_NBMODE", "default": "0", "group": "Calibration",
+     "description": "Track-B DM control mode count override in mkdmmodes (0=auto via CACAO_CM_MODE_FRAC)"},
+    {"name": "CACAO_CM_MODE_FRAC", "default": "0.88", "group": "Calibration",
+     "description": "Controlled active DM actuator fraction for Track-B modal truncation in mkdmmodes"},
+    {"name": "CACAO_CM_LAP_SIGMA", "default": "0.75", "group": "Calibration",
+     "description": "Gaussian Laplacian kernel width [actuator pitch] for dm-fourier basis in mkdmmodes"},
+    {"name": "CACAO_CMODES_ENABLE", "default": "0", "group": "Predictive Control",
+     "description": "Enable decoupled inner CMODES rotation + selective AR(P) vibration notch unit cmodes-<N> (0/1)"},
+    {"name": "CACAO_CMODES_ROT_INT", "default": "0", "group": "Predictive Control",
+     "description": "Enable rotated-basis integrator update inside CMODES (0/1)"},
+    {"name": "CACAO_CMODES_NOTCH", "default": "1", "group": "Predictive Control",
+     "description": "Enable selective inner AR(P) vibration notch inside CMODES (0/1)"},
+    {"name": "CACAO_CMODES_NBMODE", "default": "128", "group": "Predictive Control",
+     "description": "Inner CMODES rotated subspace size M_rot (max 256)"},
+    {"name": "CACAO_CMODES_NBNOTCH", "default": "16", "group": "Predictive Control",
+     "description": "Maximum rotated CMODES channels eligible for AR(P) vibration notch"},
+    {"name": "CACAO_CMODES_ORDER", "default": "48", "group": "Predictive Control",
+     "description": "Inner CMODES AR(P) vibration notch tap depth P (1..128)"},
+    {"name": "CACAO_CMODES_MAX_NOTCH", "default": "0.15", "group": "Predictive Control",
+     "description": "Per-mode CMODES AR(P) notch delta command clamp [um DM]"},
+    {"name": "CACAO_CMODES_CL_HP_HZ", "default": "25.0", "group": "Predictive Control",
+     "description": "Closed-loop high-pass cutoff [Hz] for CMODES CL-PCA vibration extraction (0=full-band)"},
+    {"name": "CACAO_CMODES_VIB_SNR_DB", "default": "6.0", "group": "Predictive Control",
+     "description": "Narrowband spectral-line prominence threshold [dB] for CMODES notch gating"},
+    {"name": "CACAO_CMODES_OOS_MIN", "default": "0.03", "group": "Predictive Control",
+     "description": "Minimum Fold-2 out-of-sample fractional MSE reduction to engage CMODES notch"},
+    {"name": "CACAO_CMODES_AR_REG", "default": "0.02", "group": "Predictive Control",
+     "description": "Relative trace ridge regularization for CMODES AR(P) vibration notch solve"},
+    {"name": "CACAO_CMODES_WHITEN", "default": "1", "group": "Predictive Control",
+     "description": "Enable bounded noise whitening in CMODES inner basis Q (0=pure orthogonal Q, 1=whitened)"},
+    {"name": "CACAO_CMODES_PSOL_PCA", "default": "1", "group": "Predictive Control",
+     "description": "Enable shrunk PSOL-PCA complement in CMODES (0=rotate CL-PCA vibration modes only)"},
+    {"name": "CACAO_CMODES_WIN_FRAMES", "default": "4096", "group": "Predictive Control",
+     "description": "Sliding modal telemetry window length [frames] for CMODES basis/notch solve"},
+    {"name": "CACAO_CMODES_MIN_FRAMES", "default": "1024", "group": "Predictive Control",
+     "description": "Minimum modal telemetry frames before first CMODES basis/notch solve"},
+    {"name": "CACAO_CMODES_SWAP_THRESH", "default": "0.08", "group": "Predictive Control",
+     "description": "Minimum subspace alignment / OOS improvement threshold to swap CMODES basis"},
+    {"name": "CACAO_CMODES_MIN_SWAP_SEC", "default": "4.0", "group": "Predictive Control",
+     "description": "Minimum dwell time [s] between consecutive CMODES basis swaps"},
     {"name": "CACAO_LOOPGAIN", "default": "0.35 / 0.35 / 0.20", "group": "Loop Control",
      "description": "Closed-loop modal integrator gain (stage 1 / 2 / 3)"},
     {"name": "CACAO_LOOPMULT", "default": "0.98 / 0.98 / 0.99", "group": "Loop Control",
@@ -2973,6 +3643,10 @@ CACAOLOOP_ENV_VARS: list[dict[str, str]] = [
      "description": "Enable harmonic central-obstruction and outer-rim DM actuator slaving (1=ON, 0=legacy maskextrapolate)"},
     {"name": "CACAO_DMMASK_SPIDER_THR", "default": "0.0", "group": "Calibration",
      "description": "Optional radial dmmap/p75(r) threshold for harmonic spider-actuator slaving (0=off)"},
+    {"name": "CACAO_DMMASK_NULL_PETALS", "default": "0", "group": "Calibration",
+     "description": "Project out pupil island-piston (petal) subspace from DM control modes in mkdmmodes (0/1)"},
+    {"name": "CACAO_DMMASK_PIN_PETALS", "default": "0", "group": "Calibration",
+     "description": "Pin canonical TT-orthogonal BFS island-piston modes right after Tip/Tilt in mkdmmodes (0/1)"},
     {"name": "CACAO_WFSMASK_DILATE", "default": "2 / 2 / 0", "group": "Calibration",
      "description": "PyWFS mask CO-cavity dilation radius [pix] (stage 1 / 2 / 3; 0=off)"},
     {"name": "CACAO_LOOPLIMIT_TT", "default": "2.5 (Stg1), unset (Stg2/3)", "group": "Loop Control",
@@ -2995,7 +3669,7 @@ CACAOLOOP_ENV_VARS: list[dict[str, str]] = [
      "description": "Scale on (1 - mmult) applied to predictive-filter command cmd_pf (0=off, 1=match integrator)"},
     {"name": "CACAO_PF_LEAK_START", "default": "64", "group": "Predictive Control",
      "description": "First mode index where modalfilter .PF.leak applies (protects low orders)"},
-    {"name": "CACAO_PF_ZOH_DECAY", "default": "0.0", "group": "Predictive Control",
+    {"name": "CACAO_PF_ZOH_DECAY", "default": "0.60", "group": "Predictive Control",
      "description": "Zero-order-hold decay rate for stale applyPF predictions in modalfilter"},
     {"name": "CACAO_DM1_OPD_PRESHAPED", "default": "0", "group": "Loop Control",
      "description": "Flag indicating Stage-1 DM preshaper absorbs static OPD-to-force (0/1)"},
@@ -3178,7 +3852,7 @@ def _parse_atmturb_fps_c(path: Path) -> dict[str, object] | None:
     }
 
 
-_CACAO_PREDICTIVE_FPS_FILES: tuple[tuple[str, str], ...] = (
+_CACAO_FPS_FILES: tuple[tuple[str, str], ...] = (
     ("AOloopControl_PredictiveControl/AOloopControl_PredictiveControl_mkARPF.c", "mkARPF"),
     ("AOloopControl_PredictiveControl/AOloopControl_PredictiveControl_applyARPF.c", "applyARPF"),
     ("AOloopControl_PredictiveControl/AOloopControl_PredictiveControl_mkEOFPF.c", "mkEOFPF"),
@@ -3186,13 +3860,41 @@ _CACAO_PREDICTIVE_FPS_FILES: tuple[tuple[str, str], ...] = (
     ("AOloopControl_PredictiveControl/AOloopControl_PredictiveControl_selflearn.c", "selflearn"),
     ("AOloopControl/modalfilter.c", "modalfilter"),
     ("AOloopControl/modalwhite.c", "modalwhite"),
+    ("AOloopControl/modalopt.c", "modalopt"),
+    ("AOloopControl/modalog.c", "modalog"),
+    ("AOloopControl_DM/AOloopControl_DM_preshaper.c", "dmpreshaper"),
+    ("AOloopControl_DM/AOloopControl_DM_mvalpacer.c", "mvalpacer"),
+    ("AOloopControl_DM/AOloopControl_DM_comb.c", "dmcomb"),
+    ("AOloopControl_IOtools/acquireWFSim.c", "acquireWFS"),
+    ("computeCalib/mkdmmodes.c", "mkdmmodes"),
     ("pyramidWFStools/pyWFSfft.c", "pyWFSfft"),
     ("pyramidWFStools/pyWFSfftcal.c", "pyWFSfftcal"),
+    ("pyramidWFStools/pyWFStlm.c", "pyWFStlm"),
+    ("DMpsfCalib/dmpsfacq.c", "dmpsfacq"),
+    ("DMpsfCalib/dmpsfcal.c", "dmpsfcal"),
+    ("DMpsfCalib/dmpsfstrobharm.c", "dmpsfstrobharm"),
+    ("DMpsfCalib/dmpsfvibfit.c", "dmpsfvibfit"),
+)
+# Backwards-compatible alias
+_CACAO_PREDICTIVE_FPS_FILES = _CACAO_FPS_FILES
+
+_MLTOOLS_FPS_FILES: tuple[tuple[str, str], ...] = (
+    ("mltools/windlayers_unit.c", "windlayers"),
+    ("mltools/cmodes_unit.c", "cmodes"),
+    ("mltools/pf_validity_unit.c", "pfvalid"),
+    ("mltools/sysid_unit.c", "sysid"),
+    ("mltools/ao_opt_unit.c", "aoopt"),
+    ("mltools/psf_recon_unit.c", "psfrecon"),
 )
 
 
-def _parse_cacao_fps_c(path: Path, unit_fallback: str) -> dict[str, object] | None:
-    """Parse one CACAO MILK_RUNNABLE C source file into a structured FPS unit dict."""
+def _parse_cacao_fps_c(
+    path: Path,
+    unit_fallback: str,
+    *,
+    package: str = "cacao",
+) -> dict[str, object] | None:
+    """Parse one MILK_RUNNABLE C source file (cacao or milk-mltools) into an FPS unit dict."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -3211,7 +3913,7 @@ def _parse_cacao_fps_c(path: Path, unit_fallback: str) -> dict[str, object] | No
     binary = f"{exp_m.group(1)}-fpsexec-{exp_m.group(2)}" if exp_m else ""
     cmdkey = meta.get("cmdkey") or unit_fallback
     fps_name = meta.get("fps_name") or unit_fallback
-    desc = meta.get("description") or f"cacao {cmdkey} compute unit"
+    desc = meta.get("description") or f"{package} {cmdkey} compute unit"
 
     params: list[dict[str, object]] = []
     seen_kw: set[str] = set()
@@ -3220,7 +3922,7 @@ def _parse_cacao_fps_c(path: Path, unit_fallback: str) -> dict[str, object] | No
         if kw in seen_kw:
             continue
         seen_kw.add(kw)
-        var_name = m.group(2).strip()
+        var_name = m.group(2).strip().split("[", 1)[0]
         fptype_raw = m.group(3).strip()
         is_primary = m.group(4).strip() == "1"
         flags_raw = m.group(5).strip()
@@ -3241,34 +3943,55 @@ def _parse_cacao_fps_c(path: Path, unit_fallback: str) -> dict[str, object] | No
                 "trigger": "FPFLAG_STREAM_RUN_REQUIRED" in flags_raw
                 or "FPFLAG_DEFAULT_TRIGGER_STREAM" in flags_raw,
                 "description": pdesc,
-                "anchor": make_fps_opt_anchor("cacao", cmdkey, kw),
+                "anchor": make_fps_opt_anchor(package, cmdkey, kw),
             }
         )
 
     if not params:
         return None
+    bin_default = f"milk-fpsexec-mlt-{cmdkey}" if package == "milk-mltools" else f"cacao-fpsexec-{cmdkey}"
     return {
-        "package": "cacao",
+        "package": package,
         "unit": cmdkey,
         "cmdkey": cmdkey,
         "fps_name": fps_name,
-        "binary": binary or f"cacao-fpsexec-{cmdkey}",
+        "binary": binary or bin_default,
         "description": desc,
-        "anchor": make_fps_unit_anchor("cacao", cmdkey),
+        "anchor": make_fps_unit_anchor(package, cmdkey),
         "params": params,
     }
 
 
-def extract_cacao_predictive_fps_units() -> list[dict[str, object]]:
-    """Extract CACAO predictive-control, modalfilter, and modalwhite FPS units from C sources."""
+def extract_cacao_fps_units() -> list[dict[str, object]]:
+    """Extract active CACAO loop, predictive, DM, calibration, and DMpsfCalib FPS units."""
     src_parent = _REPO_ROOT.parent
     cacao_root = Path(os.environ.get("CACAO_SRC_DIR", str(src_parent / "cacao")))
     units: list[dict[str, object]] = []
     if cacao_root.is_dir():
-        for rel_path, unit_fb in _CACAO_PREDICTIVE_FPS_FILES:
+        for rel_path, unit_fb in _CACAO_FPS_FILES:
             cpath = cacao_root / rel_path
             if cpath.is_file():
-                parsed = _parse_cacao_fps_c(cpath, unit_fb)
+                parsed = _parse_cacao_fps_c(cpath, unit_fb, package="cacao")
+                if parsed is not None:
+                    units.append(parsed)
+    return units
+
+
+def extract_cacao_predictive_fps_units() -> list[dict[str, object]]:
+    """Backwards-compatible alias for extract_cacao_fps_units()."""
+    return extract_cacao_fps_units()
+
+
+def extract_mltools_fps_units() -> list[dict[str, object]]:
+    """Extract core milk-mltools FPS units from C sources."""
+    src_parent = _REPO_ROOT.parent
+    mltools_root = Path(os.environ.get("MLTOOLS_SRC_DIR", str(src_parent / "milk-mltools")))
+    units: list[dict[str, object]] = []
+    if mltools_root.is_dir():
+        for rel_path, unit_fb in _MLTOOLS_FPS_FILES:
+            cpath = mltools_root / rel_path
+            if cpath.is_file():
+                parsed = _parse_cacao_fps_c(cpath, unit_fb, package="milk-mltools")
                 if parsed is not None:
                     units.append(parsed)
     return units
@@ -3383,14 +4106,22 @@ def _scan_used_in(
         ropts = load_json_safe(ropts_path) if ropts_path.is_file() else {}
         ropts_map = ropts.get("options") if isinstance(ropts.get("options"), dict) else {}
         seen_runner: set[str] = set()
+        alias_map = {
+            "cmodes_enable": "cmodes",
+            "run_modalwhite": "modalwhite",
+            "selfrm_onsky_iter": "selfrm_iter",
+            "selfrm_onsky_zsize": "selfrm_zsize",
+            "selfrm_onsky_nbsettle": "selfrm_nbsettle",
+        }
         if isinstance(ropts_map, dict) and ropts_map:
             for k, v in ropts_map.items():
                 if v is None or v == "":
                     continue
-                opt = runner_by_key.get(str(k))
+                rk = alias_map.get(str(k), str(k))
+                opt = runner_by_key.get(rk)
                 if opt is None:
                     continue
-                seen_runner.add(str(k))
+                seen_runner.add(rk)
                 used = opt.setdefault("used_in", [])
                 if isinstance(used, list):
                     used.append({"slug": slug, "value": str(v)})
@@ -3453,7 +4184,8 @@ def build_options_catalog(public_dir: Path | None = None) -> dict[str, object]:
         fps_units.append(u)
 
     fps_units.extend(extract_atmturb_fps_units())
-    fps_units.extend(extract_cacao_predictive_fps_units())
+    fps_units.extend(extract_cacao_fps_units())
+    fps_units.extend(extract_mltools_fps_units())
 
     cacaosim_cli: list[dict[str, object]] = []
     for raw_c in raw_csim.get("cli_options") or []:
@@ -3497,6 +4229,7 @@ def build_options_catalog(public_dir: Path | None = None) -> dict[str, object]:
             "cacaosim_units": sum(1 for u in fps_units if u.get("package") == "cacaosim"),
             "atmturb_units": sum(1 for u in fps_units if u.get("package") == "milkatmturb"),
             "cacao_units": sum(1 for u in fps_units if u.get("package") == "cacao"),
+            "mltools_units": sum(1 for u in fps_units if u.get("package") == "milk-mltools"),
             "cacaosim_cli": len(cacaosim_cli),
             "runner_cli": len(runner_cli),
             "env_vars": len(env_vars),

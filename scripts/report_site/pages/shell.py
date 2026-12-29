@@ -10,17 +10,15 @@ import html
 from ..assets import render_css_tags, render_js_tags
 from ..constants import LIVE_STATUS_RTDB_URL
 from ..extractors.common import (
+    is_default_bright_simulation_meta,
+    is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
     is_default_simulation_meta,
+    is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
     is_standard_simulation_meta,
 )
-from .fragments import (
-    mermaid_tag,
-    render_default_f_sim_badge,
-    render_default_sim_badge,
-    render_stage1_sim_badge,
-)
+from .fragments import mermaid_tag, render_standard_sim_badge
 
 
 def render_nav_inner(
@@ -64,7 +62,7 @@ def render_nav_inner(
             topics_items.append(
                 f'<a class="drop-item" href="{base}/cal-fft-gn/index.html">'
                 '<span><strong>Cal-FFT-GN Fourier PyWFS Guide</strong>'
-                '<span class="drop-item-sub">Nonlinear 2D-FFT Gauss-Newton reconstructor &amp; DEFAULT-F</span></span>'
+                '<span class="drop-item-sub">Nonlinear 2D-FFT Gauss-Newton reconstructor (DEFAULT)</span></span>'
                 '<span class="drop-count">Guide</span></a>'
             )
         if did == "atmosphere-optics":
@@ -88,7 +86,7 @@ def render_nav_inner(
     sim_items: list[str] = [
         f'<a class="drop-item" href="{base}/run/index.html">'
         f'<span><strong>Run Simulation on scexaoda</strong>'
-        f'<span class="drop-item-sub">Configure &amp; queue full 10 s runs (30d reports)</span></span>'
+        f'<span class="drop-item-sub">Configure &amp; queue up to 30 s runs (14d preview reports)</span></span>'
         f'<span class="drop-count">Run</span></a>',
         f'<a class="drop-item" href="{base}/live/index.html">'
         f'<span><strong>Live Simulation Status</strong>'
@@ -112,25 +110,24 @@ def render_nav_inner(
         for rm in std_sims:
             rs = str(rm.get("slug", ""))
             is_def = is_default_simulation_meta(rm)
+            is_db = is_default_bright_simulation_meta(rm)
+            is_ds = is_default_slow_simulation_meta(rm)
+            is_dbs = is_default_bright_slow_simulation_meta(rm)
             is_deff = is_default_f_simulation_meta(rm)
             item_cls = (
                 "drop-item drop-item-default"
                 if is_def
                 else (
                     "drop-item drop-item-default-f"
-                    if is_deff
-                    else "drop-item drop-item-stage1"
+                    if (is_deff or is_db or is_dbs)
+                    else (
+                        "drop-item drop-item-stage1"
+                        if (is_ds or is_stage1_simulation_meta(rm))
+                        else "drop-item"
+                    )
                 )
             )
-            badge_html = (
-                render_default_sim_badge(tiny=True)
-                if is_def
-                else (
-                    render_default_f_sim_badge(tiny=True)
-                    if is_deff
-                    else render_stage1_sim_badge(tiny=True)
-                )
-            )
+            badge_html = render_standard_sim_badge(rm, tiny=True)
             sim_items.append(
                 f'<a class="{item_cls}" '
                 f'href="{base}/{html.escape(rs, quote=True)}/index.html">'
@@ -316,19 +313,8 @@ def render_sidebar_tree_inner(
                 continue
             rs = str(rm.get("slug", ""))
             cls = ' class="active"' if rs == active_slug else ""
-            def_tag = (
-                f" {render_default_sim_badge(tiny=True)}"
-                if is_default_simulation_meta(rm)
-                else (
-                    f" {render_default_f_sim_badge(tiny=True)}"
-                    if is_default_f_simulation_meta(rm)
-                    else (
-                        f" {render_stage1_sim_badge(tiny=True)}"
-                        if is_stage1_simulation_meta(rm)
-                        else ""
-                    )
-                )
-            )
+            std_b = render_standard_sim_badge(rm, tiny=True)
+            def_tag = f" {std_b}" if std_b else ""
             items.append(
                 f'<li><a{cls} href="{base}/{html.escape(rs, quote=True)}/index.html">'
                 f"<code>{html.escape(rs, quote=False)}</code>{def_tag}</a></li>"

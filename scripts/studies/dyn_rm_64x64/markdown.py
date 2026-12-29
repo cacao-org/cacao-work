@@ -86,6 +86,12 @@ def write_report_outputs(
             "28×28 Modal 3D Coupling & PSOL",
         ],
         "referenced_simulations": [
+            "ao3k_scexao_2stage_fourier_rnull_mopt",
+            "default-bright",
+            "default-slow",
+            "default-bright-slow",
+        ],
+        "archived_simulations": [
             "ao3k_scexao_unmod12_mh8_opt",
             "ao3k_scexao_s08_realistic_mod3",
             "ao3k_stg1_opt_unmod_v2",
@@ -282,6 +288,15 @@ Contrasting the **two-sided finite-support Toeplitz solver** directly against a 
 - **Full `f₀ = 1 kHz` resonance recovery**: While the raw `1 ms` PyWFS magnitude dips to `{deconv_info['raw_h1khz_m0']:.2f}` at `1 kHz` and periodic FFT deconvolution leaves a deep zero-notch, the two-sided finite-support Toeplitz solver cleanly recovers **`|H_phys(1 kHz)| = {deconv_info['toeplitz_h1khz_m0']:.2f}`** for `(22, 23)` and **`{deconv_info['toeplitz_h1khz_m3']:.2f}`** for the free rim `(57, 31)`.
 - **Causal, exact-DC physical step**: Unlike periodic FFT inversion (which introduces acausal pre-ringing before `1.0 ms` and artificially damps overshoot to `+{deconv_info['fft_wiener_overshoot_m0_pct']:.1f}%`), the two-sided Toeplitz solver stays strictly `0` before causal onset, settles cleanly to `1.000`, reproduces the measured `1 ms` PyWFS curve to **`{deconv_info['toeplitz_fit_rms_m0_pct']:.2f}%` RMS**, and restores the true underdamped plate overshoot (**`+{deconv_info['raw_overshoot_m0_pct']:.1f}%` → `+{deconv_info['deconv_overshoot_m0_pct']:.1f}%`** for `(22, 23)`, **`+{deconv_info['raw_overshoot_m3_pct']:.1f}%` → `+{deconv_info['deconv_overshoot_m3_pct']:.1f}%`** for the free rim).
 - **Direct time-domain pre-shaper synthesis (`cacao-fpsexec-cacaocc-compdmpreshaper`)**: Exploits the exact same finite-window time-domain Toeplitz structure directly (`S_raw * K ≈ b₁ₘₛ * s_target`, `∑ K = I`) to drive the asynchronous high-rate look-ahead pre-shaper (`cacao-fpsexec-dmpreshaper`) right across `f₀ = 1 kHz`.
+
+---
+
+## Subsequent Codebase Evolution (Dec 2026)
+
+1. **Refitted ALPAO 64×64 Plate DM Model (`benches/ao3k_scexao/ao3k_scexao.bench`)**: `[dm.ao3k]` was refitted to LepICSaBL-E dispersion (`RMS = 41.5 Hz`) with **`f₀ = 1,355 Hz`, `wave_c = 7.9 m/s`, `bend_beta = 0.0132 m²/s`, `max_stroke = ±16 μm`**, and Catmull-Rom bicubic surface rendering.
+2. **Full 3D MIMO FIR `dynpsol` & Realized-OPD/Deficit Feedback in `mfilt`**: `modalfilter.c` ships `.comp.dynpsol.*` (`tests/test_12_dyn_psol.py`) and `dm01actual`/`dm01deficit` → `.comp.dmclip.*` anti-windup (`cacao` `3c4c2932`, `tests/test_10_dmpreshaper.py`).
+3. **Production 64×64 Zonal Pre-Shaper Synthesis**: `scripts/build-ao3k-zonal-preshaper.py` synthesizes the zonal MIMO OPD-space pre-shaper (`KMODE = 4` + `S_STAT` + `A_FWD`, deployed as `dm01_preshaper_k4_sstat.fits` across all 4 live `DEFAULT*` presets).
+4. **Dec 28 Modular C Splits & `milk` Engine Cleanup**: `measure_dyn_resp.c` and `factor_dyn_resp.c` were split into modular C units (`ab1a8bd2`), and `milk` dropped `MILK_NO_CLI` (`milkengine`, `03ca9a8d`).
 
 ---
 

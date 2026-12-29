@@ -105,7 +105,7 @@ def build_live_status_html(
 
   <h2 id="live-recent">Recent Completed Simulations</h2>
   <p>Most recent closed-loop runs discovered in <code>_work/</code> on the simulation host,
-  linked directly to their published 5-view reports when staged on this site.</p>
+  linked directly to their published multi-view reports when staged on this site.</p>
   <div class="table-wrap" data-sortable="1">
     <table id="live-recent-table">
       <thead>

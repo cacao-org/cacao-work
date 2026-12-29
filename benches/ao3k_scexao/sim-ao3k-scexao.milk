@@ -388,6 +388,8 @@ Options:
   --no-cmodes         Disable decoupled inner CMODES
   --cmodes-stage2     Also enable decoupled inner CMODES on Stage 2 (2 kHz)
   --no-cmodes-stage2  Disable CMODES on Stage 2
+  --cmodes-rot-int    Enable rotated-basis integrator update inside CMODES (default: OFF)
+  --no-cmodes-rot-int Disable rotated-basis integrator update inside CMODES (default)
   --cmodes-modes <n>  Inner rotated subspace size M_rot (max 256, def: ${CMODES_NBMODE})
   --cmodes-notch <n>  Max rotated channels eligible for AR(P) notch (def: ${CMODES_NBNOTCH})
   --cmodes-order <n>  AR(P) notch tap depth P (1..128, def: ${CMODES_ORDER})
@@ -398,8 +400,11 @@ Options:
   --cmodes-ar-reg <f> Relative trace ridge for AR(P) notch solve (def: ${CMODES_AR_REG})
   --cmodes-win <n>    Sliding telemetry window length [frames] (def: ${CMODES_WIN_FRAMES})
   --cmodes-min <n>    Min frames before first CMODES solve (def: ${CMODES_MIN_FRAMES})
+  --cmodes-min-swap <sec> Min dwell time [s] between CMODES basis swaps (def: ${CMODES_MIN_SWAP_SEC})
   --no-cmodes-notch   Disable inner AR(P) notch while keeping inner Q rotation
+  --cmodes-whiten     Enable bounded noise whitening in CMODES (default: OFF)
   --no-cmodes-whiten  Disable bounded noise whitening in CMODES (pure orthogonal Q)
+  --cmodes-psol-pca   Enable shrunk PSOL-PCA complement in CMODES (default: OFF)
   --no-cmodes-psol-pca Disable shrunk PSOL-PCA complement (rotate CL-PCA vibration modes only)
   --nbloop <int>      Hadamard RM averaging cycles per stage (default: ${NBLOOP})
   --selfrm-modes <n>  Max modes probed in selfRM (default: ${SELFRM_MODES})

@@ -13,8 +13,11 @@ Study conventions (no modulated pyramid, no classical normalized slopes):
         E_R(u, t) = A_0(u) + e_R(u)^T a(t),   E_I(u, t) = e_I(u)^T a(t)
         I(u, t)   = E_R(u, t)^2 + E_I(u, t)^2
     learned via Stage 1 Stein spectral initialization + Stage 2 Levenberg-Marquardt
-  - SCExAO science focal plane (`2.50 px / (lambda/D)`) + real 3.0 l/D Babinet Lyot coronagraph
-  - Real 30 s unmodulated 3-stage Subaru AO3k + SCExAO GPU HIL telemetry validation.
+  - SCExAO science focal plane (`2.50 px / (lambda/D)`) + real 170 um Nanoscribe IP-S
+    transparent cone-on-pedestal coronagraph (`1.82 lambda/D` radius @ f/28.33, `n_mft = 96`)
+  - Real 30 s unmodulated 3-stage live DEFAULT Subaru AO3k + SCExAO GPU HIL telemetry validation
+    (`ao3k_scexao_2stage_fourier_rnull_mopt`: Cal-FFT-GN R_null + Track-B dm-fourier + modalopt +
+    CMODES + closed-loop 20 mm reflective-Lyot LLOWFS).
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ from scipy.signal import lfilter
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ALGO_DIR = REPO_ROOT / "algo" / "wfspsf_hessian"
-DEFAULT_TELEM_DIR = REPO_ROOT / "_work" / "ao3k_scexao_2stage_opt_ttm1hz" / "telemetry"
+DEFAULT_TELEM_DIR = REPO_ROOT / "_work" / "ao3k_scexao_2stage_fourier_rnull_mopt" / "telemetry"
 DEFAULT_CACHE_DIR = REPO_ROOT / "_work" / "wfspsf_hessian_report" / "_cache"
 
 if str(ALGO_DIR) not in sys.path:
@@ -50,6 +53,7 @@ from .gric_local import (  # noqa: E402
 )
 from .scexao_optics import FastPCA, SCExAOOptics  # noqa: E402
 from .two_channel import (  # noqa: E402
+    _limit_blas_threads,
     benchmark_realtime_inference,
     fit_two_channel,
     predict_two_channel,
@@ -369,7 +373,7 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
     phi0_pup = b0_n @ n_modes
     e_pup0 = opt0.pamp.astype(np.complex128) * (1.0 + alpha0_pup) * np.exp(1j * phi0_pup)
 
-    # Exact E0-aligned analytic decomposition (Eqs. 2-5) on both PSF and real 3.0 l/D Lyot!
+    # Exact E0-aligned analytic decomposition (Eqs. 2-5) on both PSF and real 170 um IP-S Cone!
     dec_psf = opt0.e0_aligned_decomposition(m_modes, n_modes, e_pup0=e_pup0, use_lyot=False, return_matrices=False)
     dec_lyot = opt0.e0_aligned_decomposition(m_modes, n_modes, e_pup0=e_pup0, use_lyot=True, return_matrices=False)
 
@@ -824,7 +828,7 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
 
     # 1E. NEW Per-Pixel E0-Aligned Channel Decomposition (Eqs. 2-5): Rank-2 -> Rank-1 Residual S_perp!
     # Run isotropic joint complex excitation (K_m=20 amp + K_n=20 phase = 40 modes, static complex NCPA)
-    # on BOTH Subaru PSF and real SCExAO 3.0 l/D Lyot coronagraph, PLUS a pure-phase comparison (Eq. 7)!
+    # on BOTH Subaru PSF and real SCExAO 170 um IP-S cone coronagraph, PLUS a pure-phase comparison (Eq. 7)!
     km_ch, kn_ch = 20, 20
     k_ch = km_ch + kn_ch
     m_ch, n_ch = opt0.modes[:km_ch], opt0.modes[:kn_ch]
@@ -1104,9 +1108,19 @@ def run_scexao_unmod_study(cache_dir: Path) -> tuple[dict[str, Any], dict[str, n
             "pupil": "Subaru 7.95 m Nasmyth-IR (pup_diam=0.9375, cobs=0.307, 4 offset-V spiders @ +-51.75 deg)",
             "pyrwfs": "SCExAO Stage-2 Vis PyWFS (120x120, pad=2, pup_sep=0.50, gap=3.75 px, fstop=0.45)",
             "science_cam": "SCExAO 2.50 px/(lambda/D) MFT (+-11.6 lambda/D, 59x59)",
-            "coronagraph": "SCExAO H-band 3.0 l/D Babinet Lyot (lyot_outer=0.85, lyot_obs=0.38, spider_w=0.040)",
+            "coronagraph": (
+                "SCExAO H-band Nanoscribe IP-S cone-on-pedestal "
+                "(mode=cone_pedestal, fpm_preset=scexao_ips_170, D=170 um, r=1.82 l/D @ f/28.33, "
+                "h=7.37+6.0 um, apex=1.0 um, rough=7.5 nm, n_mft=96; "
+                "lyot_outer=0.85, lyot_obs=0.38, spider_w=0.040)"
+            ),
+            "fpm_preset": opt0.fpm_preset,
+            "fpm_diam_um": float(opt0.fpm_diam_um),
+            "fpm_rad_ld": float(opt0.fpm_rad_ld),
+            "fpm_rough_nm": float(opt0.fpm_rough_nm),
             "lyot_dl_peak": float(opt0.coro_dl.max()),
             "lyot_dl_dh_3p5_9": float(opt0.coro_dl[(r >= 3.5) & (r <= 9.0)].mean()),
+            "lyot_dl_dh_2p5_8": float(opt0.coro_dl[(r >= 2.5) & (r <= 8.0)].mean()),
             "static_complex_ncpa": {"amp_rms": 0.06, "phase_rms_rad": 0.12},
             "dynamic_complex_ratio": {"km_amp": km, "kn_phase": kn, "amp_to_phase_ratio": 0.5},
         },
@@ -1256,7 +1270,7 @@ def run_gric_local_study(opt0: SCExAOOptics) -> dict[str, Any]:
             "soft_top5": sc_s5,
         }
 
-    with ProcessPoolExecutor(max_workers=48) as pool:
+    with ProcessPoolExecutor(max_workers=48, initializer=_limit_blas_threads) as pool:
         # 1. Low-Order Kolmogorov + TT Breakdown Extension Scan (sigma_tot = 0.25..1.70 rad, SR 94% -> 20%, K=80)
         rng_lo = np.random.default_rng(21)
         m40 = opt0.modes[:40]
@@ -1449,9 +1463,9 @@ def run_scexao_unified_control_demo(cache_dir: Path) -> tuple[dict[str, Any], di
     joint amplitude (m_k) + phase (n_l) E0-aligned formalism (Eq. 18b):
       - Task A: 1-DM passive Newton cancellation of external NCPA + self-induced PyWFS bias
                 under joint dynamic phase (0.18 rad) + scintillation (0.08), with joint PSFR.
-      - Task B: Real SCExAO 3.0 l/D Lyot coronagraph with JOINT static Amplitude (8%) + Phase
-                (0.15 rad) NCPA + dynamic scintillation (6%) + phase (0.15 rad):
-                  (i)  1-DM (C_dm -> phase) digs one-sided D-shaped DH far below Lyot DL,
+      - Task B: Real SCExAO 170 um IP-S cone-on-pedestal coronagraph (1.82 l/D) with JOINT static
+                Amplitude (8%) + Phase (0.15 rad) NCPA + dynamic scintillation (6%) + phase (0.15 rad):
+                  (i)  1-DM (C_dm -> phase) digs one-sided D-shaped DH far below IP-S Cone DL,
                   (ii) 2-DM (C_dm = I, amp+phase) digs TWO-SIDED symmetric DH far below DL.
       - Task C: Physical SCExAO mod=0 optical gain g_opt(sigma_tot): compares phase-mode OG
                 roll-off vs. amplitude-mode OG, anchored passively from the focal plane.
@@ -1599,7 +1613,7 @@ def run_scexao_unified_control_demo(cache_dir: Path) -> tuple[dict[str, Any], di
         flush=True,
     )
 
-    # --- Task B: REAL SCExAO 3.0 l/D Lyot Coronagraph with JOINT Static Amp (8%) + Phase (0.15 rad) NCPA ---
+    # --- Task B: REAL SCExAO 170 um IP-S Cone-on-Pedestal (1.82 l/D) with JOINT Static Amp (8%) + Phase (0.15 rad) NCPA ---
     # Two-Channel Eq. (7b) passive control with ONLY 2,000 frames/iter (1 s @ 2 kHz, 145 params/px)!
     dh_modes = opt0.build_dh_fourier_modes(r_min=3.2, r_max=6.0, fx_min=2, k_max=36)
     k_b = len(dh_modes)  # 36 modes -> 72 joint [amp, phase] sensed modes!
@@ -1721,7 +1735,7 @@ def run_scexao_unified_control_demo(cache_dir: Path) -> tuple[dict[str, Any], di
         opt0, w_ref0_b, wgt0_b, r_joint0_b, 1e4, act_both=True, dh_mask=dh_2side, tag_prefix="dm2_"
     )
     print(
-        f"[scexao_ctrl] Task B Real 3l/D Lyot (DL={lyot_dl_dh:.2e}, static 8% amp + 0.15 rad phase @ 1e4 ph/fr): "
+        f"[scexao_ctrl] Task B IP-S 170um Cone (r={opt0.fpm_rad_ld:.2f} l/D, DL={lyot_dl_dh:.2e}, static 8% amp + 0.15 rad phase @ 1e4 ph/fr): "
         f"1-DM(1-side) {hist_b_1dm_1e4[0]['dh_static_contrast']:.2e}->{hist_b_1dm_1e4[-1]['dh_static_contrast']:.2e} "
         f"({lyot_dl_dh/hist_b_1dm_1e4[-1]['dh_static_contrast']:.1f}x below DL, R2={hist_b_1dm_1e4[-1]['dh_speckle_r2']:.3f}) | "
         f"2-DM(2-side) {hist_b_2dm_1e4[0]['dh_static_contrast']:.2e}->{hist_b_2dm_1e4[-1]['dh_static_contrast']:.2e} "
@@ -1806,6 +1820,8 @@ def run_scexao_unified_control_demo(cache_dir: Path) -> tuple[dict[str, Any], di
         "turb_rms_rad": 0.197,
         "k_modes_a": k_a,
         "k_modes_b": k_b,
+        "n_tr_b": n_tr_b,
+        "fpm_rad_ld": float(opt0.fpm_rad_ld),
         "lyot_dl_dh_contrast": lyot_dl_dh,
         "static_dh_ncpa_amp": 0.08,
         "static_dh_ncpa_phase": 0.15,
@@ -1921,6 +1937,22 @@ def run_real_telemetry_validation(telem_dir: Path = DEFAULT_TELEM_DIR) -> tuple[
     n_base = min(n_psf, len(wfs2_m) // 20, len(wfs1_m) // 10, len(ll_m) // 5) - 3
     sl_psf = slice(1, 1 + n_base)
 
+    # Physical simulation timestamps (col 4 of logshmim .txt is wall-clock logging time!)
+    phys_time_s = 30.0
+    manifest_p = telem_dir / "telemetry_manifest.json"
+    if manifest_p.is_file():
+        try:
+            phys_time_s = float(json.loads(manifest_p.read_text(encoding="utf-8")).get("phys_time_s", 30.0))
+        except Exception:
+            phys_time_s = 30.0
+    t_phys_10ms = (np.arange(n_psf, dtype=np.float64) + 0.5) * (phys_time_s / float(n_psf))
+
+    # Measure mean net ADU/px behind the IP-S cone coronagraph in 3-9.5 l/D at 10 ms exposure
+    y_coro_mean10 = cam_data["psf_nir_coro"]["y"][sl_psf].mean(0)
+    r_coro_10 = cam_data["psf_nir_coro"]["r_ld"]
+    coro_bias10 = float(np.percentile(y_coro_mean10, 1))
+    coro_net_3_9p5 = float((y_coro_mean10[(r_coro_10 >= 3.0) & (r_coro_10 < 9.5)] - coro_bias10).mean())
+
     # 3A. Lag scan (LLOWFS -> NIR, unmod WFS2 -> Vis)
     lags_ms = np.linspace(-8.0, 8.0, 33)
     lag_ll_lin, lag_ll_quad, lag_w2_lin, lag_w2_quad = [], [], [], []
@@ -1991,17 +2023,23 @@ def run_real_telemetry_validation(telem_dir: Path = DEFAULT_TELEM_DIR) -> tuple[
         x_w2e = _average_to_exposure(np.column_stack([w2_10_e, w1_10_e]), m_avg)
         x_str = _average_to_exposure(x_struct_10, m_avg)
         x_ful = _average_to_exposure(x_full_10, m_avg)
-        t_exp = cam_data["psf_vis_final"]["t"][sl_psf][: len(x_str) * m_avg].reshape(len(x_str), m_avg).mean(1)
+        t_exp = t_phys_10ms[sl_psf][: len(x_str) * m_avg].reshape(len(x_str), m_avg).mean(1)
+        # Sample-size-aware ridge scaling (prevents overfitting closed-loop LLOWFS terms at N_tr=104-209)
+        n_tr_eff = max(0.7 * float(len(x_str)), 1.0)
+        r_lin = max(0.10, 3.0 * float(x_lin.shape[1]) / n_tr_eff)
+        r_w2e = max(0.10, 3.0 * float(x_w2e.shape[1]) / n_tr_eff)
+        r_str = max(0.30, 3.0 * float(x_str.shape[1]) / n_tr_eff)
+        r_ful = max(0.30, 3.0 * float(x_ful.shape[1]) / n_tr_eff)
 
         for cname in ("psf_vis_final", "psf_nir_final", "psf_nir_coro"):
             y_exp = _average_to_exposure(cam_data[cname]["y"][sl_psf], m_avg)
             r_ld = cam_data[cname]["r_ld"]
             nside = cam_data[cname]["nside"]
 
-            p_lin, _, _, te_idx = _block_cv_r2(x_lin, y_exp, ridge=1e-2)
-            p_w2e, _, _, _ = _block_cv_r2(x_w2e, y_exp, ridge=1e-2)
-            p_str, p_str_all, _, _ = _block_cv_r2(x_str, y_exp, ridge=3e-2)
-            p_ful, _, _, _ = _block_cv_r2(x_ful, y_exp, ridge=8e-2)
+            p_lin, _, _, te_idx = _block_cv_r2(x_lin, y_exp, ridge=r_lin)
+            p_w2e, _, _, _ = _block_cv_r2(x_w2e, y_exp, ridge=r_w2e)
+            p_str, p_str_all, _, _ = _block_cv_r2(x_str, y_exp, ridge=r_str)
+            p_ful, _, _, _ = _block_cv_r2(x_ful, y_exp, ridge=r_ful)
 
             y_te = y_exp[te_idx]
             sst = hm.sse(y_te.mean(0)[None], y_te)
@@ -2066,7 +2104,8 @@ def run_real_telemetry_validation(telem_dir: Path = DEFAULT_TELEM_DIR) -> tuple[
                 xtr_r = np.column_stack([np.ones(n_r01), (x_str[:n_r01] - mu_r) / sd_r])
                 xte_r = np.column_stack([np.ones(len(x_str) - n_r01), (x_str[n_r01:] - mu_r) / sd_r])
                 g_r = xtr_r.T @ xtr_r
-                g_r[1:, 1:] += 0.10 * n_r01 * np.eye(x_str.shape[1])
+                r_xr = max(0.30, 3.0 * float(x_str.shape[1]) / max(float(n_r01), 1.0))
+                g_r[1:, 1:] += r_xr * n_r01 * np.eye(x_str.shape[1])
                 w_r = np.linalg.solve(g_r, xtr_r.T @ y_exp[:n_r01])
                 p_r2 = xte_r @ w_r
                 y_r2 = y_exp[n_r01:]
@@ -2077,6 +2116,8 @@ def run_real_telemetry_validation(telem_dir: Path = DEFAULT_TELEM_DIR) -> tuple[
     print(f"[real_telemetry] Done in {time.time() - t0:.1f}s", flush=True)
     meta = {
         "telemetry_source": str(telem_dir),
+        "phys_time_s": float(phys_time_s),
+        "coro_10ms_net_adu_3_9p5": float(coro_net_3_9p5),
         "best_lag_llowfs_ms": best_lag_ll,
         "best_lag_wfs2_ms": best_lag_w2,
         "lag_scan": {
@@ -2105,8 +2146,8 @@ def run_all_experiments(
     force: bool = False,
 ) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
     cache_dir.mkdir(parents=True, exist_ok=True)
-    meta_path = cache_dir / "wfspsf_scexao_cache.json"
-    arr_path = cache_dir / "wfspsf_scexao_arrays.npz"
+    meta_path = cache_dir / "wfspsf_scexao_ips170_cache.json"
+    arr_path = cache_dir / "wfspsf_scexao_ips170_arrays.npz"
 
     if not force and meta_path.is_file() and arr_path.is_file():
         meta = json.loads(meta_path.read_text(encoding="utf-8"))

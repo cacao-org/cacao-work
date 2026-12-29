@@ -18,7 +18,15 @@ from ..constants import (
     VIDEO_EXTS,
     friendly_figure_caption,
 )
-from ..extractors.common import human_bytes
+from ..extractors.common import (
+    human_bytes,
+    is_default_bright_simulation_meta,
+    is_default_bright_slow_simulation_meta,
+    is_default_f_simulation_meta,
+    is_default_simulation_meta,
+    is_default_slow_simulation_meta,
+    is_stage1_simulation_meta,
+)
 from ..markdown.context import RenderContext
 from ..markdown.parser import render_figure_block
 
@@ -91,6 +99,54 @@ def render_default_sim_badge(
     return f'<span class="{cls}" title="{html.escape(title, quote=True)}">{lbl}</span>'
 
 
+def render_default_bright_sim_badge(
+    *,
+    compact: bool = False,
+    tiny: bool = False,
+    title: str = "DEFAULT-BRIGHT standard preset (m=6 bright star, 1x wind, Cal-FFT-GN R_null)",
+) -> str:
+    """Render a high-visibility DEFAULT-BRIGHT badge for the bright-star standard preset."""
+    cls = "default-f-sim-badge default-bright-sim-badge"
+    if tiny:
+        cls += " default-f-sim-badge-xs"
+    elif compact:
+        cls += " default-f-sim-badge-sm"
+    lbl = "DEFAULT-BRIGHT" if tiny else "&#9733; DEFAULT-BRIGHT"
+    return f'<span class="{cls}" title="{html.escape(title, quote=True)}">{lbl}</span>'
+
+
+def render_default_slow_sim_badge(
+    *,
+    compact: bool = False,
+    tiny: bool = False,
+    title: str = "DEFAULT-SLOW standard preset (m=8 star, 0.05x slow wind, Cal-FFT-GN R_null)",
+) -> str:
+    """Render a high-visibility DEFAULT-SLOW badge for the slow-wind standard preset."""
+    cls = "stage1-sim-badge default-slow-sim-badge"
+    if tiny:
+        cls += " stage1-sim-badge-xs"
+    elif compact:
+        cls += " stage1-sim-badge-sm"
+    lbl = "DEFAULT-SLOW" if tiny else "&#9733; DEFAULT-SLOW"
+    return f'<span class="{cls}" title="{html.escape(title, quote=True)}">{lbl}</span>'
+
+
+def render_default_bright_slow_sim_badge(
+    *,
+    compact: bool = False,
+    tiny: bool = False,
+    title: str = "DEFAULT-BRIGHT-SLOW standard preset (m=6 bright star, 0.05x slow wind)",
+) -> str:
+    """Render a high-visibility DEFAULT-BRIGHT-SLOW badge for the bright + slow preset."""
+    cls = "default-f-sim-badge default-bright-slow-sim-badge"
+    if tiny:
+        cls += " default-f-sim-badge-xs"
+    elif compact:
+        cls += " default-f-sim-badge-sm"
+    lbl = "DEFAULT-BRIGHT-SLOW" if tiny else "&#9733; DEFAULT-BRIGHT-SLOW"
+    return f'<span class="{cls}" title="{html.escape(title, quote=True)}">{lbl}</span>'
+
+
 def render_default_f_sim_badge(
     *,
     compact: bool = False,
@@ -121,6 +177,28 @@ def render_stage1_sim_badge(
         cls += " stage1-sim-badge-sm"
     lbl = "STAGE 1" if tiny else "&#9733; STAGE 1"
     return f'<span class="{cls}" title="{html.escape(title, quote=True)}">{lbl}</span>'
+
+
+def render_standard_sim_badge(
+    meta: dict[str, object],
+    *,
+    compact: bool = False,
+    tiny: bool = False,
+) -> str:
+    """Render the appropriate maintained-preset badge for meta, or '' if non-standard."""
+    if is_default_simulation_meta(meta):
+        return render_default_sim_badge(compact=compact, tiny=tiny)
+    if is_default_bright_simulation_meta(meta):
+        return render_default_bright_sim_badge(compact=compact, tiny=tiny)
+    if is_default_slow_simulation_meta(meta):
+        return render_default_slow_sim_badge(compact=compact, tiny=tiny)
+    if is_default_bright_slow_simulation_meta(meta):
+        return render_default_bright_slow_sim_badge(compact=compact, tiny=tiny)
+    if is_default_f_simulation_meta(meta):
+        return render_default_f_sim_badge(compact=compact, tiny=tiny)
+    if is_stage1_simulation_meta(meta):
+        return render_stage1_sim_badge(compact=compact, tiny=tiny)
+    return ""
 
 
 def render_domain_badge(

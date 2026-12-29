@@ -294,6 +294,12 @@ def write_report_outputs(
             "DM Spatial-Cutoff & Boiling Regimes",
         ],
         "referenced_simulations": [
+            "ao3k_scexao_2stage_fourier_rnull_mopt",
+            "default-bright",
+            "default-slow",
+            "default-bright-slow",
+        ],
+        "archived_simulations": [
             "ao3k_scexao_s08_realistic_mod3",
             "ao3k_scexao_pyrwfs_windlayers_fresnel",
             "ao3k_stg1_opt_unmod_v2",
@@ -576,12 +582,14 @@ Translating the physical `l₀ = 5 mm` Maunakea (`0.80"` seeing, `τ₀ = {atm['
    Effect 2 (Step DM on 64×64 modes):      σ_DM,64  [nm]  ≈ {dm64['theory']['dm_asymptote_coeff_nm_hz']:.0f} / f_DM      ({dm64_1k_dm:.2f} nm @ 1 kHz, {dm64_2k_dm:.2f} nm @ 2 kHz, {dm64['theory']['dm_asymptote_coeff_nm_hz']/8000.0:.2f} nm @ 8 kHz)
    Effect 1 (WFS Lin on 64×64 modes):      σ_WFS,64 [nm]  ≈ {dm64['theory']['wfs_asymptote_coeff_nm_hz2']:.0f} / f_WFS²  ({dm64_1k_wfs:.2f} nm @ 1 kHz, {dm64_2k_wfs:.2f} nm @ 2 kHz)
    ```
-3. **Implications for Subaru AO3k (`1 kHz` WFS, `8 kHz` DM) & SCExAO (`2 kHz` WFS/DM)**:
+3. **Implications for Subaru AO3k (`1 kHz` WFS / `2 kHz` Pre-Shaper, `8 kHz` Bench Sub-Stepping) & SCExAO (`2 kHz` WFS/DM)**:
+   - **Clarifying `8 kHz` Bench Sub-Stepping vs. Real DM Actuation Rates**: In `ao3k_scexao.bench`, **`8 kHz` (`master_hz = 2000 × oversample = 4`, `dt = 125 μs`) is the fused GPU optical-bench physics sub-stepping clock** (integrating the DM plate PDE, hardware FIFO delays, and sub-frame WFS exposures). In production, **Stage-1 AO3k DM1 runs a `1 kHz` AO loop feeding a `2 kHz` zonal MIMO OPD-space anti-vibration pre-shaper (`dm01_preshaper_k4_sstat.fits`, `KMODE = 4` + `S_STAT` + `A_FWD`) into the refitted `f₀ = 1,355 Hz` ALPAO 64×64 plate PDE**, while **Stage-2 SCExAO runs `2 kHz` WFS/DM** (`τ = 60 μs` MEMS).
    - **Telemetry & Post-Processing PSF Reconstruction (Effect 1)**: A noiseless `1 kHz` WFS linearly interpolated in post-processing fits the temporal evolution of all `64×64` DM-scale modes to **`{dm64_1k_wfs:.2f} nm` RMS** (`{wfs_1k_5mm:.2f} nm` including unresolved high-`k` eddies down to `l₀ = 5 mm`), corresponding to **`< 0.03%` H-band Strehl error** and **`< 10⁻¹⁰` dark-hole contrast error**. Even at `500 Hz`, linear interpolation captures DM-scale evolution to `{dm64_th['wfs_lin'][ti[500]]:.2f} nm` (`< 0.01%` H-band Strehl).
-   - **DM Update Rate & Multi-Rate Predictive Control (Effect 2)**:
+   - **DM Update Rate, Realized PSOL Latency & Predictive Control (Effect 2)**:
      - At `1 kHz`, pure step-DM discretization (`{dm_1k_5mm:.2f} nm` full / `{dm64_1k_dm:.2f} nm` DM-scale) costs only **`{_strehl_loss_pct(dm_1k_5mm, 1650.0):.2f}%` H-band Strehl** (`{_strehl_loss_pct(dm_1k_5mm, 750.0):.2f}%` Vis) and **`{((2.0*math.pi*dm64_1k_dm/1650.0)**2)/2560.0:.1e}`** H-band raw contrast — **nearly `10×` lower variance than 1 frame of causal servo lag (`{lag1_1k_l0:.1f} nm`)**.
-     - Pushing the DM to **`2 kHz`** (SCExAO) drops DM-scale step discretization to `{dm64_2k_dm:.2f} nm` (`ΔC ≈ {((2.0*math.pi*dm64_2k_dm/1650.0)**2)/2560.0:.1e}` in H-band, `{_strehl_loss_pct(th5['wfe_nm']['dm_opt'][ti[2000]], 750.0):.2f}%` Vis Strehl loss); pushing a multi-rate / pre-shaped DM to **`8 kHz`** (`ao3k_scexao.bench` internal clock) collapses step discretization to **`{dm64['theory']['dm_asymptote_coeff_nm_hz']/8000.0:.2f} nm`** (`ΔC ≈ {((2.0*math.pi*(dm64['theory']['dm_asymptote_coeff_nm_hz']/8000.0)/1650.0)**2)/2560.0:.1e}`), making time discretization completely negligible even for `10⁻⁸` extreme-AO coronagraphy!
-     - Because optimal zero-lag step discretization is **`9.7×` smaller in variance than 1-frame lag** (and **`~36×` smaller than 2-frame lag**), **closing the predictive-control / latency gap yields far larger returns than simply increasing hardware step rate** until residual lag drops well below `0.5` frames — at which point either higher DM update rate (`f_DM ≈ 2× f_WFS` or `8 kHz` multi-rate upsampling) or continuous ramp / lead-compensated actuation unlocks the remaining factor of `2.9×`–`200×` variance reduction.
+     - Pushing DM actuation to **`2 kHz`** (Stage-1 pre-shaper & Stage-2 SCExAO) drops DM-scale step discretization to `{dm64_2k_dm:.2f} nm` (`ΔC ≈ {((2.0*math.pi*dm64_2k_dm/1650.0)**2)/2560.0:.1e}` in H-band, `{_strehl_loss_pct(th5['wfe_nm']['dm_opt'][ti[2000]], 750.0):.2f}%` Vis Strehl loss); theoretical `8 kHz` step discretization (matching the GPU bench clock) would fall to **`{dm64['theory']['dm_asymptote_coeff_nm_hz']/8000.0:.2f} nm`** (`ΔC ≈ {((2.0*math.pi*(dm64['theory']['dm_asymptote_coeff_nm_hz']/8000.0)/1650.0)**2)/2560.0:.1e}`).
+     - In the live `DEFAULT*` production simulations, realized closed-loop PSOL latencies are **`2.56 fr`** on Stage 1 (`1 kHz`) and **`2.20–2.22 fr`** on Stage 2 (`2 kHz`) — well inside the latency-dominated regime where optimal zero-lag step discretization is `9.7×–36×` smaller in variance than 1–2 frames of lag, so **predictive control (`Block-EOF` + `selflearn` + `CMODES`) yields far larger returns than raw step-rate increases** until residual lag drops well below `0.5` frames.
+   - **Slow-Wind (`--disturb-speed 0.05`) & 5-Anchor Rytov Production Presets**: Global disturbance speed scaling (`--disturb-speed`) powers the `0.05×` slow-wind presets ([DEFAULT-SLOW](../default-slow/index.html), [DEFAULT-BRIGHT-SLOW](../default-bright-slow/index.html)), expanding `τ₀` by `20×` relative to `1×` wind ([DEFAULT](../ao3k_scexao_2stage_fourier_rnull_mopt/index.html), [DEFAULT-BRIGHT](../default-bright/index.html)). All four `DEFAULT*` presets also run with the 5-anchor multi-λ Fourier Rytov defaults (`atmturb_fresnel = 2`, `0.65–1.85 μm`), consistent with Section 4's phase-to-amplitude conversion findings.
 
 ---
 

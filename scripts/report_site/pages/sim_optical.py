@@ -15,7 +15,15 @@ from ..constants import (
     LOOP_CALIB_IMAGES,
     PYRWFS_IMAGES,
 )
-from ..extractors.common import load_json_safe
+from ..extractors.common import (
+    is_default_bright_simulation_meta,
+    is_default_bright_slow_simulation_meta,
+    is_default_f_simulation_meta,
+    is_default_simulation_meta,
+    is_default_slow_simulation_meta,
+    is_stage1_simulation_meta,
+    load_json_safe,
+)
 from ..markdown.context import RenderContext
 from ..markdown.parser import convert_markdown_to_html
 from ..markdown.sim_split import (
@@ -393,6 +401,22 @@ def build_sim_optical_html(
     if explorer_data.get("contrast_table"):
         tabs.append(("coro", "Coronagraph Contrast"))
     if tabs:
+        run_metas = hierarchy.get("run_metas") or []
+        base_opts = ['<option value="none">None</option>']
+        for bval, blbl, bpred in (
+            ("default", "Overlay DEFAULT", is_default_simulation_meta),
+            ("default_bright", "Overlay DEFAULT-BRIGHT", is_default_bright_simulation_meta),
+            ("default_slow", "Overlay DEFAULT-SLOW", is_default_slow_simulation_meta),
+            (
+                "default_bright_slow",
+                "Overlay DEFAULT-BRIGHT-SLOW",
+                is_default_bright_slow_simulation_meta,
+            ),
+            ("default_f", "Overlay DEFAULT-F", is_default_f_simulation_meta),
+            ("stage1", "Overlay STAGE 1", is_stage1_simulation_meta),
+        ):
+            if any(isinstance(m, dict) and bpred(m) for m in run_metas):
+                base_opts.append(f'<option value="{bval}">{blbl}</option>')
         t_btns = "".join(
             f'<button type="button" class="chip-btn{" active" if i == 0 else ""}" '
             f'data-opt-tab="{k}">{l}</button>'
@@ -417,12 +441,7 @@ def build_sim_optical_html(
             '<button type="button" class="tristate-btn" data-opt-domain="fft">PSD (FFT)</button>'
             "</div>"
             '<label class="eof-pf-ctrl-label" for="opt-baseline-sel">Baseline:'
-            '<select class="select-input" id="opt-baseline-sel">'
-            '<option value="none">None</option>'
-            '<option value="default">Overlay DEFAULT</option>'
-            '<option value="default_f">Overlay DEFAULT-F</option>'
-            '<option value="stage1">Overlay STAGE 1</option>'
-            "</select></label>"
+            f'<select class="select-input" id="opt-baseline-sel">{"".join(base_opts)}</select></label>'
             '<button type="button" class="btn-sm hidden" id="opt-reset-zoom">Reset Zoom</button>'
             '<button type="button" class="btn-sm" id="opt-export-png" title="Download PNG snapshot">PNG</button>'
             '<button type="button" class="btn-sm" id="opt-export-csv" title="Export visible window as CSV">CSV</button>'

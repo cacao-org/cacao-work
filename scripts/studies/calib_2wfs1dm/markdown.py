@@ -260,9 +260,17 @@ def write_outputs(
             "Stage-2/Stage-3 Transient Diagnosis",
         ],
         "referenced_simulations": [
+            "ao3k_scexao_2stage_fourier_rnull_mopt",
+            "default-bright",
+            "default-slow",
+            "default-bright-slow",
+        ],
+        "archived_simulations": [
             "ao3k_scexao_calib2wfs1dm",
             "ao3k_scexao_lowfs_closed",
             "ao3k_scexao_lowfs_open",
+            "ao3k_scexao_unmod12_mh8_opt",
+            "ao3k_scexao_s08_realistic_mod3",
         ],
         "nav_label": "2-WFS/1-DM Calibration Report",
         "button_label": "Read 2-WFS/1-DM Calibration Report",
@@ -563,12 +571,12 @@ def write_outputs(
         f"LLOWFS (`500 Hz` Stage-3 Zernikes on `dm02disp04`); {star_txt}",
         "- **Calibration engine**: `milk-mltools` (`mlt.sysid`, `mlt.tlmsync .mode=expint`, "
         f"`mlt_arfit`, `mlt_firfilt`, `mlt.calib2wfs1dm`) — {cli_txt}",
-        "- **Companion live run**: [ao3k_scexao_calib2wfs1dm]"
-        "(../ao3k_scexao_calib2wfs1dm/index.html) ("
-        "[Config](../ao3k_scexao_calib2wfs1dm/config.html) · "
-        "[Optical](../ao3k_scexao_calib2wfs1dm/optical.html) · "
-        "[Runtime](../ao3k_scexao_calib2wfs1dm/runtime.html) · "
-        "[How to Run](../ao3k_scexao_calib2wfs1dm/how_to_run.html)) | "
+        "- **Current live 2-stage production runs (Dec 2026)**: "
+        "[ao3k_scexao_2stage_fourier_rnull_mopt (`DEFAULT`, m=8)]"
+        "(../ao3k_scexao_2stage_fourier_rnull_mopt/index.html) · "
+        "[default-bright (`DEFAULT-BRIGHT`, m=6)](../default-bright/index.html) · "
+        "[default-slow](../default-slow/index.html) · "
+        "[default-bright-slow](../default-bright-slow/index.html) | "
         "**Predictive control study**: "
         "[predictive_control_report](../predictive_control_report/index.html)",
         "",
@@ -576,6 +584,21 @@ def write_outputs(
         "simulator driving the real CACAO control software. No telescope data are used. "
         "\"On-sky\" below means *simulated closed-loop operation through turbulence*, as opposed "
         "to the turbulence-free calibration.",
+        "",
+        "> **Codebase Evolution Update (Dec 2026): Shipped `ivdiff` 2SLS Default, Stage-2 "
+        "`H_eff`, and Live `mlt.apply2wfs1dm`**",
+        "> - **Default Estimator Upgraded to `ivdiff` 2SLS (`milk-mltools` `a0126b0`, "
+        "`3b4146d`)**: `mltools/sysid_iv.{h,c}` and `mltools/sysid_unit.c` now ship "
+        "**Differenced Lagged-A Two-Stage Least Squares (`.method=\"ivdiff\"`)** as the default "
+        "estimator (superseding legacy `AR(p)` `W(z)` and the planned Frequency-Domain upgrade "
+        "below) together with a calibrated Stage-2 DM dynamics kernel `H_eff`.",
+        "> - **Live Closed-Loop Application (`tests/test_14_calib2wfs1dm_live.py`)**: "
+        "`mlt.apply2wfs1dm` in `mltools/commands.d/mltools.bash` applies calibrated Stage-2 "
+        "optical gain (`mWFSfact`) and offload matrices in live closed loop.",
+        "> - **`DEFAULT*` (`Cal-FFT-GN`) Presets**: Under `Cal-FFT-GN`, `LIVE_2WFS1DM_SEC=0` "
+        "because `pyWFSfft` emits analytical `wfsRecGain` and `wfsRecVar` natively every frame; "
+        "`mlt.calib2wfs1dm` / `mlt.apply2wfs1dm` remains active for linear-MVM runs "
+        "(`--preset DEFAULT-MVM`) and blind `DM2 → DM1` offload auditing.",
         "",
         "> **Key takeaway**: With the shipped `AR(4)` whitening `W(z)`, passive closed-loop "
         "telemetry recovers the median Stage-2 optical gain `diag(Mdb)` to within "
@@ -987,16 +1010,23 @@ def write_outputs(
         "comparison (including per-mode errors and reference spread), and provenance",
         "- [calib_2wfs1dm_comparison.csv](calib_2wfs1dm_comparison.csv) — tabular benchmark of "
         "unwhitened OLS, `AR(4)` `W(z)`, and the exact-window frequency-domain estimator",
-        "- Individual simulation reports: "
-        "[ao3k_scexao_lowfs_open](../ao3k_scexao_lowfs_open/index.html) "
-        "([How to Run](../ao3k_scexao_lowfs_open/how_to_run.html)) | "
-        "[ao3k_scexao_lowfs_closed](../ao3k_scexao_lowfs_closed/index.html) "
-        "([How to Run](../ao3k_scexao_lowfs_closed/how_to_run.html)) | "
-        "[ao3k_scexao_calib2wfs1dm](../ao3k_scexao_calib2wfs1dm/index.html) ("
-        "[Config](../ao3k_scexao_calib2wfs1dm/config.html) · "
-        "[Optical](../ao3k_scexao_calib2wfs1dm/optical.html) · "
-        "[Runtime](../ao3k_scexao_calib2wfs1dm/runtime.html) · "
-        "[How to Run](../ao3k_scexao_calib2wfs1dm/how_to_run.html))",
+        "- Current live two-stage production simulation reports: "
+        "[ao3k_scexao_2stage_fourier_rnull_mopt (`DEFAULT`)]"
+        "(../ao3k_scexao_2stage_fourier_rnull_mopt/index.html) ("
+        "[Config](../ao3k_scexao_2stage_fourier_rnull_mopt/config.html) · "
+        "[Optical](../ao3k_scexao_2stage_fourier_rnull_mopt/optical.html) · "
+        "[Runtime](../ao3k_scexao_2stage_fourier_rnull_mopt/runtime.html) · "
+        "[How to Run](../ao3k_scexao_2stage_fourier_rnull_mopt/how_to_run.html)) | "
+        "[default-bright (`DEFAULT-BRIGHT`)](../default-bright/index.html) ("
+        "[Config](../default-bright/config.html) · "
+        "[Optical](../default-bright/optical.html) · "
+        "[Runtime](../default-bright/runtime.html) · "
+        "[How to Run](../default-bright/how_to_run.html)) | "
+        "[default-slow](../default-slow/index.html) | "
+        "[default-bright-slow](../default-bright-slow/index.html)",
+        "- Archived Nov-2026 legacy study runs (retired from catalog): "
+        "`ao3k_scexao_lowfs_open`, `ao3k_scexao_lowfs_closed`, `ao3k_scexao_calib2wfs1dm`, "
+        "`ao3k_scexao_unmod12_mh8_opt`, `ao3k_scexao_s08_realistic_mod3`",
         "",
     ]
     (out_dir / "REPORT.md").write_text("\n".join(md_lines), encoding="utf-8")

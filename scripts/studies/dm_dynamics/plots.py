@@ -294,7 +294,7 @@ def render_side_by_side_video_and_sheet(
             "-pix_fmt",
             "yuv420p",
             "-crf",
-            "21",
+            "23",
             "-movflags",
             "+faststart",
             str(sbs_mp4),
@@ -585,7 +585,7 @@ def render_dm_shape_vs_deriv_media(
             "-pix_fmt",
             "yuv420p",
             "-crf",
-            "20",
+            "23",
             "-movflags",
             "+faststart",
             str(vid_mp4),
@@ -680,11 +680,13 @@ def render_dm_shape_vs_deriv_media(
         raise RuntimeError(f"ffmpeg failed ({rc}): {err_b.decode('utf-8', 'ignore')}")
 
     # Render 4x6 High-Res Contact Sheet comparing DM Shape vs 1 ms Derivative across 6 key epochs
+    w_overshoot_pct = (w_peak_nm / max(w_dc_peak_nm, 1e-6) - 1.0) * 100.0
+    far_22 = next((s["shape_far_max_nm"] for s in shape_samples if abs(s["dt_ms"] - 2.2) < 1e-6), 0.0)
     sheet_times = [0.25, 1.0, 2.2, 4.1, 7.1, 11.5]
     sheet_notes = [
-        "Overshoot (+29%)",
+        f"Overshoot ({w_overshoot_pct:+.0f}%)",
         "1st Ring Detach",
-        "Peak Wave (21 nm)",
+        f"Peak Wave ({far_22:.0f} nm)",
         "Rim Reflection",
         "Interference",
         "Conjugate Focus",
@@ -760,6 +762,7 @@ def render_dm_shape_vs_deriv_media(
         "shape_duration_s": round(n_frames_out / fps, 1),
         "w_peak_nm": w_peak_nm,
         "w_dc_peak_nm": w_dc_peak_nm,
+        "w_overshoot_pct": w_overshoot_pct,
         "w_lim_1x_nm": w_lim_1x,
         "w_lim_50x_nm": w_lim_50x,
         "d_lim_1x_nm": d_lim_1x,
@@ -884,8 +887,17 @@ def render_physics_diagnostics_2x2(
     far_rms = np.std(far_vals, axis=1)
 
     t_abs_ms = ((np.arange(n_total) - fr_poke) / rate_hz) * 1e3
-    poke_surf_nm = surf_nm[:, int(round(py_wf)), int(round(px_wf))]
+    iy_p, ix_p = int(round(py_wf)), int(round(px_wf))
+    poke_surf_nm = surf_nm[:, iy_p, ix_p]
     dc_val = float(np.mean(poke_surf_nm[-20:]))
+    w_dc_2d = np.mean(surf_nm[-20:], axis=0)
+    nb_vals = [
+        w_dc_2d[iy_p, min(nwf - 1, ix_p + 4)],
+        w_dc_2d[iy_p, max(0, ix_p - 4)],
+        w_dc_2d[min(nwf - 1, iy_p + 4), ix_p],
+        w_dc_2d[max(0, iy_p - 4), ix_p],
+    ]
+    static_nb_pct = 100.0 * float(np.mean(nb_vals)) / max(dc_val, 1e-6)
     poke_norm = poke_surf_nm / max(dc_val, 1e-6)
     peak_overshoot_pct = (float(np.max(poke_norm)) - 1.0) * 100.0
 
@@ -915,6 +927,21 @@ def render_physics_diagnostics_2x2(
     gamma_k = g0 + g2 * (lam_disc * pitch_m**2)
     tau_k_ms = 1e3 / gamma_k
 
+    cmp = wave_c / pitch_m
+    betap = beta / (pitch_m**2)
+    omega_max_rads = float(np.sqrt(w0**2 + 8.0 * cmp**2 + 64.0 * betap**2))
+    gamma_max_s = float(g0 + 8.0 * g2)
+    nsub_8khz = int(np.ceil(max(125e-6 * omega_max_rads / 1.15, 125e-6 * gamma_max_s / 0.45)))
+    nsub_2khz = int(np.ceil(max(500e-6 * omega_max_rads / 1.15, 500e-6 * gamma_max_s / 0.45)))
+
+    k_emp = np.array([4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16], dtype=float)
+    f_emp_khz = np.array([1.419, 1.484, 1.484, 1.548, 1.613, 1.677, 1.806, 2.194, 2.323, 2.452, 2.581, 2.710])
+    k_emp_m = 2.0 * np.pi * k_emp / diam_m
+    lam_emp = 4.0 * np.sin(0.5 * k_emp_m * pitch_m) ** 2 / (pitch_m**2)
+    f_mod_emp_khz = np.sqrt(w0**2 + (wave_c**2) * lam_emp + (beta**2) * (lam_emp**2)) / (2.0 * np.pi * 1e3)
+    disp_rms_hz = float(np.sqrt(np.mean(((f_mod_emp_khz - f_emp_khz) * 1e3) ** 2)))
+    v_ray_ms = float(np.interp(10.0, cyc_pup, om_plate / np.maximum(k_m, 1e-6)))
+
     plt.rcParams.update(
         {
             "font.size": 9.5,
@@ -941,8 +968,8 @@ def render_physics_diagnostics_2x2(
     ax.axhline(s_poke_mm, color="#f59e0b", ls="--", lw=1.1, label=f"Poke ({s_poke_mm:+.1f} mm)")
     ax.axhline(-46.5, color="#334155", ls=":", lw=1.0)
     ax.axhline(46.5, color="#334155", ls=":", lw=1.0, label="Free circular rim (±48 mm)")
-    t_ray = np.linspace(0.0, 2.8, 40)
-    ax.plot(t_ray, s_poke_mm + 24.0 * t_ray, color="#10b981", ls="-.", lw=1.4, label="~24 m/s phase crest")
+    t_ray = np.linspace(0.0, min(3.8, (46.5 - s_poke_mm) / max(v_ray_ms, 1.0)), 40)
+    ax.plot(t_ray, s_poke_mm + v_ray_ms * t_ray, color="#10b981", ls="-.", lw=1.4, label=f"~{v_ray_ms:.0f} m/s phase crest")
     ax.set_title("(a) Space–Time Facesheet Ripple Propagation (1 ms Boxcar-Diff Slice)")
     ax.set_xlabel("Time after poke [ms]")
     ax.set_ylabel("Position along poke diameter [mm]")
@@ -988,9 +1015,7 @@ def render_physics_diagnostics_2x2(
     ins.legend(loc="lower right", fontsize=6.6, framealpha=0.92)
 
     ax = axes[1, 0]
-    k_emp = np.array([4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16], dtype=float)
-    f_emp_khz = np.array([1.419, 1.484, 1.484, 1.548, 1.613, 1.677, 1.806, 2.194, 2.323, 2.452, 2.581, 2.710])
-    l1 = ax.plot(cyc_pup, f_plate_khz, color="#2563eb", lw=2.1, label="Model f(k) [kHz]")
+    l1 = ax.plot(cyc_pup, f_plate_khz, color="#2563eb", lw=2.1, label=f"Model f(k) [kHz] (RMS={disp_rms_hz:.1f} Hz)")
     l2 = ax.plot(cyc_pup, f_mem_khz, color="#64748b", ls="--", lw=1.3, label="Membrane-only (β=0)")
     sc = ax.scatter(k_emp, f_emp_khz, color="#0f172a", marker="D", s=26, zorder=5, label="LepICSaBL-E empirical |F(k,f)|²")
     ax.axhline(1.0, color="#94a3b8", ls=":", lw=1.0, label="1 ms boxcar nulls (1, 2 kHz)")
@@ -1038,7 +1063,7 @@ def render_physics_diagnostics_2x2(
     ax.set_yticks(y_pos)
     ax.set_yticklabels(labels)
     ax.invert_yaxis()
-    ax.set_xlabel("Per-tick latency (ALPAO plate at 8 kHz / 4× ovs, dt = 125 μs, nsub = 5) [μs]")
+    ax.set_xlabel("Per-tick latency (ALPAO plate at 8 kHz / 4× ovs, dt = 125 μs) [μs]")
     ax.set_title("(d) DM Engine Latency: ALPAO 64×64 Plate PDE vs. MEMS 50×50 RC")
     ax.set_xlim(0.0, max(max(cpu_us) * 1.45, 360.0))
     ax.legend(loc="upper right", framealpha=0.92)
@@ -1057,6 +1082,14 @@ def render_physics_diagnostics_2x2(
     return {
         "poked_dc_surf_nm": dc_val,
         "poked_overshoot_pct": peak_overshoot_pct,
+        "static_nb_pct": static_nb_pct,
+        "disp_rms_hz": disp_rms_hz,
+        "omega_max_rads": omega_max_rads,
+        "nsub_8khz": nsub_8khz,
+        "nsub_2khz": nsub_2khz,
+        "f_k8_hz": float(np.interp(8.0, cyc_pup, f_plate_khz * 1e3)),
+        "f_k12_hz": float(np.interp(12.0, cyc_pup, f_plate_khz * 1e3)),
+        "f_k16_hz": float(np.interp(16.0, cyc_pup, f_plate_khz * 1e3)),
         "vg_5cpup_ms": float(np.interp(5.0, cyc_pup, vg_ms)),
         "vg_15cpup_ms": float(np.interp(15.0, cyc_pup, vg_ms)),
         "f_nyquist_khz": float(f_plate_khz[-1]),

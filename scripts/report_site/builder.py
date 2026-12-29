@@ -56,6 +56,7 @@ from .extractors import (
     parse_utc_timestamp,
 )
 from .markdown import RenderContext, convert_markdown_to_html, split_simulation_markdown
+from .media_opt import default_media_cache_dir, stage_and_optimize_asset
 from .pages import (
     build_algorithm_detail_html,
     build_algorithms_index_html,
@@ -88,21 +89,37 @@ def stage_assets(
     report_dir: Path,
     out_slug_dir: Path,
     include_fits: bool,
+    *,
+    optimize_media: bool = True,
+    media_cache_dir: Path | None = None,
 ) -> list[Path]:
-    """Recreate <site-dir>/public/<slug>/ and copy eligible report artifacts."""
+    """Recreate <site-dir>/public/<slug>/ and copy/optimize eligible report artifacts."""
     if out_slug_dir.exists():
         shutil.rmtree(out_slug_dir)
     out_slug_dir.mkdir(parents=True, exist_ok=True)
     allowed = set(ASSET_EXTS)
     if include_fits:
         allowed.add(".fits")
+    cache_dir = (
+        media_cache_dir
+        if media_cache_dir is not None
+        else (default_media_cache_dir(out_slug_dir) if optimize_media else None)
+    )
     staged: list[Path] = []
     for item in sorted(report_dir.iterdir(), key=lambda p: p.name.lower()):
         if not item.is_file() or item.name == "report_meta.json":
             continue
         if item.suffix.lower() in allowed:
             dest = out_slug_dir / item.name
-            shutil.copy2(item, dest)
+            if optimize_media:
+                stage_and_optimize_asset(
+                    item,
+                    dest,
+                    optimize_media=True,
+                    cache_dir=cache_dir,
+                )
+            else:
+                shutil.copy2(item, dest)
             staged.append(dest)
     return staged
 
@@ -431,7 +448,7 @@ def write_root_indices_and_firebase(
         "headers": [
             {
                 "source": "**/*.@(png|jpg|jpeg|svg|webp|mp4|webm)",
-                "headers": [{"key": "Cache-Control", "value": "no-cache"}],
+                "headers": [{"key": "Cache-Control", "value": "public, max-age=86400"}],
             },
             {
                 "source": "**/*.@(html|css|js|json|csv|tsv|txt|dat|bench)",
@@ -559,6 +576,8 @@ def build_site(
     is_default: bool = False,
     is_default_f: bool = False,
     is_stage1: bool = False,
+    optimize_media: bool = True,
+    media_cache_dir: Path | None = None,
 ) -> dict[str, object]:
     """Stage assets and build static web pages for report_dir into site_dir."""
     report_dir = report_dir.resolve()
@@ -571,7 +590,13 @@ def build_site(
     compute_md_path = report_dir / "COMPUTE_REPORT.md"
     has_compute = compute_md_path.is_file()
     out_slug_dir = site_dir / "public" / slug
-    staged_files = stage_assets(report_dir, out_slug_dir, include_fits)
+    staged_files = stage_assets(
+        report_dir,
+        out_slug_dir,
+        include_fits,
+        optimize_media=optimize_media,
+        media_cache_dir=media_cache_dir,
+    )
     updated_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
     taxonomy = load_taxonomy()
@@ -722,9 +747,18 @@ def build_site(
         has_eof = eof_regime_data is not None
         runtime_data = extract_runtime_explorer_data(out_slug_dir)
         runtime_summary = extract_runtime_summary(runtime_data)
-        units = build_compute_unit_catalog(
-            metrics_data, bench_sections, runtime_data, params_dict
-        )
+        try:
+            units = build_compute_unit_catalog(
+                metrics_data,
+                bench_sections,
+                runtime_data,
+                params_dict,
+                run_options=run_options,
+            )
+        except TypeError:
+            units = build_compute_unit_catalog(
+                metrics_data, bench_sections, runtime_data, params_dict
+            )
 
         sim_dyn_charts = extract_sim_dynamic_charts(
             out_slug_dir,
@@ -813,6 +847,10 @@ def build_site(
             updated_utc=updated_utc,
             turb_profile=turb_profile,
             selfrm_summary=selfrm_summary,
+        )
+        overview_html = overview_html.replace(
+            'href="#reproducibility-github-provenance"',
+            'href="how_to_run.html#reproducibility-github-provenance"',
         )
         (out_slug_dir / "index.html").write_text(overview_html, encoding="utf-8")
 
@@ -955,6 +993,9 @@ def rebuild_all_published(
     project_id: str | None = None,
     site_id: str | None = None,
     include_fits: bool = False,
+    *,
+    optimize_media: bool = True,
+    media_cache_dir: Path | None = None,
 ) -> list[dict[str, object]]:
     """Rebuild every existing published slug in site_dir whose source dir is in work_root."""
     public_dir = site_dir.resolve() / "public"
@@ -985,6 +1026,8 @@ def rebuild_all_published(
                 site_id=site_id,
                 include_fits=include_fits,
                 skip_root_refresh=True,
+                optimize_media=optimize_media,
+                media_cache_dir=media_cache_dir,
             )
         )
     write_root_indices_and_firebase(site_dir, project_id, site_id)

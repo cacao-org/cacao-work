@@ -55,7 +55,7 @@ def _run_dm_benchmarks(cacaosim_root: Path) -> list[dict[str, Any]]:
         {
             "name": "DM 64x64 plate -> 256x256 OPD",
             "short_label": "64×64 ALPAO Plate\n(256² OPD, 8 kHz tick)",
-            "display": "**DM 64×64 ALPAO (`dyn_mode=plate`, `dt=125 μs` / `4×` ovs, `nsub=5`) → 256×256 OPD**",
+            "display": "**DM 64×64 ALPAO (`dyn_mode=plate`, `dt=125 μs` / `4×` ovs) → 256×256 OPD**",
             "cpu_us": 249.0,
             "cpu_p50_us": 247.0,
             "cpu_khz": 4.02,

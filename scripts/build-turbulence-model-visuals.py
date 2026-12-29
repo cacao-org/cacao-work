@@ -34,6 +34,7 @@ from report_site.extractors.turbulence_model import (  # noqa: E402
     DEFAULT_PETAL_RMS_NM,
     DEFAULT_PETAL_TAU_S,
     DEFAULT_SEEING_ARCSEC,
+    DEFAULT_SITE_ALT_M,
     DEFAULT_TEL_DIAM_M,
     DEFAULT_VIB_MODES,
     DEFAULT_VIB_RMS_NM,
@@ -300,7 +301,8 @@ def make_fig1_profile_and_spectrum(out_dir: Path) -> None:
 
     fig, axes = plt.subplots(2, 2, figsize=(13.6, 8.6), constrained_layout=True)
     fig.suptitle(
-        "Default Atmospheric Turbulence Model — 7-Layer Maunakea von Karman Profile\n"
+        "Default Atmospheric Turbulence Model — 7-Layer Maunakea von Karman Profile "
+        f"(h_site = {DEFAULT_SITE_ALT_M:.0f} m ASL)\n"
         f'(Default Seeing = {DEFAULT_SEEING_ARCSEC:.2f}" @ 0.50 um | '
         f"r0 = {stats['r0_vk_500_cm']:.1f} cm | L0_eff = {stats['l0_eff_m']:.1f} m | "
         f"v_eff = {stats['v_eff_53_mps']:.1f} m/s | tau0 = {stats['bands'][0]['tau0_ms']:.2f} ms)",
@@ -441,17 +443,21 @@ def make_fig1_profile_and_spectrum(out_dir: Path) -> None:
     l2 = ax.plot(see_arr, r0_165, color="#0d9488", lw=1.8, ls="-.", label="r0 @ 1.65 um (H) [cm]")
     l3 = ax.plot(see_arr, tau0_500 * 5.0, color="#7e22ce", lw=1.6, ls="--",
                  label="5 x tau0 @ 0.50 um [ms]")
+    ax.axvline(0.56, color="#059669", ls=":", lw=1.2)
     ax.axvline(DEFAULT_SEEING_ARCSEC, color="#dc2626", ls=":", lw=1.4)
-    ax.axvline(0.60, color="#059669", ls=":", lw=1.2)
+    ax.axvline(0.92, color="#d97706", ls=":", lw=1.2)
+    ax.text(0.54, 120.0, 'R2\n0.56"', color="#047857", ha="right", fontsize=7.8, fontweight="bold")
     ax.text(
-        DEFAULT_SEEING_ARCSEC + 0.02,
-        118.0,
-        f'Default\n{DEFAULT_SEEING_ARCSEC:.2f}"',
+        DEFAULT_SEEING_ARCSEC,
+        120.0,
+        f'R0\n{DEFAULT_SEEING_ARCSEC:.2f}"',
         color="#dc2626",
-        fontsize=8.2,
+        ha="center",
+        fontsize=7.9,
         fontweight="bold",
+        bbox={"boxstyle": "round,pad=0.14", "fc": "#ffffff", "ec": "none", "alpha": 0.8},
     )
-    ax.text(0.58, 118.0, '0.60"\ngood', color="#047857", ha="right", fontsize=8.0, fontweight="bold")
+    ax.text(0.94, 120.0, 'R1\n0.92"', color="#b45309", ha="left", fontsize=7.8, fontweight="bold")
     ax.set_xlabel('Zenith Seeing FWHM at 0.50 um [arcsec]')
     ax.set_ylabel("r0 [cm]  |  5 x tau0 [ms]")
     ax.set_ylim(0, 145)
@@ -509,11 +515,11 @@ def make_fig2_wavefront_screens(out_dir: Path, pup: np.ndarray) -> None:
     atm_nm = np.where(active, atm_nm, np.nan)
     atm_rms = float(np.sqrt(np.nanmean(atm_nm ** 2)))
 
-    # Add representative instantaneous petaling (250 nm RMS) + vibrations (45 nm RMS)
+    # Add representative instantaneous petaling (1000 nm RMS) + vibrations (45 nm RMS)
     labels, n_petals = segment_pupil_islands(pup)
     p_basis, p_fracs = build_petal_basis(labels, n_petals)
     z_basis = build_orthonormal_zernikes(pup)
-    # Representative stationary draw matching 250 nm LWE & 45 nm vib
+    # Representative stationary draw scaled to DEFAULT_PETAL_RMS_NM (1000 nm) & DEFAULT_VIB_RMS_NM (45 nm)
     p_raw = np.array([-235.0, 265.0, -145.0, 115.0], dtype=np.float64)
     p_raw -= float(np.sum(p_fracs * p_raw))
     petal_map = np.zeros((nwf, nwf), dtype=np.float64)
@@ -721,16 +727,22 @@ def _simulate_dynwind_exact(
     spd_full_k = np.zeros((nl, n_steps))
     deg_full_k = np.zeros((nl, n_steps))
     amp_full_k = np.zeros((nl, n_steps))
+    spd_min = float(DEFAULT_DYNWIND_SPEC["speed_clamp_min"])
+    spd_max = float(DEFAULT_DYNWIND_SPEC["speed_clamp_max"])
+    amp_min = float(DEFAULT_DYNWIND_SPEC["cn2_amp_clamp_min"])
+    amp_max = float(DEFAULT_DYNWIND_SPEC["cn2_amp_clamp_max"])
     for k in range(nl):
         b_s = bl_spd if is_bl[k] else fa_spd
         b_d = bl_dir if is_bl[k] else fa_dir
         u_s = 0.78 * b_s + 0.62 * lay_spd[k]
         d_r = 0.78 * b_d + 0.62 * lay_dir[k]
         b_wt = 1.0 if is_bl[k] else 0.35
-        spd_meand_k[k] = np.clip(np.exp(u_s), 0.35, 3.20)
-        spd_full_k[k] = np.clip(np.exp(u_s) + b_wt * burst_spd_t, 0.35, 3.20)
+        spd_meand_k[k] = np.clip(np.exp(u_s), spd_min, spd_max)
+        spd_full_k[k] = np.clip(np.exp(u_s) + b_wt * burst_spd_t, spd_min, spd_max)
         deg_full_k[k] = np.degrees(d_r + b_wt * burst_dir_t)
-        amp_full_k[k] = 1.0 + (1.0 if is_bl[k] else 0.20) * burst_cn2_t
+        amp_full_k[k] = np.clip(
+            1.0 + (1.0 if is_bl[k] else 0.20) * burst_cn2_t, amp_min, amp_max
+        )
 
     w_scl_meand = cn2 @ spd_meand_k
     w_scl_full = cn2 @ spd_full_k
@@ -768,8 +780,9 @@ def make_fig3_wind_dynamics(out_dir: Path) -> None:
     fig, axes = plt.subplots(2, 2, figsize=(13.6, 8.6), constrained_layout=True)
     fig.suptitle(
         "Default Wind Perturbation Model — Matern-3/2 Meandering & Asymmetric Gust Bursts\n"
-        "(Phase-Continuous Per-Layer Advection | Boundary Layer <= 2 km vs. Free Atmosphere)",
-        fontsize=12.5,
+        "(Phase-Continuous Per-Layer Advection | Speed Clamp [0.25x, 4.00x], Cn2 [0.20x, 3.50x] | "
+        "3-Regime R0/R1/R2 + 0.05x DEFAULT-SLOW)",
+        fontsize=12.0,
         fontweight="bold",
     )
 
@@ -927,7 +940,7 @@ def make_fig3_wind_dynamics(out_dir: Path) -> None:
 
 def make_fig4_vibrations(out_dir: Path, pup: np.ndarray) -> None:
     """Figure 4: 5-line AR(2) vibration PSD, cumulative RMS, 0.5 s beating & Z2-Z6 pupil basis."""
-    vib_rms_nm = 45.0
+    vib_rms_nm = DEFAULT_VIB_RMS_NM
     dt_s = 0.0005  # 2 kHz outer tick
     fs_hz = 1.0 / dt_s
     n_steps = 40000  # 20 s for clean Welch PSD

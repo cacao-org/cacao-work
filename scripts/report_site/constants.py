@@ -289,8 +289,8 @@ DEFAULT_REPOS: list[dict[str, str]] = [
         "url": "https://github.com/cacao-org/cacao-work",
         "branch": "main",
         "role": (
-            "Integration workspace, AO3k+SCExAO bench & runner, pytest suite, "
-            "and static web report builder"
+            "Integration workspace, 4-preset AO3k+SCExAO bench & runner, "
+            "live status monitor, pytest suite, and static web report builder"
         ),
     },
     {
@@ -298,8 +298,8 @@ DEFAULT_REPOS: list[dict[str, str]] = [
         "url": "https://github.com/cacao-org/cacaosim",
         "branch": "main",
         "role": (
-            "GPU-fused & modular polychromatic AO hardware simulator, "
-            "multi-rate sub-stepping, TUI, and report generator"
+            "GPU-fused & modular polychromatic AO simulator, native C+OpenMP plotter "
+            "& video/GUI tools, IP-S cone FPM, transmissive optics & disturb_speed"
         ),
     },
     {
@@ -307,8 +307,8 @@ DEFAULT_REPOS: list[dict[str, str]] = [
         "url": "https://github.com/cacao-org/cacao",
         "branch": "feat/bash-engine",
         "role": (
-            "Compute and Control for Adaptive Optics (acquireWFS, mlat, "
-            "Hadamard RM, SVD CM, modalfilter)"
+            "Compute and Control for AO (pyWFSfft + R_null, modalopt, dmpreshaper, "
+            "mkdmmodes, DMpsfCalib, fgate, regime_validity, Block-EOF & Hadamard RM)"
         ),
     },
     {
@@ -316,8 +316,8 @@ DEFAULT_REPOS: list[dict[str, str]] = [
         "url": "https://github.com/milk-org/milk",
         "branch": "feat/bash-engine",
         "role": (
-            "Core FPS shared-memory engine, milk-script orchestrator, "
-            "streamFITSlog telemetry, and milk-perf-report"
+            "Core FPS SHM engine (MILK_NO_CLI drop, moka.aoalg, C11 2-slice seqlock, "
+            "ON_CLOCK + SEMAPHORE_PREDICT, int64_t ONOFF, milk-script & perf report)"
         ),
     },
     {
@@ -331,35 +331,52 @@ DEFAULT_REPOS: list[dict[str, str]] = [
         "url": "https://github.com/milk-org/milk-mltools",
         "branch": "main",
         "role": (
-            "C telemetry indexing & sync, @calc JIT extensions, AO loop "
-            "optimizer, and polychromatic PSF reconstruction"
+            "C telemetry indexing & sync, @calc JIT, mlt-cmodes, mlt-pfvalid, "
+            "mlt-windlayers (wfsmode=2), and wfsRecVar polychromatic PSFR"
         ),
     },
     {
         "name": "AtmosphericTurbulenceSimul",
         "url": "https://github.com/oguyon/AtmosphericTurbulenceSimul",
         "branch": "feat/bash-engine",
-        "role": "Multi-layer Maunakea frozen-flow & boiling turbulence generator (milkatmturb)",
+        "role": (
+            "Multi-layer Maunakea 5-λ Rytov scintillation & C¹ slewing turbulence "
+            "generator (milkatmturb)"
+        ),
     },
     {
         "name": "OpticsMaterials",
         "url": "https://github.com/milk-org/OpticsMaterials",
         "branch": "feat/bash-engine",
-        "role": "Optical material dispersion & air refractive-index library for milk",
+        "role": (
+            "Optical material dispersion (21 solids + Nanoscribe IP-S) & air "
+            "refractive-index library for milk"
+        ),
     },
     {
         "name": "WFpropagate",
         "url": "https://github.com/milk-org/WFpropagate",
         "branch": "feat/bash-engine",
-        "role": "Fresnel & angular-spectrum wavefront propagation library for milk",
+        "role": (
+            "Fresnel & angular-spectrum wavefront propagation library "
+            "(milk_runnable.h) for milk"
+        ),
     },
 ]
 
 DEFAULT_SIMULATION_SLUG = "ao3k_scexao_2stage_fourier_rnull_mopt"
+DEFAULT_BRIGHT_SIMULATION_SLUG = "default-bright"
+DEFAULT_SLOW_SIMULATION_SLUG = "default-slow"
+DEFAULT_BRIGHT_SLOW_SIMULATION_SLUG = "default-bright-slow"
 DEFAULT_F_SIMULATION_SLUG = "ao3k_scexao_2stage_fourier"
 STAGE1_SIMULATION_SLUG = "ao3k_stage1"
 
 DEFAULT_RUN_COMMAND = "./scripts/run-ao3k-scexao.sh --preset DEFAULT"
+DEFAULT_BRIGHT_RUN_COMMAND = "./scripts/run-ao3k-scexao.sh --preset DEFAULT-BRIGHT"
+DEFAULT_SLOW_RUN_COMMAND = "./scripts/run-ao3k-scexao.sh --preset DEFAULT-SLOW"
+DEFAULT_BRIGHT_SLOW_RUN_COMMAND = (
+    "./scripts/run-ao3k-scexao.sh --preset DEFAULT-BRIGHT-SLOW"
+)
 DEFAULT_F_RUN_COMMAND = "./scripts/run-ao3k-scexao.sh --preset DEFAULT-F"
 STAGE1_RUN_COMMAND = "./scripts/run-ao3k-scexao.sh --preset STAGE1"
 

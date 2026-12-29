@@ -171,7 +171,7 @@
         }
         var fhi = spec.max != null ? Number(spec.max) : 1e6;
         if (caps[key] != null) fhi = Math.min(fhi, Number(caps[key]));
-        if (key === "phys_time" && maxPhysOverride) fhi = Math.min(30, maxPhysOverride);
+        if (key === "phys_time" && maxPhysOverride) fhi = Math.min(60, maxPhysOverride);
         var flo = spec.min != null ? Number(spec.min) : -1e6;
         if (fv < flo || fv > fhi) {
           errors.push(spec.flag + " must be in [" + flo + ", " + fhi + "] for tier " + tier);
@@ -189,22 +189,55 @@
     return { params: params, errors: errors };
   }
 
+  var STD_PRESETS = {
+    DEFAULT: true,
+    "DEFAULT-BRIGHT": true,
+    "DEFAULT-SLOW": true,
+    "DEFAULT-BRIGHT-SLOW": true,
+    "DEFAULT-MVM": true,
+    "DEFAULT-F": true,
+    "DEFAULT-F-NULL": true,
+    STAGE1: true,
+  };
+  var FFT_PRESETS = {
+    DEFAULT: true,
+    "DEFAULT-BRIGHT": true,
+    "DEFAULT-SLOW": true,
+    "DEFAULT-BRIGHT-SLOW": true,
+    "DEFAULT-F": true,
+    "DEFAULT-F-NULL": true,
+  };
+
   function estimateWallSec(p) {
-    var preset = p.preset || "";
-    var phys = Number(p.phys_time != null ? p.phys_time : 10.0);
+    var preset = String(p.preset || "").toUpperCase();
+    var isStd = Boolean(STD_PRESETS[preset]);
+    var defaultPhys = isStd ? 30.0 : 10.0;
+    var phys = Number(p.phys_time != null ? p.phys_time : defaultPhys);
     var noStg2 = Boolean(p.no_stage2) || preset === "STAGE1";
     var modular = p.bench_mode === "modular";
-    var pred = Boolean(p.predictive) || preset === "DEFAULT" || preset === "STAGE1";
-    var pfMode = p.pf_mode || (preset === "DEFAULT" ? "eof" : "ar");
-    var pfWarm = p.pf_warmup_sec != null
-      ? Number(p.pf_warmup_sec)
-      : (pred && pfMode === "eof" ? 14.0 : (pred ? 2.0 : 0.0));
-    var base = noStg2 ? 45.0 : 80.0;
-    if (p.no_selfrm) base -= 25.0;
+    var pred = Boolean(p.predictive) || isStd;
+    var pfMode = p.pf_mode || (isStd ? "eof" : "ar");
+    var defaultWarm = isStd ? 30.0 : (pred && pfMode === "eof" ? 14.0 : (pred ? 2.0 : 0.0));
+    var pfWarm = p.pf_warmup_sec != null ? Number(p.pf_warmup_sec) : defaultWarm;
+
+    var wfsRecon = p.wfs_recon || "";
+    var wfs1 = p.wfs1_recon || wfsRecon || (FFT_PRESETS[preset] ? "fft" : "mvm");
+    var wfs2 = p.wfs2_recon || wfsRecon || (FFT_PRESETS[preset] && !noStg2 ? "fft" : "mvm");
+    var isFft = wfs1 === "fft" || (!noStg2 && wfs2 === "fft");
+
+    var base = noStg2 ? 100.0 : (isFft ? 240.0 : 210.0);
+    if (p.no_selfrm) base -= 30.0;
     if (p.no_fast_calib) base += 55.0;
-    var ratio = noStg2 ? 6.5 : (pred && pfMode === "eof" ? 9.5 : 7.5);
+    var ratio;
+    if (noStg2) {
+      ratio = isFft ? 12.0 : 7.0;
+    } else if (isFft) {
+      ratio = (pred && pfMode === "eof") ? 19.5 : 16.0;
+    } else {
+      ratio = (pred && pfMode === "eof") ? 11.0 : 8.0;
+    }
     if (modular) ratio *= 2.2;
-    return Math.max(45, Math.round(base + (phys + pfWarm * 0.75) * ratio));
+    return Math.max(45, Math.round(base + (phys + pfWarm * 0.90) * ratio));
   }
 
   function buildCliString(params) {
@@ -224,12 +257,42 @@
   }
 
   var SCENARIO_PRESETS = {
-    default: { label: "DEFAULT 10s AO3k+SCExAO Run", params: { preset: "DEFAULT", phys_time: 10.0 } },
-    stage1: { label: "STAGE 1 Only (AO3k 1 kHz)", params: { preset: "STAGE1", phys_time: 10.0, no_stage2: true, no_lowfs: true } },
-    faint: { label: "Faint Star m=12 Stress Test", params: { preset: "DEFAULT", phys_time: 10.0, star_mag: 12.0 } },
-    harsh_adc: { label: "Harsh 1.3\" Seeing + 60 deg ADC", params: { preset: "DEFAULT", phys_time: 10.0, seeing: 1.3, zenith_deg: 60.0 } },
-    selflearn: { label: "Block-EOF + Online Self-Learning", params: { preset: "DEFAULT", phys_time: 10.0, predictive: true, pf_mode: "eof", selflearn: true } },
-    clean_atm: { label: "Clean Atmosphere (No Perturbations)", params: { preset: "DEFAULT", phys_time: 10.0, no_perturb: true } }
+    default: {
+      label: "DEFAULT 30s AO3k+SCExAO (Cal-FFT-GN R_null)",
+      params: { preset: "DEFAULT", phys_time: 30.0, pf_warmup_sec: 30.0 },
+    },
+    default_bright: {
+      label: "DEFAULT-BRIGHT (m=6, 1x wind, 30s)",
+      params: { preset: "DEFAULT-BRIGHT", phys_time: 30.0, pf_warmup_sec: 30.0 },
+    },
+    default_slow: {
+      label: "DEFAULT-SLOW (m=8, 0.05x wind, 30s)",
+      params: { preset: "DEFAULT-SLOW", phys_time: 30.0, pf_warmup_sec: 30.0 },
+    },
+    default_bright_slow: {
+      label: "DEFAULT-BRIGHT-SLOW (m=6, 0.05x wind, 30s)",
+      params: { preset: "DEFAULT-BRIGHT-SLOW", phys_time: 30.0, pf_warmup_sec: 30.0 },
+    },
+    default_mvm: {
+      label: "DEFAULT-MVM Linear SVD Baseline (30s)",
+      params: { preset: "DEFAULT-MVM", phys_time: 30.0, pf_warmup_sec: 30.0 },
+    },
+    stage1: {
+      label: "STAGE 1 Only (AO3k 1 kHz, 30s)",
+      params: { preset: "STAGE1", phys_time: 30.0, pf_warmup_sec: 30.0, no_stage2: true, no_lowfs: true },
+    },
+    faint: {
+      label: "Faint Star m=12 Stress Test",
+      params: { preset: "DEFAULT", phys_time: 30.0, pf_warmup_sec: 30.0, star_mag: 12.0 },
+    },
+    harsh_adc: {
+      label: "Harsh 1.3\" Seeing + 60 deg ADC",
+      params: { preset: "DEFAULT", phys_time: 30.0, pf_warmup_sec: 30.0, seeing: 1.3, zenith_deg: 60.0 },
+    },
+    clean_atm: {
+      label: "Clean Atmosphere (No Perturbations)",
+      params: { preset: "DEFAULT", phys_time: 30.0, pf_warmup_sec: 30.0, no_perturb: true },
+    },
   };
 
   function updatePhysicsPreview(p, estSec) {
@@ -242,12 +305,17 @@
     if (!isFinite(see) || see <= 0.05) see = 0.8;
     var zen = Number(p.zenith_deg != null ? p.zenith_deg : 30.0);
     if (!isFinite(zen) || zen < 0) zen = 30.0;
+    var preset = String(p.preset || "").toUpperCase();
+    var dspd = p.disturb_speed != null
+      ? Number(p.disturb_speed)
+      : ((preset === "DEFAULT-SLOW" || preset === "DEFAULT-BRIGHT-SLOW") ? 0.05 : 1.0);
+    if (!isFinite(dspd) || dspd <= 0) dspd = 1.0;
     var zenRad = (Math.min(75, zen) * Math.PI) / 180.0;
     var airmass = 1.0 / Math.max(0.25, Math.cos(zenRad));
     /* Maunakea von Karman approximate scaling around 0.80" -> r0(500nm) ~ 10.7 cm */
     var r0_500 = 10.7 * Math.pow(0.8 / see, 1.05) * Math.pow(airmass, -0.6);
     var r0_165 = r0_500 * Math.pow(1.65 / 0.5, 1.2);
-    var vEff = 9.74;
+    var vEff = 9.74 * dspd;
     var r0m = r0_500 / 100.0;
     var tau0Ms = (0.314 * r0m / vEff) * 1000.0;
     var fgHz = (0.427 * vEff) / Math.max(r0m, 1e-4);
@@ -348,8 +416,11 @@
   var btnClear = document.getElementById("btn-clear-form");
   if (btnClear) {
     btnClear.addEventListener("click", function () {
-      applyParamsToForm({ preset: "DEFAULT", phys_time: 10.0 }, "DEFAULT 10s AO3k+SCExAO Run");
-      setFeedback("Reset to DEFAULT 10 s publication preset.", "muted");
+      applyParamsToForm(
+        { preset: "DEFAULT", phys_time: 30.0, pf_warmup_sec: 30.0 },
+        "DEFAULT 30s AO3k+SCExAO (Cal-FFT-GN R_null)"
+      );
+      setFeedback("Reset to DEFAULT 30 s publication preset.", "muted");
     });
   }
   var btnCopyCli = document.getElementById("btn-copy-cli");
@@ -396,7 +467,10 @@
       if (elPresetSel) elPresetSel.value = cloneSlug;
       applyParamsToForm(presetById[cloneSlug].params, urlLabel || ("Clone of " + cloneSlug));
     } else {
-      applyParamsToForm({ preset: "DEFAULT", phys_time: 10.0 }, "DEFAULT 10s AO3k+SCExAO Run");
+      applyParamsToForm(
+        { preset: "DEFAULT", phys_time: 30.0, pf_warmup_sec: 30.0 },
+        "DEFAULT 30s AO3k+SCExAO (Cal-FFT-GN R_null)"
+      );
     }
   })();
 
@@ -457,8 +531,8 @@
         elGateContent.innerHTML =
           "<strong>Collaborator Sign-In Required</strong>" +
           "<p style='margin:0.35rem 0 0;'>Sign in with <strong>Google</strong> or <strong>GitHub</strong> " +
-          "(top right) to request access, submit full 10 s simulations to <code>scexaoda</code>, " +
-          "and view live queue &amp; 30-day preview reports.</p>";
+          "(top right) to request access, submit full 30 s simulations to <code>scexaoda</code>, " +
+          "and view live queue &amp; 14-day preview reports.</p>";
       }
       refreshCliPreview();
       return;
@@ -633,13 +707,13 @@
       var expCell = '<span class="muted">&mdash;</span>';
       if (j.report_url) {
         var expired = j.expires_epoch && Number(j.expires_epoch) < nowS;
-        var expDate = j.expires_at ? String(j.expires_at).slice(0, 10) : "30d";
+        var expDate = j.expires_at ? String(j.expires_at).slice(0, 10) : "14d";
         if (expired) {
           expCell = '<span class="muted">Expired (' + esc(expDate) + ")</span>";
         } else {
           expCell =
             '<a class="btn-sm btn-run-cta" href="' + esc(j.report_url) +
-            '" target="_blank" rel="noopener">Open 30d Report &nearr;</a>' +
+            '" target="_blank" rel="noopener">Open 14d Report &nearr;</a>' +
             '<div class="muted" style="font-size:0.75rem;margin-top:0.2rem;">' +
             (j.cache_hit ? "Cached &middot; " : "") + "Expires " + esc(expDate) + "</div>";
         }

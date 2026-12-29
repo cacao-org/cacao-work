@@ -42,7 +42,21 @@ BLOCKED_OPTION_KEYS: frozenset[str] = frozenset(
 
 # Explicit choice sets for runner string options that are enumerated in sim-ao3k-scexao.milk.
 STRING_ENUM_CHOICES: dict[str, tuple[str, ...]] = {
-    "preset": ("DEFAULT", "STAGE1"),
+    "preset": (
+        "DEFAULT",
+        "DEFAULT-BRIGHT",
+        "DEFAULT-SLOW",
+        "DEFAULT-BRIGHT-SLOW",
+        "DEFAULT-MVM",
+        "DEFAULT-F",
+        "DEFAULT-F-NULL",
+        "STAGE1",
+    ),
+    "cm_basis": ("auto", "wfs-orth", "dm-kl", "dm-fourier"),
+    "cm1_basis": ("auto", "wfs-orth", "dm-kl", "dm-fourier"),
+    "cm2_basis": ("auto", "wfs-orth", "dm-kl", "dm-fourier"),
+    "pf_blend_mode": ("convex", "parallel"),
+    "coro_fpm": ("170", "200", "240", "290", "lyot_spot"),
     "regime_profile": ("none", "standard"),
     "petal_use_sign": ("auto", "0", "1"),
     "petal_enable_at": ("warmup", "science"),
@@ -56,7 +70,7 @@ STRING_ENUM_CHOICES: dict[str, tuple[str, ...]] = {
 
 # Safe regexes for compact numeric/spec CSV strings (no whitespace or shell metacharacters).
 _CSV_FLOATS_RE = re.compile(r"^-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?){0,15}$")
-_PETAL_INJECT_RE = re.compile(r"^[0-9a-zA-Z_.,:=+-]{1,96}$")
+_PETAL_INJECT_RE = re.compile(r"^[0-9a-zA-Z_.,:=+@-]{1,96}$")
 
 STRING_PATTERNS: dict[str, re.Pattern[str]] = {
     "adc_angles": _CSV_FLOATS_RE,
@@ -92,8 +106,8 @@ NUMERIC_BOUNDS: dict[str, tuple[float, float]] = {
     "mgain_alpha": (0.0, 5.0),
     "mgain_floor": (0.0, 1.0),
     "mgain_tt": (0.0, 5.0),
-    "svdlim1": (1e-5, 0.5),
-    "svdlim2": (1e-5, 0.5),
+    "svdlim1": (1e-6, 0.5),
+    "svdlim2": (1e-6, 0.5),
     "svdlim3": (1e-5, 0.5),
     "psol_og1": (0.01, 5.0),
     "zpo_og": (0.0, 5.0),
@@ -110,19 +124,40 @@ NUMERIC_BOUNDS: dict[str, tuple[float, float]] = {
     "pf_minsamples1": (64, 100000),
     "pf_minsamples2": (64, 100000),
     "pf_warmup_sec": (0.0, 90.0),
-    "pf_mgain_exp": (0.0, 3.0),
-    "pf_mgain_exp2": (0.0, 3.0),
+    "pf_mgain_exp": (0.0, 5.0),
+    "pf_mgain_exp2": (0.0, 5.0),
     "modalopt_alpha_min": (0.5, 0.9995),
     "modalopt_pf_mix_max": (0.0, 1.0),
     "modalopt_pf_mix_max2": (0.0, 1.0),
     "modalopt_pf_prior_w": (0.0, 1.0),
+    "cm_l0_diam": (0.1, 1000.0),
+    "cm_nbmode": (0, 4096),
+    "cm_mode_frac": (0.1, 1.0),
+    "cm1_mode_frac": (0.1, 1.0),
+    "cm2_mode_frac": (0.1, 1.0),
+    "cm_lap_sigma": (0.1, 10.0),
+    "cmodes_nbmode": (1, 256),
+    "cmodes_nbnotch": (0, 128),
+    "cmodes_order": (1, 128),
+    "cmodes_max_notch": (0.0, 5.0),
+    "cmodes_cl_hp_hz": (0.0, 500.0),
+    "cmodes_vib_snr_db": (0.0, 40.0),
+    "cmodes_oos_min": (0.0, 1.0),
+    "cmodes_ar_reg": (1e-6, 10.0),
+    "cmodes_win_frames": (256, 65536),
+    "cmodes_min_frames": (64, 32768),
+    "cmodes_min_swap_sec": (0.5, 120.0),
     "nbloop": (1, 4),
     "selfrm_modes": (1, 1024),
     "selfrm_iter": (1, 3),
+    "selfrm_zsize": (4, 128),
+    "selfrm_nbsettle": (0, 200),
+    "selfrm_calib_nbsettle": (0, 200),
     "psf_navg": (1, 1000),
     "sysid_modes": (1, 512),
     "sysid_whiten_order": (0, 32),
     "og1_ampl": (1e-4, 0.2),
+    "og1_start": (0, 512),
     "og1_nbmode": (1, 1024),
     "og1_stride": (1, 64),
     "og1_hold": (1, 32),
@@ -130,15 +165,16 @@ NUMERIC_BOUNDS: dict[str, tuple[float, float]] = {
     "mult_tt": (0.5, 1.0),
     "mmult_floor": (0.5, 1.0),
     "mmult_alpha": (0.0, 5.0),
-    "dmmask_rmax": (0.1, 1.5),
-    "dmmask_rmax2": (0.1, 32.0),
-    "dmmask_rmin": (0.0, 0.9),
+    "dmmask_rmax": (1.0, 36.0),
+    "dmmask_rmax2": (1.0, 32.0),
+    "dmmask_rmin": (0.0, 20.0),
+    "dmmask_spider_thr": (0.0, 1.0),
     "wfsmask_dilate": (0.0, 10.0),
     "wfsmask_dilate2": (0.0, 10.0),
     "pf_mix_tt": (0.0, 1.0),
     "pf_lo_nmode": (0, 64),
     "pf_diff_nmode": (0, 256),
-    "pf_diff_order": (0, 32),
+    "pf_diff_order": (0, 64),
     "pf_diff_reg": (1e-6, 10.0),
     "pf_diff_maxnorm2": (0.0, 100.0),
     "pf_diff_maxdcgain": (0.0, 1.0),
@@ -146,13 +182,17 @@ NUMERIC_BOUNDS: dict[str, tuple[float, float]] = {
     "pf_gram_halflife2": (0, 400000),
     "pf_regime_kmax": (0, 32),
     "pf_regime_kappa": (0.0, 1.0),
-    "pf_regime_bw": (0.1, 50.0),
-    "pf_regime_rlim": (0.1, 50.0),
+    "pf_regime_bw": (0.01, 50.0),
+    "pf_regime_rlim": (0.01, 50.0),
+    "pf_regime_merge_thresh": (0.5, 10.0),
+    "pf_regime_merge_tau": (0.0, 60.0),
     "pf_n_prior": (0.0, 100000.0),
     "pf_wl_switch_decay": (0.0, 1.0),
     "regime_ramp_s": (0.0, 10.0),
     "wind_switch_sec": (0.0, 60.0),
     "wind_switch_deg": (-360.0, 360.0),
+    "disturb_speed": (0.01, 10.0),
+    "vib_freq_scale": (0.01, 10.0),
     "selflearn_modes": (1, 512),
     "selflearn_kmax": (1, 64),
     "selflearn_nl_mode": (0, 2),
@@ -185,7 +225,23 @@ NUMERIC_BOUNDS: dict[str, tuple[float, float]] = {
     "wind_burst_scale": (0.0, 5.0),
     "vib_rms_nm": (0.0, 1000.0),
     "petal_rms_nm": (0.0, 5000.0),
-    "petal_tau_s": (0.1, 60.0),
+    "petal_tau_s": (0.1, 600.0),
+    "fft_threads": (1, 64),
+    "fft_hotstart": (0, 3),
+    "fft_reg_mode": (0, 1),
+    "fft_lam_null": (0.0, 20.0),
+    "fft_faint_max": (0.0, 10.0),
+    "fft_ws_jacobi": (0, 16),
+    "fft_ws_ema": (0.0, 1.0),
+    "fft_lap1": (0.0, 50.0),
+    "fft_lap2": (0.0, 50.0),
+    "fft_l2": (0.0, 10.0),
+    "fft_ngn_rti": (1, 16),
+    "fft_ncg_rti": (1, 32),
+    "fft_gamma": (0.0, 1.0),
+    "fft_eof_beta": (0.0, 2.0),
+    "fft_chi2_thr": (0.5, 50.0),
+    "fft_alpha_ema": (0.0, 1.0),
 }
 
 # Per-tier caps applied on top of global numeric bounds.
@@ -228,6 +284,8 @@ def _build_option_index() -> dict[str, dict[str, Any]]:
         if not primary_flag.startswith("--"):
             continue
         otype = str(opt.get("type") or "str")
+        if otype == "enum":
+            otype = "choice"
         choices = opt.get("choices")
         if choices is None and key in STRING_ENUM_CHOICES:
             choices = list(STRING_ENUM_CHOICES[key])
@@ -330,8 +388,8 @@ def validate_job_params(
     """
     if not isinstance(raw_params, dict):
         raise ValidationError("Job params must be a JSON object")
-    if len(raw_params) > 120:
-        raise ValidationError("Too many parameters in request (max 120)")
+    if len(raw_params) > 300:
+        raise ValidationError("Too many parameters in request (max 300)")
 
     caps = dict(TIER_PARAM_CAPS.get(tier, TIER_PARAM_CAPS["collaborator"]))
     if max_phys_time_override is not None and max_phys_time_override > 0:
@@ -379,7 +437,7 @@ def validate_job_params(
                     f"for tier '{tier}'"
                 )
             normalized[key] = round(fval, 8)
-        elif otype == "choice":
+        elif otype in ("choice", "enum"):
             sval = str(raw_val).strip()
             choices = spec.get("choices") or []
             if sval not in choices:
@@ -450,36 +508,69 @@ def compute_params_hash(normalized_params: dict[str, Any], code_rev: str = "") -
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:24]
 
 
+_STD_PRESETS: frozenset[str] = frozenset(STRING_ENUM_CHOICES["preset"])
+_FFT_PRESETS: frozenset[str] = frozenset(
+    {
+        "DEFAULT",
+        "DEFAULT-BRIGHT",
+        "DEFAULT-SLOW",
+        "DEFAULT-BRIGHT-SLOW",
+        "DEFAULT-F",
+        "DEFAULT-F-NULL",
+    }
+)
+
+
 def estimate_runtime_sec(normalized_params: dict[str, Any]) -> int:
     """Estimate wall-clock duration [s] on scexaoda for queue ETA display."""
-    preset = str(normalized_params.get("preset") or "")
-    default_phys = 30.0 if preset in ("DEFAULT", "STAGE1") else 10.0
+    preset = str(normalized_params.get("preset") or "").upper()
+    is_std = preset in _STD_PRESETS
+    default_phys = 30.0 if is_std else 10.0
     phys = float(normalized_params.get("phys_time", default_phys))
     no_stage2 = bool(normalized_params.get("no_stage2")) or preset == "STAGE1"
     modular = str(normalized_params.get("bench_mode") or "fused") == "modular"
-    predictive = bool(normalized_params.get("predictive")) or preset in ("DEFAULT", "STAGE1")
+    predictive = bool(normalized_params.get("predictive")) or is_std
     pf_mode = str(
         normalized_params.get("pf_mode")
-        or ("eof" if preset in ("DEFAULT", "STAGE1") else "ar")
+        or ("eof" if is_std else "ar")
     )
     default_warmup = (
         30.0
-        if preset in ("DEFAULT", "STAGE1")
+        if is_std
         else (14.0 if (predictive and pf_mode == "eof") else (2.0 if predictive else 0.0))
     )
     pf_warmup = float(normalized_params.get("pf_warmup_sec", default_warmup))
     no_selfrm = bool(normalized_params.get("no_selfrm"))
 
+    wfs_recon = str(normalized_params.get("wfs_recon") or "")
+    wfs1_recon = str(
+        normalized_params.get("wfs1_recon")
+        or wfs_recon
+        or ("fft" if preset in _FFT_PRESETS else "mvm")
+    )
+    wfs2_recon = str(
+        normalized_params.get("wfs2_recon")
+        or wfs_recon
+        or ("fft" if (preset in _FFT_PRESETS and not no_stage2) else "mvm")
+    )
+    is_fft = (wfs1_recon == "fft") or (not no_stage2 and wfs2_recon == "fft")
+
     # Empirical scexaoda RTX PRO 6000 scaling:
-    # Calibration + bench setup + analysis/report ~= 165-225 s (100 s for Stage-1 only).
-    base_s = 100.0 if no_stage2 else 210.0
+    # Calibration + bench setup + analysis/report ~= 210-240 s (100 s for Stage-1 only).
+    base_s = 100.0 if no_stage2 else (240.0 if is_fft else 210.0)
     if no_selfrm:
         base_s -= 30.0
     if bool(normalized_params.get("no_fast_calib")):
         base_s += 55.0
 
-    # Wall/phys ratio: ~7.0x (Stage-1) to ~11.0x (2-stage + EOF/MEM+REG), ~2.2x slower if modular.
-    wall_per_phys = 7.0 if no_stage2 else (11.0 if (predictive and pf_mode == "eof") else 8.0)
+    # Wall/phys ratio: ~7.0x (Stage-1 MVM), ~11.0x (2-stage MVM+EOF),
+    # ~19.5x (2-stage Cal-FFT-GN + EOF/modalopt/CMODES); ~2.2x slower if modular.
+    if no_stage2:
+        wall_per_phys = 12.0 if is_fft else 7.0
+    elif is_fft:
+        wall_per_phys = 19.5 if (predictive and pf_mode == "eof") else 16.0
+    else:
+        wall_per_phys = 11.0 if (predictive and pf_mode == "eof") else 8.0
     if modular:
         wall_per_phys *= 2.2
 

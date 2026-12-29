@@ -38,7 +38,14 @@
         "control modes",
         "rotation matrix",
         "multirate",
-        "multi-rate"
+        "multi-rate",
+        "cal-fft-gn",
+        "pywfsfft",
+        "fourier",
+        "modalopt",
+        "cmodes",
+        "petal",
+        "preshaper"
       ]
     },
     {
@@ -65,7 +72,9 @@
         "system identification",
         "optical gain",
         "offload",
-        "whitening"
+        "whitening",
+        "dmpsf",
+        "fgate"
       ]
     },
     {
@@ -91,7 +100,9 @@
         "lowfs",
         "lyot",
         "contrast",
-        "speckle"
+        "speckle",
+        "cone",
+        "ip-s"
       ]
     },
     {
@@ -149,7 +160,9 @@
         "ripple",
         "alpao",
         "mems",
-        "hardware"
+        "hardware",
+        "preshaper",
+        "dmpsf"
       ]
     },
     {
@@ -179,7 +192,10 @@
         "turbulence",
         "bouguer",
         "zenith",
-        "adc"
+        "adc",
+        "rytov",
+        "windlayers",
+        "petal"
       ]
     }
   ]

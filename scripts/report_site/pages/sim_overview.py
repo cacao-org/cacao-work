@@ -9,8 +9,11 @@ import html
 from pathlib import Path
 
 from ..extractors.common import (
+    is_default_bright_simulation_meta,
+    is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
     is_default_simulation_meta,
+    is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
 )
 from ..markdown.sim_split import extract_toc_items
@@ -19,10 +22,14 @@ from .fragments import (
     kpi_card,
     mermaid_cat_classdefs,
     render_category_legend_html,
+    render_default_bright_sim_badge,
+    render_default_bright_slow_sim_badge,
     render_default_f_sim_badge,
     render_default_sim_badge,
+    render_default_slow_sim_badge,
     render_domain_badge,
     render_stage1_sim_badge,
+    render_standard_sim_badge,
 )
 from .sim_shell import render_sim_page_shell
 from .turbulence import render_sim_turbulence_card
@@ -43,22 +50,55 @@ def _dynamic_sim_mermaid(
         isinstance(metrics_data.get("calib_2wfs1dm"), dict)
         and metrics_data["calib_2wfs1dm"].get("enabled")  # type: ignore[union-attr]
     )
+    wfs_r = str(params.get("wfs_recon") or "")
+    fft_on = ("Fourier" in wfs_r) or isinstance(metrics_data.get("pywfsfft"), dict)
+    preshaper_on = (
+        params.get("dm1_preshaper", "OFF") != "OFF"
+        or bool(metrics_data.get("dm1_preshaper"))
+    )
+    mopt_on = params.get("modalopt") == "ON" or isinstance(metrics_data.get("modalopt"), dict)
+    cm_on = params.get("cmodes_enable") == "ON" or isinstance(metrics_data.get("cmodes"), dict)
+    cm2_on = params.get("cmodes_stage2") == "ON"
+    petal_on = (
+        params.get("petal_ctrl") == "ON"
+        or isinstance(metrics_data.get("petal_ctrl"), dict)
+    )
     pf_txt = (
         f"Block-EOF(B={pf_blk},P={pf_ord})" if pf_mode == "EOF" else f"Diag AR({pf_ord})"
     )
     pf_edge = f'    MF1 -. "PSOL {pf_txt}" .-> DM1\n' if pc_on else ""
+    w1_recon = "<br/>Cal-FFT-GN (pywfsfft)" if fft_on else ""
+    w2_recon = "<br/>Cal-FFT-GN (pywfsfft)" if fft_on else ""
+    mf1_extra_parts = [p for p, on in (("ModalOpt", mopt_on), ("CMODES", cm_on)) if on]
+    mf1_lbl = "mfilt-1" + (f"<br/>{' + '.join(mf1_extra_parts)}" if mf1_extra_parts else "")
+    mf2_extra_parts = [p for p, on in (("ModalOpt", mopt_on), ("CMODES", cm2_on)) if on]
+    mf2_lbl = "mfilt-2" + (f"<br/>{' + '.join(mf2_extra_parts)}" if mf2_extra_parts else "")
+    dm1_lbl = "DM1 64x64<br/>+ dmpreshaper" if preshaper_on else "DM1 64x64"
+    petal_block = (
+        '    W1 -.-> PETAL["petal-1<br/>dm01disp06"]:::cat_loop_operation --> DM1\n'
+        if petal_on
+        else ""
+    )
     s2_flow = (
-        '    SIM --> W2["Stage 2 SCExAO<br/>2 kHz Vis-PyWFS"]:::cat_loop_operation\n'
-        '    W2 --> MF2["mfilt-2"]:::cat_loop_operation --> '
+        f'    SIM --> W2["Stage 2 SCExAO<br/>2 kHz Vis-PyWFS{w2_recon}"]:::cat_loop_operation\n'
+        f'    W2 --> MF2["{mf2_lbl}"]:::cat_loop_operation --> '
         'DM2["DM2 50x50"]:::cat_loop_operation --> SIM\n'
         if stg2_closed
         else '    SIM --> W2["Stage 2 SCExAO<br/>OPEN (--no-stage2)"]:::cat_loop_operation\n'
     )
     lo_txt = "Stage 3 LLOWFS<br/>500 Hz CLOSED" if lo_closed else "Stage 3 LLOWFS<br/>OPEN"
+    coro_fpm = str(params.get("coro_fpm") or "170 um")
+    coro_lbl = (
+        "H-Band Lyot Coro<br/>Classic FPM"
+        if coro_fpm.lower() == "classic"
+        else f"H-Band IP-S Cone FPM<br/>({html.escape(coro_fpm, quote=False)}) + 20mm Refl Lyot"
+    )
+    zpo_lbl = "zpo-2 / zpo_m-2" if fft_on else "zpo-2"
+    cal_base = "mlat + mkdmmodes + pywfsfftcal" if fft_on else "mlat + RM/CM"
     cal_lbl = (
-        "Calib: mlat + RM/CM<br/>+ 2-WFS/1-DM SysID"
+        f"Calib: {cal_base}<br/>+ 2-WFS/1-DM SysID"
         if c2d_on
-        else "Calib: mlat + RM/CM<br/>+ PSOL Filter"
+        else f"Calib: {cal_base}<br/>+ PSOL Filter"
     )
     c2d_edge = '    W1 -. "mlt.calib2wfs1dm" .-> CAL\n    W2 -.-> CAL\n' if c2d_on else ""
     bmode = html.escape(params.get("bench_mode", "fused"), quote=False)
@@ -66,15 +106,16 @@ def _dynamic_sim_mermaid(
         '<div class="mermaid-wrap">\n'
         '<pre class="mermaid">\n'
         "flowchart LR\n"
-        '    ATM["milkatmturb<br/>7-layer 2 kHz"]:::cat_simulation --> '
-        f'SIM["cacaosim GPU Bench<br/>{bmode}"]:::cat_simulation\n'
-        '    SIM --> W1["Stage 1 AO3k<br/>1 kHz J-PyWFS"]:::cat_loop_operation\n'
-        '    W1 --> MF1["mfilt-1"]:::cat_loop_operation --> '
-        'DM1["DM1 64x64"]:::cat_loop_operation --> SIM\n'
+        '    ATM["milkatmturb<br/>7-layer 5-λ Rytov"]:::cat_simulation --> '
+        f'SIM["cacaosim GPU Bench<br/>{bmode} + AO188 ADC"]:::cat_simulation\n'
+        f'    SIM --> W1["Stage 1 AO3k<br/>1 kHz J-PyWFS{w1_recon}"]:::cat_loop_operation\n'
+        f'    W1 --> MF1["{mf1_lbl}"]:::cat_loop_operation --> '
+        f'DM1["{dm1_lbl}"]:::cat_loop_operation --> SIM\n'
+        f"{petal_block}"
         f"{s2_flow}"
-        '    SIM --> CORO["H-Band Lyot Coro"]:::cat_simulation --> '
+        f'    SIM --> CORO["{coro_lbl}"]:::cat_simulation --> '
         f'W3["{lo_txt}"]:::cat_loop_operation\n'
-        '    W3 -. "zpo-2" .-> W2\n'
+        f'    W3 -. "{zpo_lbl}" .-> W2\n'
         f'    CAL["{cal_lbl}"]:::cat_calibration -. "CM / PF" .-> MF1\n'
         '    W1 -.-> ANA["Analysis: mctrlstats<br/>tlog FITS + PSF"]:::cat_analysis\n'
         '    CORO -.-> ANA\n'
@@ -110,17 +151,12 @@ def build_sim_overview_html(
     run_by_slug: dict[str, dict[str, object]] = hierarchy.get("run_by_slug") or {}  # type: ignore[assignment]
     cur_meta = run_by_slug.get(slug) if isinstance(run_by_slug.get(slug), dict) else {"slug": slug}
     is_def = is_default_simulation_meta(cur_meta)
+    is_db = is_default_bright_simulation_meta(cur_meta)
+    is_ds = is_default_slow_simulation_meta(cur_meta)
+    is_dbs = is_default_bright_slow_simulation_meta(cur_meta)
     is_deff = is_default_f_simulation_meta(cur_meta)
     is_s1 = is_stage1_simulation_meta(cur_meta)
-    std_badge = (
-        render_default_sim_badge()
-        if is_def
-        else (
-            render_default_f_sim_badge()
-            if is_deff
-            else (render_stage1_sim_badge() if is_s1 else "")
-        )
-    )
+    std_badge = render_standard_sim_badge(cur_meta)
     badge_pills = (
         std_badge
         + render_domain_badge(domain_id, domain_map, rel_root="..")
@@ -129,17 +165,66 @@ def build_sim_overview_html(
             for b in badges
         )
     )
+    wfs_r = str(params.get("wfs_recon") or "")
+    def_is_mvm = (
+        ("linear mvm" in wfs_r.lower())
+        and not isinstance(metrics_data.get("pywfsfft"), dict)
+        and ("fourier" not in slug.lower())
+    )
     if is_def:
+        def_stack_lbl = (
+            "2-Stage Linear MVM"
+            if def_is_mvm
+            else "2-Stage Cal-FFT-GN R_null + dm-fourier + ModalOpt + CMODES"
+        )
         default_callout = (
             '<blockquote class="callout default-sim-callout"><p>'
             f"{render_default_sim_badge(compact=True)} "
-            "<strong>Standard Reference Simulation (2-Stage Linear MVM):</strong> This run defines the "
+            f"<strong>Standard Reference Simulation ({def_stack_lbl}):</strong> This run defines the "
             "<strong>DEFAULT</strong> benchmark standard pinned at the top of the "
-            '<a href="../simulations/index.html">All Simulations Matrix</a>. '
+            '<a href="../simulations/index.html">All Simulations Matrix</a> '
+            "(m=8 guide star, 1&times; Maunakea wind). "
             "Re-run directly via <code>./scripts/run-ao3k-scexao.sh --preset DEFAULT</code>, "
             "or restore its exact algorithmic stack with <strong>RESET TO DEFAULT</strong> on the "
             '<a href="../algorithms/index.html#dependency-graph">'
             "Interactive AO Loop Algorithmic Options Map</a>.</p></blockquote>"
+        )
+    elif is_db:
+        default_callout = (
+            '<blockquote class="callout default-f-sim-callout"><p>'
+            f"{render_default_bright_sim_badge(compact=True)} "
+            "<strong>Maintained Standard Preset (Bright Guide Star, m=6, 1&times; Wind):</strong> "
+            "Runs the full <strong>DEFAULT</strong> control stack (Cal-FFT-GN <code>R_null</code>, "
+            "Track-B <code>dm-fourier</code>, Block-EOF + <code>ModalOpt</code> + <code>CMODES</code>, "
+            "<code>dmpreshaper</code>, Stage-1 <code>petal-1</code>) in the high-SNR bright-star regime "
+            "(<code>mV=mH=6.0</code>, nominal 1&times; disturbance speed). "
+            "Re-run directly via <code>./scripts/run-ao3k-scexao.sh --preset DEFAULT-BRIGHT</code>."
+            "</p></blockquote>"
+        )
+    elif is_ds:
+        default_callout = (
+            '<blockquote class="callout stage1-sim-callout"><p>'
+            f"{render_default_slow_sim_badge(compact=True)} "
+            "<strong>Maintained Standard Preset (Slow Wind, m=8, 0.05&times; Wind):</strong> "
+            "Runs the full <strong>DEFAULT</strong> control stack (Cal-FFT-GN <code>R_null</code>, "
+            "Track-B <code>dm-fourier</code>, Block-EOF + <code>ModalOpt</code> + <code>CMODES</code>, "
+            "<code>dmpreshaper</code>, Stage-1 <code>petal-1</code>) at <code>0.05&times;</code> "
+            "disturbance speed (<code>mV=mH=8.0</code>) to isolate quasi-static fitting, chromatic, "
+            "and noise floors. "
+            "Re-run directly via <code>./scripts/run-ao3k-scexao.sh --preset DEFAULT-SLOW</code>."
+            "</p></blockquote>"
+        )
+    elif is_dbs:
+        default_callout = (
+            '<blockquote class="callout default-f-sim-callout"><p>'
+            f"{render_default_bright_slow_sim_badge(compact=True)} "
+            "<strong>Maintained Standard Preset (Bright + Slow Limit, m=6, 0.05&times; Wind):</strong> "
+            "Runs the full <strong>DEFAULT</strong> control stack at <code>mV=mH=6.0</code> and "
+            "<code>0.05&times;</code> disturbance speed to probe the high-SNR quasi-static optical "
+            "and coronagraphic contrast limit. "
+            "Re-run directly via "
+            "<code>./scripts/run-ao3k-scexao.sh --preset DEFAULT-BRIGHT-SLOW</code>.</p>"
+            "</blockquote>"
         )
     elif is_deff:
         default_callout = (

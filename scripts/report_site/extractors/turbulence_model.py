@@ -13,15 +13,23 @@ from .common import _parse_cmd_flag
 # Exact 7-layer Maunakea von Karman atmospheric profile from
 # AtmosphericTurbulenceSimul/src/AtmosphericTurbulence/atmturb_profile.c
 DEFAULT_TEL_DIAM_M = 7.95
-DEFAULT_SITE_ALT_M = 4215.0
+DEFAULT_SITE_ALT_M = 4205.0
 DEFAULT_REF_LAMBDA_UM = 0.50
 DEFAULT_SEEING_ARCSEC = 0.80
+DEFAULT_DISTURB_SPEED = 1.0
 DEFAULT_VIB_RMS_NM = 45.0
+DEFAULT_VIB_FREQ_SCALE = 1.0
 DEFAULT_PETAL_RMS_NM = 1000.0
 DEFAULT_PETAL_TAU_S = 3.0
+DEFAULT_PETAL_TEST_INJECT = "3:1@3.0"
+DEFAULT_REGIME_PROFILE = "standard"
+DEFAULT_REGIME_RAMP_S = 0.5
+DEFAULT_ATMTURB_FRESNEL = 2
+DEFAULT_CHROM_TURB = True
+DEFAULT_CHROM_LAMBDAS = "0.65,0.75,1.22,1.65,1.85"
 DEFAULT_MASTER_HZ = 2000.0
 DEFAULT_OVERSAMPLE = 4
-DEFAULT_MASTER_SIZE = 1024
+DEFAULT_MASTER_SIZE = 1024  # bench override (2048 standalone C default in atmturb_mkwfs_FPS.c)
 DEFAULT_NWF = 256
 DEFAULT_PUP_DIAM_FRAC = 0.9375
 
@@ -29,7 +37,7 @@ DEFAULT_ATM_LAYERS: tuple[dict[str, object], ...] = (
     {
         "index": 0,
         "alt_asl_m": 4215.0,
-        "alt_agl_m": 0.0,
+        "alt_agl_m": 10.0,
         "regime": "Boundary Layer",
         "is_bl": True,
         "cn2_raw": 5.32,
@@ -40,7 +48,7 @@ DEFAULT_ATM_LAYERS: tuple[dict[str, object], ...] = (
     {
         "index": 1,
         "alt_asl_m": 4230.0,
-        "alt_agl_m": 15.0,
+        "alt_agl_m": 25.0,
         "regime": "Boundary Layer",
         "is_bl": True,
         "cn2_raw": 1.47,
@@ -51,7 +59,7 @@ DEFAULT_ATM_LAYERS: tuple[dict[str, object], ...] = (
     {
         "index": 2,
         "alt_asl_m": 4349.0,
-        "alt_agl_m": 134.0,
+        "alt_agl_m": 144.0,
         "regime": "Boundary Layer",
         "is_bl": True,
         "cn2_raw": 1.08,
@@ -62,7 +70,7 @@ DEFAULT_ATM_LAYERS: tuple[dict[str, object], ...] = (
     {
         "index": 3,
         "alt_asl_m": 5007.0,
-        "alt_agl_m": 792.0,
+        "alt_agl_m": 802.0,
         "regime": "Boundary Layer",
         "is_bl": True,
         "cn2_raw": 2.11,
@@ -73,7 +81,7 @@ DEFAULT_ATM_LAYERS: tuple[dict[str, object], ...] = (
     {
         "index": 4,
         "alt_asl_m": 12000.0,
-        "alt_agl_m": 7785.0,
+        "alt_agl_m": 7795.0,
         "regime": "Free Atm (Jet)",
         "is_bl": False,
         "cn2_raw": 1.83,
@@ -84,7 +92,7 @@ DEFAULT_ATM_LAYERS: tuple[dict[str, object], ...] = (
     {
         "index": 5,
         "alt_asl_m": 16200.0,
-        "alt_agl_m": 11985.0,
+        "alt_agl_m": 11995.0,
         "regime": "Free Atm",
         "is_bl": False,
         "cn2_raw": 1.48,
@@ -95,7 +103,7 @@ DEFAULT_ATM_LAYERS: tuple[dict[str, object], ...] = (
     {
         "index": 6,
         "alt_asl_m": 23701.0,
-        "alt_agl_m": 19486.0,
+        "alt_agl_m": 19496.0,
         "regime": "Free Atm",
         "is_bl": False,
         "cn2_raw": 0.697,
@@ -169,8 +177,14 @@ DEFAULT_DYNWIND_SPEC: dict[str, object] = {
     "lay_fa_dir_sigma_deg": 5.0,
     "band_weight": 0.78,
     "layer_weight": 0.62,
-    "speed_clamp_min": 0.35,
-    "speed_clamp_max": 3.20,
+    "speed_clamp_min": 0.25,
+    "speed_clamp_max": 4.00,
+    "cn2_amp_clamp_min": 0.20,
+    "cn2_amp_clamp_max": 3.50,
+    "fps_spd_scale_min": 0.20,
+    "fps_spd_scale_max": 4.00,
+    "fps_see_scale_min": 0.25,
+    "fps_see_scale_max": 4.00,
     "burst_first_gap_s": (1.8, 3.0),
     "burst_gap_s": (2.2, 4.4),
     "burst_rise_s": (0.25, 0.50),
@@ -185,19 +199,25 @@ DEFAULT_DYNWIND_SPEC: dict[str, object] = {
 # Exact default perturbation parameter values in benches/ao3k_scexao/sim-ao3k-scexao.milk
 DEFAULT_PERTURB_PARAMS: dict[str, object] = {
     "seeing": DEFAULT_SEEING_ARCSEC,
-    "wind_speed_scale": 1.0,
+    "disturb_speed": DEFAULT_DISTURB_SPEED,
     "wind_var": True,
     "wind_var_scale": 1.0,
     "wind_burst": True,
     "wind_burst_scale": 1.0,
     "vib_enable": True,
     "vib_rms_nm": DEFAULT_VIB_RMS_NM,
+    "vib_freq_scale": DEFAULT_VIB_FREQ_SCALE,
     "petal_enable": True,
     "petal_rms_nm": DEFAULT_PETAL_RMS_NM,
     "petal_tau_s": DEFAULT_PETAL_TAU_S,
+    "petal_test_inject": DEFAULT_PETAL_TEST_INJECT,
+    "regime_profile": DEFAULT_REGIME_PROFILE,
+    "regime_ramp_s": DEFAULT_REGIME_RAMP_S,
     "wind_switch_sec": 0.0,
     "wind_switch_deg": 60.0,
-    "boil_mode": 0,
+    "atmturb_fresnel": DEFAULT_ATMTURB_FRESNEL,
+    "chrom_turb": DEFAULT_CHROM_TURB,
+    "chrom_lambdas": DEFAULT_CHROM_LAMBDAS,
 }
 
 TURBULENCE_VISUAL_FILES: tuple[tuple[str, str], ...] = (
@@ -460,7 +480,7 @@ def compute_atmosphere_stats(
     }
 
 
-def compute_vibration_stats(vib_rms_nm: float = 45.0) -> dict[str, object]:
+def compute_vibration_stats(vib_rms_nm: float = DEFAULT_VIB_RMS_NM) -> dict[str, object]:
     """Compute exact stationary per-line and per-Zernike RMS breakdown for the vibration model."""
     lines: list[dict[str, object]] = []
     z_var = [0.0] * 5
@@ -609,11 +629,19 @@ def extract_turbulence_profile(
             "--wind-burst-scale",
             "--no-vib",
             "--vib-rms-nm",
+            "--vib-freq-scale",
             "--no-petal",
             "--petal-rms-nm",
             "--petal-tau-s",
+            "--petal-test-inject",
             "--wind-switch-sec",
-            "--wind-speed-scale",
+            "--disturb-speed",
+            "--regime-profile",
+            "--regime-ramp-s",
+            "--atmturb-fresnel",
+            "--chrom-turb",
+            "--no-chrom-turb",
+            "--chrom-lambdas",
         )
     )
 
@@ -633,14 +661,18 @@ def extract_turbulence_profile(
     if seeing is None:
         seeing = DEFAULT_SEEING_ARCSEC
 
-    # 2. Wind speed scale (optional override, e.g. --wind-speed-scale 2.0)
-    wind_speed_scale = _to_float(raw_opts.get("wind_speed_scale"))
-    if wind_speed_scale is None:
-        wind_speed_scale = _to_float(sa.get("wind_speed_scale"))
-    if wind_speed_scale is None:
-        wind_speed_scale = _to_float(_parse_cmd_flag(cmd, "--wind-speed-scale"))
-    if wind_speed_scale is None:
-        wind_speed_scale = 1.0
+    # 2. Global disturbance speed scale (--disturb-speed; falls back to legacy wind_speed_scale)
+    disturb_speed = _to_float(raw_opts.get("disturb_speed"))
+    if disturb_speed is None:
+        disturb_speed = _to_float(sa.get("disturb_speed"))
+    if disturb_speed is None:
+        disturb_speed = _to_float(_parse_cmd_flag(cmd, "--disturb-speed"))
+    if disturb_speed is None:
+        disturb_speed = _to_float(raw_opts.get("wind_speed_scale"))
+    if disturb_speed is None:
+        disturb_speed = _to_float(sa.get("wind_speed_scale"))
+    if disturb_speed is None:
+        disturb_speed = DEFAULT_DISTURB_SPEED
 
     # 3. Wind meandering
     wind_var = _to_bool(raw_opts.get("wind_var"))
@@ -676,7 +708,7 @@ def extract_turbulence_profile(
     if wind_burst_scale is None:
         wind_burst_scale = 1.0
 
-    # 5. Vibrations
+    # 5. Vibrations & vibration frequency scale
     vib_enable = _to_bool(raw_opts.get("vib_enable"))
     if vib_enable is None:
         if cli_no_perturb or _has_cli_flag(cmd, "--no-vib"):
@@ -691,11 +723,16 @@ def extract_turbulence_profile(
     if vib_rms_nm is None:
         vib_rms_nm = _to_float(_parse_cmd_flag(cmd, "--vib-rms-nm"))
     if vib_rms_nm is None:
-        vib_rms_nm = 45.0
+        vib_rms_nm = DEFAULT_VIB_RMS_NM
     if vib_rms_nm <= 0.0:
         vib_enable = False
+    vib_freq_scale = _to_float(raw_opts.get("vib_freq_scale"))
+    if vib_freq_scale is None:
+        vib_freq_scale = _to_float(_parse_cmd_flag(cmd, "--vib-freq-scale"))
+    if vib_freq_scale is None:
+        vib_freq_scale = disturb_speed
 
-    # 6. Thermal petaling / LWE
+    # 6. Thermal petaling / LWE & deterministic petal test injection
     petal_enable = _to_bool(raw_opts.get("petal_enable"))
     if petal_enable is None:
         if cli_no_perturb or _has_cli_flag(cmd, "--no-petal"):
@@ -719,7 +756,43 @@ def extract_turbulence_profile(
     if petal_tau_s is None:
         petal_tau_s = DEFAULT_PETAL_TAU_S
 
-    # 7. Live wind-direction step
+    has_petal_inject_opt = (
+        "petal_test_inject" in raw_opts or _parse_cmd_flag(cmd, "--petal-test-inject") is not None
+    )
+    raw_pi = raw_opts.get("petal_test_inject")
+    if raw_pi is None:
+        raw_pi = _parse_cmd_flag(cmd, "--petal-test-inject")
+    if raw_pi is None:
+        petal_test_inject = DEFAULT_PETAL_TEST_INJECT if not is_legacy_stationary else ""
+    else:
+        petal_test_inject = str(raw_pi).strip()
+
+    # 7. Atmospheric 3-regime macro-envelope & C^1 cosine ramp
+    has_regime_opt = (
+        "regime_profile" in raw_opts or _parse_cmd_flag(cmd, "--regime-profile") is not None
+    )
+    raw_reg = raw_opts.get("regime_profile")
+    if raw_reg is None:
+        raw_reg = _parse_cmd_flag(cmd, "--regime-profile")
+    if raw_reg is None:
+        reg_tlm = ts_m.get("regimes") if isinstance(ts_m.get("regimes"), dict) else None
+        if isinstance(reg_tlm, dict) and reg_tlm.get("profile"):
+            regime_profile = str(reg_tlm["profile"]).strip().lower()
+        else:
+            regime_profile = "none" if is_legacy_stationary else DEFAULT_REGIME_PROFILE
+    else:
+        regime_profile = str(raw_reg).strip().lower()
+
+    has_ramp_opt = (
+        "regime_ramp_s" in raw_opts or _parse_cmd_flag(cmd, "--regime-ramp-s") is not None
+    )
+    regime_ramp_s = _to_float(raw_opts.get("regime_ramp_s"))
+    if regime_ramp_s is None:
+        regime_ramp_s = _to_float(_parse_cmd_flag(cmd, "--regime-ramp-s"))
+    if regime_ramp_s is None:
+        regime_ramp_s = DEFAULT_REGIME_RAMP_S
+
+    # 8. Live wind-direction step
     wind_switch_sec = _to_float(raw_opts.get("wind_switch_sec"))
     if wind_switch_sec is None:
         wind_switch_sec = _to_float(_parse_cmd_flag(cmd, "--wind-switch-sec"))
@@ -731,11 +804,38 @@ def extract_turbulence_profile(
     if wind_switch_deg is None:
         wind_switch_deg = 60.0
 
-    # 8. Optional Fourier boiling override
-    boil_mode_f = _to_float(raw_opts.get("boil_mode"))
-    if boil_mode_f is None:
-        boil_mode_f = _to_float(_parse_cmd_flag(cmd, "--boil-mode"))
-    boil_mode = int(boil_mode_f) if boil_mode_f is not None else 0
+    # 9. Multi-wavelength Fourier Rytov Fresnel scintillation & chromatic turbulence
+    has_fresnel_opt = (
+        "atmturb_fresnel" in raw_opts or _parse_cmd_flag(cmd, "--atmturb-fresnel") is not None
+    )
+    fresnel_f = _to_float(raw_opts.get("atmturb_fresnel"))
+    if fresnel_f is None:
+        fresnel_f = _to_float(_parse_cmd_flag(cmd, "--atmturb-fresnel"))
+    atmturb_fresnel = int(fresnel_f) if fresnel_f is not None else DEFAULT_ATMTURB_FRESNEL
+
+    has_chrom_opt = (
+        "chrom_turb" in raw_opts
+        or _has_cli_flag(cmd, "--no-chrom-turb")
+        or _parse_cmd_flag(cmd, "--chrom-turb") is not None
+    )
+    chrom_turb = _to_bool(raw_opts.get("chrom_turb"))
+    if chrom_turb is None:
+        if _has_cli_flag(cmd, "--no-chrom-turb"):
+            chrom_turb = False
+        else:
+            chrom_turb = _to_bool(_parse_cmd_flag(cmd, "--chrom-turb"))
+    if chrom_turb is None:
+        chrom_turb = DEFAULT_CHROM_TURB
+
+    has_chrom_lam_opt = (
+        "chrom_lambdas" in raw_opts or _parse_cmd_flag(cmd, "--chrom-lambdas") is not None
+    )
+    raw_clam = raw_opts.get("chrom_lambdas")
+    if raw_clam is None:
+        raw_clam = _parse_cmd_flag(cmd, "--chrom-lambdas")
+    chrom_lambdas = (
+        str(raw_clam).strip() if raw_clam not in (None, "") else DEFAULT_CHROM_LAMBDAS
+    )
 
     # Build explicit structured diff items vs Default Turbulence & Perturbation Model
     changes: list[dict[str, str]] = []
@@ -763,25 +863,67 @@ def extract_turbulence_profile(
         )
         short_tags.append(f'Seeing {seeing:.2f}" ({r_str or "custom"})')
 
-    if abs(wind_speed_scale - 1.0) > 0.01:
-        r_str = _format_ratio(wind_speed_scale, 1.0) or f"{wind_speed_scale:.2f}x default"
-        v_def = float(compute_atmosphere_stats(seeing, 1.0)["v_eff_53_mps"])
-        v_run = v_def * wind_speed_scale
+    if abs(disturb_speed - DEFAULT_DISTURB_SPEED) > 0.005:
+        r_str = _format_ratio(disturb_speed, DEFAULT_DISTURB_SPEED) or f"{disturb_speed:g}x default"
+        st_def = compute_atmosphere_stats(seeing, 1.0)
+        st_run = compute_atmosphere_stats(seeing, disturb_speed)
+        v_def = float(st_def["v_eff_53_mps"])
+        v_run = float(st_run["v_eff_53_mps"])
+        tau_run = float(st_run["bands"][0]["tau0_ms"])  # type: ignore[index]
         changes.append(
             {
-                "key": "wind_speed_scale",
-                "label": "Layer Wind Speed Scale",
-                "value": f"{wind_speed_scale:g}x",
+                "key": "disturb_speed",
+                "label": "Disturbance Speed Multiplier",
+                "value": f"{disturb_speed:g}x",
                 "default": "1.0x",
                 "explanation": (
-                    f"Layer wind speeds scaled to {r_str} "
-                    f"(v_eff = {v_run:.1f} m/s vs default {v_def:.1f} m/s)"
+                    f"Global disturbance speed scaled to {r_str} "
+                    f"(v_eff = {v_run:.2f} m/s vs default {v_def:.2f} m/s; "
+                    f"tau0 = {tau_run:.1f} ms @ 0.50 um)"
                 ),
-                "flag": "--wind-speed-scale",
+                "flag": "--disturb-speed",
                 "anchor": "wind-dynamics",
             }
         )
-        short_tags.append(f"Wind speed {wind_speed_scale:g}x")
+        short_tags.append(f"Speed {disturb_speed:g}x")
+
+    if has_regime_opt and regime_profile != DEFAULT_REGIME_PROFILE:
+        changes.append(
+            {
+                "key": "regime_profile",
+                "label": "Atmospheric Regime Schedule",
+                "value": regime_profile,
+                "default": DEFAULT_REGIME_PROFILE,
+                "explanation": (
+                    f"3-regime R0/R1/R2 macro-envelope set to '{regime_profile}' "
+                    f"(default: '{DEFAULT_REGIME_PROFILE}')"
+                ),
+                "flag": "--regime-profile",
+                "anchor": "wind-dynamics",
+            }
+        )
+        short_tags.append(f"Regime {regime_profile}")
+
+    if (
+        has_ramp_opt
+        and regime_profile != "none"
+        and abs(regime_ramp_s - DEFAULT_REGIME_RAMP_S) > 0.01
+    ):
+        changes.append(
+            {
+                "key": "regime_ramp_s",
+                "label": "Regime C1 Cosine Slew Ramp",
+                "value": f"{regime_ramp_s:g} s",
+                "default": f"{DEFAULT_REGIME_RAMP_S:g} s",
+                "explanation": (
+                    f"Smooth C1 cosine transition duration set to {regime_ramp_s:g} s "
+                    f"(default: {DEFAULT_REGIME_RAMP_S:g} s)"
+                ),
+                "flag": "--regime-ramp-s",
+                "anchor": "wind-dynamics",
+            }
+        )
+        short_tags.append(f"Ramp {regime_ramp_s:g}s")
 
     if not wind_var:
         changes.append(
@@ -857,34 +999,54 @@ def extract_turbulence_profile(
                 "key": "vib_enable",
                 "label": "Telescope & Bench Vibrations",
                 "value": "OFF",
-                "default": "ON (45.0 nm RMS)",
+                "default": f"ON ({DEFAULT_VIB_RMS_NM:.1f} nm RMS)",
                 "explanation": (
                     "Stochastic 5-line mechanical vibrations (14.5-138 Hz) turned OFF "
-                    "(default: ON at 45.0 nm RMS)"
+                    f"(default: ON at {DEFAULT_VIB_RMS_NM:.1f} nm RMS)"
                 ),
                 "flag": "--no-vib",
                 "anchor": "vibrations-model",
             }
         )
         short_tags.append("Vibrations OFF")
-    elif abs(vib_rms_nm - 45.0) > 0.2:
-        r_str = _format_ratio(vib_rms_nm, 45.0)
-        ratio_txt = f" ({r_str})" if r_str else ""
-        changes.append(
-            {
-                "key": "vib_rms_nm",
-                "label": "Vibration Amplitude RMS",
-                "value": f"{vib_rms_nm:.1f} nm",
-                "default": "45.0 nm",
-                "explanation": (
-                    f"Vibration OPD RMS set to {vib_rms_nm:.1f} nm{ratio_txt} "
-                    "vs default 45.0 nm across 14.5-138 Hz lines"
-                ),
-                "flag": "--vib-rms-nm",
-                "anchor": "vibrations-model",
-            }
-        )
-        short_tags.append(f"Vib {vib_rms_nm:.0f} nm")
+    else:
+        if abs(vib_rms_nm - DEFAULT_VIB_RMS_NM) > 0.2:
+            r_str = _format_ratio(vib_rms_nm, DEFAULT_VIB_RMS_NM)
+            ratio_txt = f" ({r_str})" if r_str else ""
+            changes.append(
+                {
+                    "key": "vib_rms_nm",
+                    "label": "Vibration Amplitude RMS",
+                    "value": f"{vib_rms_nm:.1f} nm",
+                    "default": f"{DEFAULT_VIB_RMS_NM:.1f} nm",
+                    "explanation": (
+                        f"Vibration OPD RMS set to {vib_rms_nm:.1f} nm{ratio_txt} "
+                        f"vs default {DEFAULT_VIB_RMS_NM:.1f} nm across 14.5-138 Hz lines"
+                    ),
+                    "flag": "--vib-rms-nm",
+                    "anchor": "vibrations-model",
+                }
+            )
+            short_tags.append(f"Vib {vib_rms_nm:.0f} nm")
+        if abs(vib_freq_scale - DEFAULT_VIB_FREQ_SCALE) > 0.005:
+            inherited = abs(vib_freq_scale - disturb_speed) <= 0.005
+            inh_note = " (inherited from --disturb-speed)" if inherited else ""
+            changes.append(
+                {
+                    "key": "vib_freq_scale",
+                    "label": "Vibration Frequency Scale",
+                    "value": f"{vib_freq_scale:g}x",
+                    "default": "1.0x",
+                    "explanation": (
+                        f"Resonator center frequencies scaled by {vib_freq_scale:g}x{inh_note} "
+                        f"(14.5-138 Hz -> {14.5 * vib_freq_scale:.2f}-{138.0 * vib_freq_scale:.1f} Hz)"
+                    ),
+                    "flag": "--vib-freq-scale",
+                    "anchor": "vibrations-model",
+                }
+            )
+            if not inherited:
+                short_tags.append(f"Vib freq {vib_freq_scale:g}x")
 
     if not petal_enable:
         changes.append(
@@ -941,6 +1103,24 @@ def extract_turbulence_profile(
             )
             short_tags.append(f"Petal tau={petal_tau_s:g}s")
 
+    if has_petal_inject_opt and petal_test_inject != DEFAULT_PETAL_TEST_INJECT:
+        pi_val = petal_test_inject if petal_test_inject else "OFF"
+        changes.append(
+            {
+                "key": "petal_test_inject",
+                "label": "Deterministic Petal Step Injection",
+                "value": pi_val,
+                "default": DEFAULT_PETAL_TEST_INJECT,
+                "explanation": (
+                    f"Entrance-pupil LWE test step injection set to '{pi_val}' "
+                    f"(default: '{DEFAULT_PETAL_TEST_INJECT}')"
+                ),
+                "flag": "--petal-test-inject",
+                "anchor": "petaling-model",
+            }
+        )
+        short_tags.append(f"Petal step {pi_val}")
+
     if wind_switch_sec > 0.0:
         changes.append(
             {
@@ -958,27 +1138,64 @@ def extract_turbulence_profile(
         )
         short_tags.append(f"Wind rot {wind_switch_deg:+.0f}deg@{wind_switch_sec:g}s")
 
-    if boil_mode != 0:
-        b_lbl = f"AR({abs(boil_mode)})"
+    if has_fresnel_opt and atmturb_fresnel != DEFAULT_ATMTURB_FRESNEL:
+        f_names = {0: "0 (geometric)", 1: "1 (split-step)", 2: "2 (Fourier Rytov)"}
+        f_lbl = f_names.get(atmturb_fresnel, str(atmturb_fresnel))
         changes.append(
             {
-                "key": "boil_mode",
-                "label": "Fourier Turbulence Boiling",
-                "value": b_lbl,
-                "default": "OFF (rolling cross-fade)",
+                "key": "atmturb_fresnel",
+                "label": "Atmospheric Fresnel Propagation",
+                "value": f_lbl,
+                "default": "2 (Fourier Rytov)",
                 "explanation": (
-                    f"Spatial-frequency-dependent Fourier {b_lbl} boiling enabled "
-                    "(default: OFF, variance-preserving rolling screen cross-fade only)"
+                    f"Diffractive scintillation mode set to {f_lbl} "
+                    "(default: 2, 5-anchor Fourier Rytov)"
                 ),
-                "flag": "--boil-mode",
+                "flag": "--atmturb-fresnel",
                 "anchor": "atmosphere-profile",
             }
         )
-        short_tags.append(f"Boiling {b_lbl}")
+        short_tags.append(f"Fresnel={atmturb_fresnel}")
+
+    if has_chrom_opt and chrom_turb != DEFAULT_CHROM_TURB:
+        changes.append(
+            {
+                "key": "chrom_turb",
+                "label": "Multi-Wavelength Chromatic Turbulence",
+                "value": "ON" if chrom_turb else "OFF (achromatic)",
+                "default": f"ON ({DEFAULT_CHROM_LAMBDAS} um)",
+                "explanation": (
+                    "Multi-wavelength chromatic refractive layer shear and amplitude cube turned "
+                    f"{'ON' if chrom_turb else 'OFF (single achromatic phase screen)'}"
+                ),
+                "flag": "--no-chrom-turb" if not chrom_turb else "--chrom-turb",
+                "anchor": "atmosphere-profile",
+            }
+        )
+        short_tags.append("Chrom OFF" if not chrom_turb else "Chrom ON")
+    elif has_chrom_lam_opt and chrom_turb and chrom_lambdas != DEFAULT_CHROM_LAMBDAS:
+        changes.append(
+            {
+                "key": "chrom_lambdas",
+                "label": "Chromatic Anchor Wavelengths",
+                "value": f"{chrom_lambdas} um",
+                "default": f"{DEFAULT_CHROM_LAMBDAS} um",
+                "explanation": (
+                    f"Fourier Rytov multi-lambda anchor grid set to [{chrom_lambdas}] um "
+                    f"(default: [{DEFAULT_CHROM_LAMBDAS}] um)"
+                ),
+                "flag": "--chrom-lambdas",
+                "anchor": "atmosphere-profile",
+            }
+        )
+        short_tags.append("Custom chrom anchors")
 
     all_perturb_off = not (wind_var or wind_burst or vib_enable or petal_enable)
     if all_perturb_off:
-        if abs(seeing - DEFAULT_SEEING_ARCSEC) <= 0.005 and abs(wind_speed_scale - 1.0) <= 0.01:
+        if (
+            abs(seeing - DEFAULT_SEEING_ARCSEC) <= 0.005
+            and abs(disturb_speed - DEFAULT_DISTURB_SPEED) <= 0.005
+        ):
             summary_label = (
                 "Stationary frozen-flow (all dynamic perturbations OFF)"
                 if not is_legacy_stationary
@@ -999,7 +1216,7 @@ def extract_turbulence_profile(
         if len(short_tags) > 3:
             compact_badge += f" (+{len(short_tags) - 3})"
 
-    atm_stats = compute_atmosphere_stats(seeing, wind_speed_scale)
+    atm_stats = compute_atmosphere_stats(seeing, disturb_speed)
     r0_eff_cm = (
         float(sa["r0_500nm_m"]) * 100.0
         if sa.get("r0_500nm_m") is not None
@@ -1042,19 +1259,26 @@ def extract_turbulence_profile(
             "l0_eff_m": round(float(atm_stats["l0_eff_m"]), 1),
             "v_eff_53_mps": round(float(atm_stats["v_eff_53_mps"]), 2),
             "tau0_500nm_ms": round(float(atm_stats["bands"][0]["tau0_ms"]), 2),  # type: ignore[index]
-            "wind_speed_scale": wind_speed_scale,
+            "disturb_speed": disturb_speed,
+            "wind_speed_scale": disturb_speed,
+            "regime_profile": regime_profile,
+            "regime_ramp_s": regime_ramp_s,
             "wind_var": wind_var,
             "wind_var_scale": wind_var_scale,
             "wind_burst": wind_burst,
             "wind_burst_scale": wind_burst_scale,
             "vib_enable": vib_enable,
             "vib_rms_nm": vib_rms_nm,
+            "vib_freq_scale": vib_freq_scale,
             "petal_enable": petal_enable,
             "petal_rms_nm": petal_rms_nm,
             "petal_tau_s": petal_tau_s,
+            "petal_test_inject": petal_test_inject,
             "wind_switch_sec": wind_switch_sec,
             "wind_switch_deg": wind_switch_deg,
-            "boil_mode": boil_mode,
+            "atmturb_fresnel": atmturb_fresnel,
+            "chrom_turb": chrom_turb,
+            "chrom_lambdas": chrom_lambdas,
         },
         "realized": realized,
     }

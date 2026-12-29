@@ -38,6 +38,16 @@ HALF_TICKS_AG = 8     # 8 * 125 us = 1.0 ms half-period -> 500.0 Hz fundamental
 QUAD_STEP_TICKS = 4   # 4 * 125 us = 0.5 ms -> 2 kHz steps = 500.0 Hz 4-phase rotation
 WARMUP_TICKS = 128    # 16.0 ms dead-zero settling
 
+# Production ALPAO 64x64 plate PDE parameters (matching benches/ao3k_scexao/ao3k_scexao.bench)
+PLATE_F0_HZ = 1355.0
+PLATE_WAVE_C = 7.9
+PLATE_BEND_BETA = 0.0132
+PLATE_DAMP_G0 = 195.0
+PLATE_DAMP_G2 = 1.5
+PLATE_PITCH_M = 0.0015
+PLATE_MAX_STROKE = 16.0
+PLATE_DELAY_US = 1000.0
+
 
 def _active_dm_mask(nact: int = N_ACT, r_max: float = 30.8) -> np.ndarray:
     yy, xx = np.mgrid[0:nact, 0:nact]
@@ -193,12 +203,12 @@ def build_astrogrid_basis(
         # Theoretical discrete plate resonant frequency [Hz]
         theta = 2.0 * np.pi * k / d_pup
         lam_k = 4.0 * (math.sin(0.5 * theta) ** 2)
-        w0 = 2.0 * math.pi * 1000.0
-        cmp = 14.0 / 0.0015
-        betap = 0.0085 / (0.0015 ** 2)
+        w0 = 2.0 * math.pi * PLATE_F0_HZ
+        cmp = PLATE_WAVE_C / PLATE_PITCH_M
+        betap = PLATE_BEND_BETA / (PLATE_PITCH_M ** 2)
         w_k = math.sqrt(w0 * w0 + cmp * cmp * lam_k + betap * betap * lam_k * lam_k)
         f_res_hz = w_k / (2.0 * math.pi)
-        zeta_k = (195.0 + 1.5 * lam_k) / w_k
+        zeta_k = (PLATE_DAMP_G0 + PLATE_DAMP_G2 * lam_k) / w_k
         dc_gain = (w0 * w0) / (w_k * w_k)
         meta.append(
             {
@@ -745,6 +755,16 @@ echo "ALL ACQUISITION & REPLAYS COMPLETE."
         "n_act": N_ACT,
         "n_wf": N_WF,
         "n_wfs": N_WFS,
+        "plate_pde": {
+            "f0_hz": PLATE_F0_HZ,
+            "wave_c_ms": PLATE_WAVE_C,
+            "bend_beta_m2s": PLATE_BEND_BETA,
+            "damp_g0": PLATE_DAMP_G0,
+            "damp_g2": PLATE_DAMP_G2,
+            "act_pitch_mm": PLATE_PITCH_M * 1.0e3,
+            "max_stroke_um": PLATE_MAX_STROKE,
+            "delay_us": PLATE_DELAY_US,
+        },
         "rings_meta": rings_meta,
         "zern_meta": zern_meta,
         "astro_meta": astro_meta,

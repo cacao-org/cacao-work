@@ -219,9 +219,16 @@
     });
   }
 
-  if (window.location.hash === "#matrix") {
-    setView("matrix");
+  function syncHashView() {
+    if (
+      window.location.hash === "#matrix" ||
+      window.location.hash === "#algo-panel-matrix"
+    ) {
+      setView("matrix");
+    }
   }
+  syncHashView();
+  window.addEventListener("hashchange", syncHashView);
 
   /* ----------------------------------------------------------------------
    * Dynamic AO Algorithmic-Options Configurator (Zero-Reflow Hover + Click)
@@ -274,30 +281,45 @@
   const DEFAULT_STAGES =
     defaultConfig && Array.isArray(defaultConfig.stages) && defaultConfig.stages.length
       ? defaultConfig.stages.filter((s) => ALL_STAGES.indexOf(s) !== -1)
-      : ["stg1", "stg2"];
+      : ["stg1", "stg2", "stg3"];
   const DEFAULT_SELECTED =
     defaultConfig && Array.isArray(defaultConfig.codes) && defaultConfig.codes.length
       ? defaultConfig.codes.filter((c) => Boolean(pipeGraph[c]))
       : [
           "SIM/FUSED",
           "SIM/PLATE",
-          "SIM/TURB",
+          "SIM/WROT",
           "WFS/UNMOD",
           "MLAT",
           "SRM",
           "RM/FAST",
+          "RM/DIR",
+          "DM/BASIS",
           "3DRM/MIMO",
+          "OG/POKE",
+          "MOPT",
           "WIND",
+          "PYWFS/FFT",
+          "PYWFS/RNULL",
+          "WFSBIAS",
           "INT/MGAIN",
           "PSOL/2TAP",
           "EOF/BASE",
           "EOF/ZOH",
+          "EOF/MEM",
+          "EOF/REG",
+          "EOF/VALID",
           "EOF/WIND",
           "SL/GLOBAL",
           "SL/CLUST",
+          "CMODES/ROT",
+          "CMODES/NOTCH",
           "PRESH/4K",
+          "PETAL",
+          "ZPO/FIX",
           "WHITE/RT",
           "WHITE/OOS",
+          "PYR/TLM",
           "TLM/SYNC",
           "TLM/OPT",
           "TLM/PSFR",
@@ -314,6 +336,10 @@
   }
   const STAGE1_SIM_SLUG =
     (stage1Config && stage1Config.slug) || "ao3k_stage1";
+  const STAGE1_IS_STAGED =
+    stage1Config && typeof stage1Config.is_staged === "boolean"
+      ? stage1Config.is_staged
+      : true;
   const STAGE1_STAGES =
     stage1Config && Array.isArray(stage1Config.stages) && stage1Config.stages.length
       ? stage1Config.stages.filter((s) => ALL_STAGES.indexOf(s) !== -1)
@@ -322,6 +348,23 @@
     stage1Config && Array.isArray(stage1Config.codes) && stage1Config.codes.length
       ? stage1Config.codes.filter((c) => Boolean(pipeGraph[c]))
       : DEFAULT_SELECTED.slice();
+
+  // Auto-hide / de-emphasize un-staged STAGE 1 button & banner reference when not staged
+  if (!STAGE1_IS_STAGED) {
+    const unstagedBtn = document.getElementById("algo-pipe-load-stage1");
+    if (unstagedBtn) {
+      unstagedBtn.classList.add("hidden");
+      unstagedBtn.setAttribute("aria-hidden", "true");
+    }
+    const s1BannerGrp = document.getElementById("algo-stage1-banner-group");
+    if (s1BannerGrp) {
+      s1BannerGrp.style.opacity = "0.55";
+      s1BannerGrp.setAttribute(
+        "title",
+        "STAGE 1 preset reference (" + STAGE1_SIM_SLUG + " is not staged in this site build)"
+      );
+    }
+  }
 
   const activeStages = new Set(DEFAULT_STAGES);
   const selectedCodes = new Set(DEFAULT_SELECTED);
@@ -730,7 +773,13 @@
     }
 
     if (pipeGuidance) {
+      const hasFft = selectedCodes.has("PYWFS/FFT");
+      const hasRnull = selectedCodes.has("PYWFS/RNULL");
+      const hasDmBasis = selectedCodes.has("DM/BASIS");
+      const hasWfsBias = selectedCodes.has("WFSBIAS");
+      const hasFgate = selectedCodes.has("FGATE");
       const hasEof = selectedCodes.has("EOF/BASE");
+      const hasEofValid = selectedCodes.has("EOF/VALID");
       const hasAr = selectedCodes.has("PF/AR");
       const hasSlGlob = selectedCodes.has("SL/GLOBAL");
       const hasSlClust = selectedCodes.has("SL/CLUST");
@@ -739,26 +788,34 @@
       const hasNotch = selectedCodes.has("CMODES/NOTCH");
       const hasMr = selectedCodes.has("DM/MR");
       const hasPresh = selectedCodes.has("PRESH/4K");
+      const hasPetal = selectedCodes.has("PETAL") || selectedCodes.has("PETAL/UNWRAP");
       const hasSlow = selectedCodes.has("WFS/SLOW");
       const hasUnmod = selectedCodes.has("WFS/UNMOD");
 
+      const reconTag = hasRnull
+        ? "Cal-FFT-GN (R_null) + "
+        : hasFft
+        ? "Cal-FFT-GN (Lap) + "
+        : "";
       let coreTier = "None";
-      if (hasSlClust) coreTier = "Block-EOF + Cascaded Global & Clustered Self-Learning";
-      else if (hasSlGlob) coreTier = "Block-EOF + Cascaded Global Online Adaptive Filter";
-      else if (hasEof) coreTier = "Cross-Mode Block-EOF";
-      else if (hasAr) coreTier = "Per-Mode Diagonal AR(P)";
-      else if (hasMopt) coreTier = "Autotuned Leaky Integrator (MOPT)";
-      else if (selectedCodes.has("INT/MGAIN")) coreTier = "Power-Law Modal Integrator";
-      else if (selectedCodes.has("INT/LEAK")) coreTier = "Manual Uniform Leaky Integrator";
+      if (hasSlClust) coreTier = reconTag + "Block-EOF + Cascaded Self-Learning";
+      else if (hasSlGlob) coreTier = reconTag + "Block-EOF + Global Adaptive Filter";
+      else if (hasEof) coreTier = reconTag + "Cross-Mode Block-EOF";
+      else if (hasAr) coreTier = reconTag + "Per-Mode Diagonal AR(P)";
+      else if (hasMopt) coreTier = reconTag + "Autotuned Leaky Integrator (MOPT)";
+      else if (selectedCodes.has("INT/MGAIN")) coreTier = reconTag + "Power-Law Modal Integrator";
+      else if (selectedCodes.has("INT/LEAK")) coreTier = reconTag + "Manual Uniform Leaky Integrator";
+      if (hasFgate) coreTier += " + Fisher Gate W_k";
 
-      let innerTier = "Fixed modal basis (standard modalfilter)";
-      if (hasNotch) innerTier = "Decoupled Q-Rotation + 16-Mode AR(48) Notch (re-projected)";
-      else if (hasRot) innerTier = "Decoupled Noise-Whitened Q-Rotation inside modalfilter";
+      let innerTier = "Fixed modal basis (standard mfilt)";
+      if (hasNotch) innerTier = "Verified C: H1hp Q-Rotation + Dual-Gated AR(P<=128) Notch (re-projected)";
+      else if (hasRot) innerTier = "Verified C: Decoupled H1hp Q-Rotation [A_in; A_out] inside mfilt";
 
       let dmTier = "Standard WFS-rate DM commands";
-      if (hasMr && hasPresh) dmTier = "Multi-Rate Pacer (user f_DM) -> DMch2disp -> Plate Pre-Shaper (f_presh >= f_DM)";
+      if (hasMr && hasPresh) dmTier = "Multi-Rate Pacer (user f_DM) -> DMch2disp -> S_STAT Plate Pre-Shaper";
       else if (hasMr) dmTier = "Multi-Rate Centered Linear-Ramp Pacer (mvalpacer @ user f_DM)";
-      else if (hasPresh) dmTier = "2-8 kHz DM Mechanical Anti-Vibration Pre-Shaper (modal & per-actuator)";
+      else if (hasPresh) dmTier = "2-8 kHz S_STAT OPD-Space & Anti-Vib DM Pre-Shaper (K0-4)";
+      if (hasPetal) dmTier += " + Passive/Vernier Petal Unwrap";
 
       let rtCpu = "~22.6 us (1,255 modes baseline)";
       if (hasSlClust || hasSlGlob) {
@@ -766,20 +823,53 @@
       } else if (hasEof && hasRot) {
         rtCpu = "~21.2 us @ 128 m (4.2% of 2 kHz)";
       } else if (hasEof) {
-        rtCpu = "~18.8 us @ 128 m (applyEOFPF + modalfilter)";
+        rtCpu = "~18.8 us @ 128 m (applyEOFPF + mfilt)";
       }
+      if (hasFgate) rtCpu += " (+1.5-3 us fgate)";
 
       const notes = [];
       const launchLink = document.getElementById("algo-pipe-launch-runner");
       if (launchLink) {
-        const rp = { preset: "DEFAULT", phys_time: 10.0 };
+        const isStg1Only =
+          matchesStage1Config() || (!activeStages.has("stg2") && !activeStages.has("stg3"));
+        let presetName = "DEFAULT";
+        let starMag = 8.0;
+        let disturbSpeed = 1.0;
+        if (isStg1Only) {
+          presetName = "STAGE1";
+        } else if (activePreset === "default-bright") {
+          presetName = "DEFAULT-BRIGHT";
+          starMag = 6.0;
+        } else if (activePreset === "default-slow") {
+          presetName = "DEFAULT-SLOW";
+          disturbSpeed = 0.05;
+        } else if (activePreset === "default-bright-slow") {
+          presetName = "DEFAULT-BRIGHT-SLOW";
+          starMag = 6.0;
+          disturbSpeed = 0.05;
+        } else if (hasSlow) {
+          starMag = 10.0;
+        }
+
+        const rp = {
+          preset: presetName,
+          phys_time: 10.0,
+          wfs_recon: hasFft ? "fft" : "mvm",
+          cm_basis: hasDmBasis ? "dm-fourier" : "wfs-orth",
+          cmodes: hasRot,
+          modalopt: hasMopt,
+          wfs_bias: hasWfsBias,
+          petal_ctrl: hasPetal,
+          disturb_speed: disturbSpeed,
+          star_mag: starMag,
+        };
+        if (hasFft) rp.fft_reg_mode = hasRnull ? 1 : 0;
         if (hasEof) { rp.predictive = true; rp.pf_mode = "eof"; }
         else if (hasAr) { rp.predictive = true; rp.pf_mode = "ar"; }
         if (hasSlGlob || hasSlClust) rp.selflearn = true;
-        if (selectedCodes.has("PETAL") || selectedCodes.has("PETAL/UNWRAP")) rp.petal_ctrl = true;
         if (hasMr) rp.mr_dm1 = true;
-        if (matchesStage1Config() || (!activeStages.has("stg2") && !activeStages.has("stg3"))) {
-          rp.preset = "STAGE1";
+        if (hasSlow) rp.wfs1_rate = 250;
+        if (isStg1Only) {
           rp.no_stage2 = true;
           rp.no_lowfs = true;
         }
@@ -788,6 +878,23 @@
           "../run/index.html?params=" + encodeURIComponent(JSON.stringify(rp)) +
           "&label=" + encodeURIComponent(lbl);
       }
+      if (hasFft) {
+        notes.push(
+          hasRnull
+            ? "Cal-FFT-GN + R_null: nonlinear Fourier PyWFS reconstruction with smooth coarse preconditioner (lam_c=8.0) & Richardson IV halo alpha."
+            : "Cal-FFT-GN (Laplacian): nonlinear Fourier PyWFS reconstruction; enable PYWFS/RNULL for null-space-only regularization."
+        );
+      }
+      if (hasFgate) {
+        notes.push(
+          "Live Fisher Gate W_k: rejects rotated blind subspaces immediately while maintaining exact W_k^inc = I steady-state parity with ModalOpt/EOF."
+        );
+      }
+      if (hasEofValid) {
+        notes.push(
+          "Empirical EOF Validity: Gram transfer-loss merging, actuator-shift descriptor, 4-BW causal OOS ladder & online NNLS metric learning."
+        );
+      }
       if (hasSlGlob || hasSlClust) {
         notes.push(
           "Cascaded on Fixed-Basis Block-EOF: Stein gates hold pure white-noise leakage to 1.43 nm (1.000x vs 18.35 nm standalone)."
@@ -795,7 +902,7 @@
       }
       if (hasRot && (hasEof || hasSlGlob || hasSlClust)) {
         notes.push(
-          "Decoupled basis invariant: Q rotates strictly inside modalfilter (47.5 nm bumpless swaps vs 213-367 nm if rotating outer EOF/SL)."
+          "Decoupled basis invariant: H1hp Q-rotation & dual-gated AR(P<=128) notch run strictly inside mfilt via lock-free C11 seqlock (47.5 nm bumpless swaps)."
         );
       }
       if (hasMr && hasPresh) {

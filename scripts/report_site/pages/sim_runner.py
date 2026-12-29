@@ -29,10 +29,12 @@ _CORE_KEYS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "preset",
             "seeing",
             "star_mag",
+            "disturb_speed",
             "phys_time",
             "zenith_deg",
             "adc_mode",
             "adc_opt_band",
+            "coro_fpm",
             "bench_mode",
             "oversample",
         ),
@@ -40,6 +42,8 @@ _CORE_KEYS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "AO Loops & Predictive Control",
         (
+            "wfs_recon",
+            "cm_basis",
             "gain1",
             "gain2",
             "gain3",
@@ -50,6 +54,8 @@ _CORE_KEYS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "pf_order",
             "pf_blocksize",
             "pf_reg",
+            "modalopt",
+            "cmodes",
             "mr_dm1",
             "petal_ctrl",
             "selflearn",
@@ -84,9 +90,26 @@ def _extract_safe_preset_params(sim_dir: Path, meta: dict[str, Any]) -> dict[str
             pass
 
     neg_map = {
+        "enable_stage2": "no_stage2",
+        "enable_lowfs": "no_lowfs",
+        "petal_enable": "no_petal",
+        "vib_enable": "no_vib",
+        "wind_var": "no_wind_var",
+        "wind_burst": "no_wind_burst",
+        "pyrwfs_tlm": "no_pyrwfs_tlm",
+        "scexao_dm_win": "no_scexao_dm_win",
         "fast_calib": "no_fast_calib",
         "run_selfrm": "no_selfrm",
         "run_tlm_analysis": "no_tlm_analysis",
+        "dmmask_cobs_slave": "no_dmmask_cobs_slave",
+        "modalopt_apply_pfmix": "no_modalopt_pfmix",
+    }
+    alias_map = {
+        "cmodes_enable": "cmodes",
+        "run_modalwhite": "modalwhite",
+        "selfrm_onsky_iter": "selfrm_iter",
+        "selfrm_onsky_zsize": "selfrm_zsize",
+        "selfrm_onsky_nbsettle": "selfrm_nbsettle",
     }
     for k, v in raw_opts.items():
         if v is None:
@@ -95,6 +118,7 @@ def _extract_safe_preset_params(sim_dir: Path, meta: dict[str, Any]) -> dict[str
             if str(v).lower() in ("0", "false"):
                 out[neg_map[k]] = True
             continue
+        k = alias_map.get(k, k)
         spec = OPTION_INDEX.get(k)
         if spec is None:
             continue
@@ -135,9 +159,48 @@ def _build_presets(public_dir: Path, hierarchy: dict[str, object]) -> list[dict[
     presets: list[dict[str, Any]] = [
         {
             "id": "DEFAULT",
-            "title": "DEFAULT — 2-Stage AO3k+SCExAO (30 s + 30 s warmup, 3-Regime, EOF/MEM+REG, OG/POKE)",
+            "title": (
+                "DEFAULT — 2-Stage Cal-FFT-GN R_null + dm-fourier + ModalOpt + CMODES "
+                "+ IP-S Cone FPM (m=8, 1x wind, 30 s)"
+            ),
             "badge": "DEFAULT",
             "params": {"preset": "DEFAULT", "phys_time": 30.0, "pf_warmup_sec": 30.0},
+        },
+        {
+            "id": "DEFAULT-BRIGHT",
+            "title": (
+                "DEFAULT-BRIGHT — Bright Star m=6 Cal-FFT-GN R_null + dm-fourier + "
+                "ModalOpt + CMODES (1x wind, 30 s)"
+            ),
+            "badge": "DEFAULT",
+            "params": {"preset": "DEFAULT-BRIGHT", "phys_time": 30.0, "pf_warmup_sec": 30.0},
+        },
+        {
+            "id": "DEFAULT-SLOW",
+            "title": (
+                "DEFAULT-SLOW — Slow Disturbance 0.05x Cal-FFT-GN R_null + dm-fourier + "
+                "ModalOpt + CMODES (m=8, 30 s)"
+            ),
+            "badge": "DEFAULT",
+            "params": {"preset": "DEFAULT-SLOW", "phys_time": 30.0, "pf_warmup_sec": 30.0},
+        },
+        {
+            "id": "DEFAULT-BRIGHT-SLOW",
+            "title": (
+                "DEFAULT-BRIGHT-SLOW — Bright m=6 + Slow 0.05x Cal-FFT-GN R_null + "
+                "dm-fourier + ModalOpt + CMODES (30 s)"
+            ),
+            "badge": "DEFAULT",
+            "params": {"preset": "DEFAULT-BRIGHT-SLOW", "phys_time": 30.0, "pf_warmup_sec": 30.0},
+        },
+        {
+            "id": "DEFAULT-MVM",
+            "title": (
+                "DEFAULT-MVM — Linear SVD wfs-orth MVM 2-Stage Baseline "
+                "(m=8, 1x wind, 30 s)"
+            ),
+            "badge": "MVM",
+            "params": {"preset": "DEFAULT-MVM", "phys_time": 30.0, "pf_warmup_sec": 30.0},
         },
         {
             "id": "STAGE1",
@@ -303,7 +366,7 @@ def build_sim_runner_html(
       <span class="muted" id="run-worker-note">Connecting to scexaoda queue worker&hellip;</span>
       <span class="param-pill" id="run-queue-depth-pill">Queue: &mdash;</span>
       <span class="param-pill" title="Completed reports deploy to auto-expiring preview channels">
-        30-day preview reports
+        14-day preview reports
       </span>
     </div>
     <div class="run-auth-cluster" id="run-auth-cluster">
@@ -326,10 +389,10 @@ def build_sim_runner_html(
 
   <header class="run-hero">
     <h1>Configure &amp; Run AO3k + SCExAO Simulation on <code>scexaoda</code></h1>
-    <p class="run-hero-sub">Submit full 10 s publication-grade two-stage AO simulations directly
+    <p class="run-hero-sub">Submit full 30 s publication-grade two-stage AO simulations directly
     to <code>scexaoda</code> (RTX PRO 6000 Blackwell). Jobs queue automatically, yield to active
     local runs, stream real-time telemetry to <a href="../live/index.html">Live Monitor</a>, and
-    deploy standalone interactive multi-page reports to <strong>30-day auto-expiring</strong>
+    deploy standalone interactive multi-page reports to <strong>14-day auto-expiring</strong>
     Firebase preview links.</p>
   </header>
 
@@ -341,7 +404,8 @@ def build_sim_runner_html(
     <div class="run-section-hdr">
       <div>
         <h2>1. Simulation Configuration</h2>
-        <p class="muted">Start from <code>DEFAULT</code>, <code>STAGE1</code>, or any published
+        <p class="muted">Start from <code>DEFAULT</code>, <code>DEFAULT-BRIGHT</code>,
+        <code>DEFAULT-SLOW</code>, <code>DEFAULT-MVM</code>, <code>STAGE1</code>, or any published
         catalog run. All parameters are validated server-side against
         <a href="../reference/index.html">Options Reference</a>; filesystem flags are locked.</p>
       </div>
@@ -355,8 +419,24 @@ def build_sim_runner_html(
 
     <div class="run-scenario-grid" id="run-scenario-grid" aria-label="Quick scenario presets">
       <button type="button" class="run-scenario-card active" data-scenario="default">
-        <strong>&#9733; DEFAULT 2-Stage</strong>
-        <span>0.80" seeing &middot; m=8 &middot; Block-EOF + Petal Ctrl</span>
+        <strong>&#9733; DEFAULT 2-Stage (m=8)</strong>
+        <span>Cal-FFT-GN R_null &middot; dm-fourier &middot; ModalOpt &middot; CMODES &middot; IP-S cone FPM</span>
+      </button>
+      <button type="button" class="run-scenario-card" data-scenario="default_bright">
+        <strong>&#9733; DEFAULT-BRIGHT (m=6)</strong>
+        <span>Bright m=6 &middot; 1x wind &middot; Cal-FFT-GN R_null + dm-fourier + ModalOpt + CMODES</span>
+      </button>
+      <button type="button" class="run-scenario-card" data-scenario="default_slow">
+        <strong>&#9733; DEFAULT-SLOW (0.05x)</strong>
+        <span>m=8 &middot; 20x slower disturbances &middot; quasi-static high-contrast benchmark</span>
+      </button>
+      <button type="button" class="run-scenario-card" data-scenario="default_bright_slow">
+        <strong>&#9733; DEFAULT-BRIGHT-SLOW</strong>
+        <span>m=6 &middot; 0.05x wind &middot; photon-rich quasi-static floor benchmark</span>
+      </button>
+      <button type="button" class="run-scenario-card" data-scenario="default_mvm">
+        <strong>Linear MVM (DEFAULT-MVM)</strong>
+        <span>m=8 &middot; 1x wind &middot; linear SVD wfs-orth MVM + Block-EOF baseline</span>
       </button>
       <button type="button" class="run-scenario-card" data-scenario="stage1">
         <strong>&#9733; STAGE 1 Only</strong>
@@ -369,10 +449,6 @@ def build_sim_runner_html(
       <button type="button" class="run-scenario-card" data-scenario="harsh_adc">
         <strong>Harsh Seeing + 60&deg; ADC</strong>
         <span>1.30" seeing &middot; 60&deg; zenith dispersion &amp; ADC</span>
-      </button>
-      <button type="button" class="run-scenario-card" data-scenario="selflearn">
-        <strong>Block-EOF + Self-Learning</strong>
-        <span>Online RLS + clustered libgric residual refiner</span>
       </button>
       <button type="button" class="run-scenario-card" data-scenario="clean_atm">
         <strong>Clean Atmosphere</strong>
@@ -427,7 +503,7 @@ def build_sim_runner_html(
             <span class="muted" id="run-eta-estimate"></span></span>
           <button type="button" class="btn-sm" id="btn-copy-cli">Copy CLI</button>
         </div>
-        <pre><code id="run-cli-preview">./scripts/run-ao3k-scexao.sh --preset DEFAULT --phys-time 10</code></pre>
+        <pre><code id="run-cli-preview">./scripts/run-ao3k-scexao.sh --preset DEFAULT --phys-time 30</code></pre>
       </div>
       <div class="run-submit-actions">
         <div id="run-submit-msg" class="run-feedback muted" aria-live="polite"></div>
@@ -490,11 +566,11 @@ def build_sim_runner_html(
     using Google or GitHub sign-in via Firebase Authentication. Daily quotas and concurrency limits
     are enforced server-side:</p>
     <ul>
-      <li><strong>Collaborator tier:</strong> 1 active/queued job, 5 runs/day, up to 10 s physical time.</li>
-      <li><strong>Group tier:</strong> 2 queued jobs, 15 runs/day, up to 15 s physical time.</li>
-      <li><strong>Admin tier:</strong> Priority queue, unlimited runs, up to 30 s physical time.</li>
+      <li><strong>Collaborator tier:</strong> 1 active/queued job, 5 runs/day, up to 30 s physical time.</li>
+      <li><strong>Group tier:</strong> 2 queued jobs, 15 runs/day, up to 45 s physical time.</li>
+      <li><strong>Admin tier:</strong> Priority queue, unlimited runs, up to 60 s physical time.</li>
       <li><strong>Cache hits:</strong> Re-submitting an identical parameter set on the same code
-        revision returns the cached 30-day report instantly at 0 GPU cost and 0 quota usage.</li>
+        revision returns the cached 14-day report instantly at 0 GPU cost and 0 quota usage.</li>
     </ul>
 <pre><code># On scexaoda — manage collaborator approvals, pauses, and promoted reports:
 ./scripts/sim-queue-admin.py requests
@@ -529,5 +605,5 @@ def build_sim_runner_html(
         show_sidebar=False,
         external_scripts=external_scripts,
         page_scripts=("sim_runner.js",),
-        footer_right="Interactive AO3k+SCExAO Runner · scexaoda Queue + 30d Preview Channels",
+        footer_right="Interactive AO3k+SCExAO Runner · scexaoda Queue + 14d Preview Channels",
     )

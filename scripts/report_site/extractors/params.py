@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from .common import _parse_cmd_flag
 
 TRACKED_PARAMS: list[tuple[str, str]] = [
@@ -13,11 +15,26 @@ TRACKED_PARAMS: list[tuple[str, str]] = [
     ("stage2", "Stage 2"),
     ("llowfs", "LLOWFS"),
     ("calib_2wfs1dm", "2-WFS/1-DM Calib"),
+    ("preset", "Preset"),
     ("seeing", "Seeing"),
     ("star_mag", "Star Mag"),
+    ("disturb_speed", "Disturb Speed"),
     ("phys_time", "Phys Time"),
     ("oversample", "Oversample"),
     ("bench_mode", "Bench"),
+    ("cm1_basis", "CM1 Basis"),
+    ("cm2_basis", "CM2 Basis"),
+    ("cm1_pin_petals", "Pin Petals"),
+    ("modalopt", "ModalOpt"),
+    ("cmodes_enable", "CMODES"),
+    ("cmodes_stage2", "CMODES Stg2"),
+    ("pf_blend_mode", "PF Blend"),
+    ("pf_diff_basis", "PF Diff Basis"),
+    ("coro_fpm", "Coro FPM"),
+    ("dm1_preshaper", "DM1 Preshaper"),
+    ("petal_ctrl", "Petal Ctrl"),
+    ("selflearn", "Self-Learn"),
+    ("windlayers1", "Wind Layers"),
     ("gain1", "Gain1"),
     ("gain2", "Gain2"),
     ("gain3", "Gain3"),
@@ -157,10 +174,23 @@ def extract_run_parameters(
             params["star_mag"] = (
                 f'mV={float(sa["star_mV"]):.1f}/mH={float(sa["star_mH"]):.1f}'
             )
+        if "disturb_speed" in sa and sa["disturb_speed"] is not None:
+            params["disturb_speed"] = f'{float(sa["disturb_speed"]):g}x'
         if "physical_time_s" in sa and sa["physical_time_s"] is not None:
             params["phys_time"] = f'{float(sa["physical_time_s"]):.1f} s'
         if "oversample" in sa and sa["oversample"] is not None:
             params["oversample"] = f'{int(sa["oversample"])}x'
+    if "disturb_speed" not in params:
+        ds_f = _parse_cmd_flag(cmd, "--disturb-speed")
+        if ds_f:
+            try:
+                params["disturb_speed"] = f"{float(ds_f):g}x"
+            except ValueError:
+                params["disturb_speed"] = f"{ds_f}x"
+    if "preset" not in params:
+        pr_f = _parse_cmd_flag(cmd, "--preset")
+        if pr_f:
+            params["preset"] = pr_f
     if "oversample" not in params:
         ov_f = _parse_cmd_flag(cmd, "--oversample")
         if ov_f:
@@ -173,9 +203,9 @@ def extract_run_parameters(
     if isinstance(l1, dict):
         for k_src, k_dst, fmt in (
             ("gain", "gain1", "{:.2f}"),
-            ("mult", "mult1", "{:.2f}"),
+            ("mult", "mult1", "{:.3f}"),
             ("mgain_alpha", "mgain_alpha", "{:.2f}"),
-            ("mgain_floor", "mgain_floor", "{:.2f}"),
+            ("mgain_floor", "mgain_floor", "{:g}"),
             ("mgain_tt_factor", "mgain_tt", "{:.2f}"),
             ("svdlim", "svdlim1", "{:g}"),
         ):
@@ -184,7 +214,7 @@ def extract_run_parameters(
     if isinstance(l2, dict) and stg2_closed is not False:
         for k_src, k_dst, fmt in (
             ("gain", "gain2", "{:.2f}"),
-            ("mult", "mult2", "{:.2f}"),
+            ("mult", "mult2", "{:.3f}"),
             ("svdlim", "svdlim2", "{:g}"),
         ):
             if k_src in l2 and l2[k_src] is not None:
@@ -214,6 +244,21 @@ def extract_run_parameters(
             if "telemetry" not in params and raw_opts.get("save_telemetry"):
                 params["telemetry"] = str(raw_opts["save_telemetry"])
             extra_fmt: tuple[tuple[str, str], ...] = (
+                ("preset", "{}"),
+                ("disturb_speed", "{:g}x"),
+                ("cm1_basis", "{}"),
+                ("cm2_basis", "{}"),
+                ("cm1_pin_petals", "bool"),
+                ("cmodes_enable", "bool"),
+                ("cmodes_stage2", "bool"),
+                ("modalopt", "bool"),
+                ("pf_blend_mode", "{}"),
+                ("pf_diff_basis", "bool"),
+                ("coro_fpm", "fpm"),
+                ("dm1_preshaper", "preshaper"),
+                ("petal_ctrl", "bool"),
+                ("selflearn", "bool"),
+                ("windlayers1", "bool"),
                 ("clock_skew_us", "{:g} us"),
                 ("pf_mix2", "{:.2f}"),
                 ("pf_reg2", "{:g}"),
@@ -227,18 +272,51 @@ def extract_run_parameters(
                 ("selfrm_modes", "{}"),
                 ("eff_psf_navg", "{}"),
                 ("wall_rate", "{} Hz"),
-                ("wfstat_validate", "{}"),
-                ("fast_calib", "{}"),
+                ("wfstat_validate", "bool"),
+                ("fast_calib", "bool"),
             )
-            stg2_only_keys = {"pf_mix2", "pf_reg2", "pf_nbtrain2", "pf_minsamples2"}
+            stg2_only_keys = {
+                "cm2_basis",
+                "cmodes_stage2",
+                "pf_mix2",
+                "pf_reg2",
+                "pf_nbtrain2",
+                "pf_minsamples2",
+            }
             for ek, fmt in extra_fmt:
                 if stg2_closed is False and ek in stg2_only_keys:
                     continue
                 ev = raw_opts.get(ek)
                 if ev is None or ev == "" or ek in params:
                     continue
-                if ek in ("wfstat_validate", "fast_calib"):
-                    params[ek] = "ON" if str(ev) not in ("0", "False", "false") else "OFF"
+                if fmt == "bool":
+                    is_on = str(ev).strip().lower() not in (
+                        "0",
+                        "false",
+                        "off",
+                        "no",
+                        "none",
+                    )
+                    params[ek] = "ON" if is_on else "OFF"
+                elif fmt == "fpm":
+                    sval = str(ev).strip()
+                    try:
+                        params[ek] = f"{float(sval):g} um"
+                    except ValueError:
+                        params[ek] = sval
+                elif fmt == "preshaper":
+                    sval = str(ev).strip()
+                    if sval.lower() in ("0", "false", "off", "no", "none", ""):
+                        params[ek] = "OFF"
+                    elif sval.endswith(".fits") or "/" in sval:
+                        params[ek] = Path(sval).stem
+                    else:
+                        params[ek] = "ON"
+                elif ek == "disturb_speed":
+                    try:
+                        params[ek] = f"{float(ev):g}x"
+                    except (ValueError, TypeError):
+                        params[ek] = f"{ev}x"
                 else:
                     try:
                         params[ek] = fmt.format(ev)
@@ -274,16 +352,18 @@ def resolve_run_parameters(meta: dict[str, object]) -> dict[str, str]:
     repro = meta.get("reproducibility")
     cmd = str(repro.get("run_command", "")) if isinstance(repro, dict) else ""
     flag_map = (
+        ("preset", "--preset", str),
         ("seeing", "--seeing", lambda s: f'{float(s):.2f}"'),
+        ("disturb_speed", "--disturb-speed", lambda s: f"{float(s):g}x"),
         ("phys_time", "--phys-time", lambda s: f"{float(s):.1f} s"),
         ("oversample", "--oversample", lambda s: f"{int(s)}x"),
         ("bench_mode", "--bench-mode", str),
         ("gain1", "--gain1", lambda s: f"{float(s):.2f}"),
         ("gain2", "--gain2", lambda s: f"{float(s):.2f}"),
-        ("mult1", "--mult1", lambda s: f"{float(s):.2f}"),
-        ("mult2", "--mult2", lambda s: f"{float(s):.2f}"),
+        ("mult1", "--mult1", lambda s: f"{float(s):.3f}"),
+        ("mult2", "--mult2", lambda s: f"{float(s):.3f}"),
         ("mgain_alpha", "--mgain-alpha", lambda s: f"{float(s):.2f}"),
-        ("mgain_floor", "--mgain-floor", lambda s: f"{float(s):.2f}"),
+        ("mgain_floor", "--mgain-floor", lambda s: f"{float(s):g}"),
         ("mgain_tt", "--mgain-tt", lambda s: f"{float(s):.2f}"),
         ("svdlim1", "--svdlim1", lambda s: f"{float(s):g}"),
         ("svdlim2", "--svdlim2", lambda s: f"{float(s):g}"),

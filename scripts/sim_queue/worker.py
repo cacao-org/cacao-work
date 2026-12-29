@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Olivier Guyon et al
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""scexaoda simulation queue worker daemon with lab-priority yielding & 30d preview deploy."""
+"""scexaoda simulation queue worker daemon with lab-priority yielding & 14d preview deploy."""
 
 from __future__ import annotations
 
@@ -49,13 +49,15 @@ def find_firebase_bin() -> str | None:
 
 
 def compute_stack_git_rev(repo_root: Path) -> str:
-    """Return compact combined git HEAD revision across cacao-work/cacao/cacaosim/milk."""
+    """Return compact combined git HEAD revision across the 6 core AO stack repos."""
     parent = repo_root.parent
     repos = [
         ("cw", repo_root),
         ("cs", parent / "cacaosim"),
         ("ca", parent / "cacao"),
         ("mk", parent / "milk"),
+        ("ml", parent / "milk-mltools"),
+        ("at", parent / "AtmosphericTurbulenceSimul"),
     ]
     parts: list[str] = []
     for tag, rdir in repos:
@@ -188,11 +190,12 @@ class SimQueueWorker:
         work_runs_dir: Path | None = None,
         firebase_project: str = "scexao-og",
         firebase_site: str = "scexao-og",
-        channel_expires: str = "30d",
+        channel_expires: str = "14d",
         idle_grace_s: float = 60.0,
         max_wall_sec: float = 2400.0,
         poll_interval_s: float = 4.0,
         local_retention_days: int = 60,
+        rtdb_job_retention_days: int = 60,
         pause_file: Path = DEFAULT_PAUSE_FILE,
         rm_cache_dir: Path | None = None,
         host_busy_fn: Callable[[], str | None] | None = None,
@@ -209,6 +212,7 @@ class SimQueueWorker:
         self.max_wall_sec = max(30.0, float(max_wall_sec))
         self.poll_interval_s = max(0.5, float(poll_interval_s))
         self.local_retention_days = max(1, int(local_retention_days))
+        self.rtdb_job_retention_days = max(1, int(rtdb_job_retention_days))
         self.pause_file = pause_file
         self.rm_cache_dir = rm_cache_dir.resolve() if rm_cache_dir else None
 
@@ -744,7 +748,7 @@ class SimQueueWorker:
         slug: str,
         channel_id: str,
     ) -> tuple[str, str, float | None]:
-        """Build self-contained HTML report and deploy to a 30-day Firebase preview channel."""
+        """Build self-contained HTML report and deploy to a 14-day Firebase preview channel."""
         fb_bin = find_firebase_bin()
         if not fb_bin:
             raise RuntimeError(
@@ -761,6 +765,7 @@ class SimQueueWorker:
                 project_id=self.firebase_project,
                 site_id=self.firebase_site,
                 include_fits=False,
+                optimize_media=True,
             )
             cmd = [
                 fb_bin,
@@ -905,7 +910,7 @@ class SimQueueWorker:
             )
             self.publish_worker_status(
                 state="publishing",
-                note=f"Building & deploying 30-day preview channel for {label}",
+                note=f"Building & deploying {self.channel_expires} preview channel for {label}",
                 active_job=job,
             )
 
@@ -927,7 +932,7 @@ class SimQueueWorker:
                     "channel_id": channel_id,
                     "channel_url": channel_url,
                     "expires_at": exp_iso,
-                    "expires_epoch": exp_epoch or (completed_e + 30 * 86400),
+                    "expires_epoch": exp_epoch or (completed_e + 14 * 86400),
                     "wall_sec": total_wall,
                     "metrics": metrics,
                     "completed_epoch": completed_e,
@@ -945,7 +950,7 @@ class SimQueueWorker:
                         "channel_id": channel_id,
                         "channel_url": channel_url,
                         "expires_at": exp_iso,
-                        "expires_epoch": exp_epoch or (completed_e + 30 * 86400),
+                        "expires_epoch": exp_epoch or (completed_e + 14 * 86400),
                         "metrics": metrics,
                         "completed_utc": completed_s,
                     },
@@ -971,6 +976,60 @@ class SimQueueWorker:
             self._active_job_id = None
             if uid:
                 self.reconcile_user_active_count(uid)
+
+    def prune_old_rtdb_jobs(self, retention_days: int | None = None) -> int:
+        """Delete terminal RTDB /jobs records older than retention_days and stale /cache entries."""
+        days = max(
+            1,
+            int(self.rtdb_job_retention_days if retention_days is None else retention_days),
+        )
+        now_e = time.time()
+        cutoff = now_e - (days * 86400.0)
+        terminal_statuses = {"completed", "failed", "cancelled", "rejected"}
+        removed_jobs = 0
+        removed_cache = 0
+        try:
+            jobs = self.rtdb.get("jobs")
+            if isinstance(jobs, dict):
+                for jid, jdata in list(jobs.items()):
+                    if not isinstance(jdata, dict):
+                        continue
+                    if str(jdata.get("status") or "") not in terminal_statuses:
+                        continue
+                    ref_epoch = jdata.get("completed_epoch") or jdata.get("created_epoch")
+                    try:
+                        ep = float(ref_epoch)
+                    except (TypeError, ValueError):
+                        continue
+                    if 0.0 < ep < cutoff:
+                        self.rtdb.delete(f"jobs/{jid}")
+                        removed_jobs += 1
+        except Exception as exc:  # noqa: BLE001
+            self._log(f"Warning: RTDB /jobs cleanup failed: {exc}")
+
+        try:
+            cache_cutoff = now_e - (7 * 86400.0)
+            cache = self.rtdb.get("cache")
+            if isinstance(cache, dict):
+                for phash, cdata in list(cache.items()):
+                    if not isinstance(cdata, dict):
+                        continue
+                    try:
+                        exp_ep = float(cdata.get("expires_epoch") or 0.0)
+                    except (TypeError, ValueError):
+                        continue
+                    if 0.0 < exp_ep < cache_cutoff:
+                        self.rtdb.delete(f"cache/{phash}")
+                        removed_cache += 1
+        except Exception as exc:  # noqa: BLE001
+            self._log(f"Warning: RTDB /cache cleanup failed: {exc}")
+
+        if removed_jobs or removed_cache:
+            self._log(
+                f"Pruned {removed_jobs} expired RTDB job record(s) (>{days}d) "
+                f"and {removed_cache} expired cache entry(ies)"
+            )
+        return removed_jobs
 
     def prune_old_local_runs(self) -> int:
         """Remove local _work/_web_runs/<job_id> folders older than local_retention_days."""
@@ -1000,6 +1059,7 @@ class SimQueueWorker:
         if (now_e - self._last_prune_epoch) > 3600.0:
             self._last_prune_epoch = now_e
             self.prune_old_local_runs()
+            self.prune_old_rtdb_jobs()
 
         paused, pause_reason = self.is_paused()
         if paused:

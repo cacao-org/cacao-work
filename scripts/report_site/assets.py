@@ -12,8 +12,11 @@ import shutil
 
 from .extractors.common import (
     find_metrics_path,
+    is_default_bright_simulation_meta,
+    is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
     is_default_simulation_meta,
+    is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
     load_json_safe,
 )
@@ -117,8 +120,8 @@ def write_search_index_js(
             "kind": "Runner",
             "domain": "Interactive Simulation Runner",
             "summary": (
-                "Configure and queue full 10 s publication-grade AO3k+SCExAO simulations on "
-                "scexaoda with Google/GitHub collaborator sign-in, quotas, and 30-day preview reports"
+                "Configure and queue up to 30 s publication-grade AO3k+SCExAO simulations on "
+                "scexaoda with Google/GitHub collaborator sign-in, quotas, and 14-day preview reports"
             ),
         },
         {
@@ -188,10 +191,10 @@ def write_search_index_js(
             "kind": "Guide",
             "domain": "Wavefront Control & Prediction",
             "summary": (
-                "Technical guide & reference for cacao-fpsexec-pywfsfft and DEFAULT-F: calibrated "
-                "Fourier-optics forward model, super-Nyquist incoherent halo alpha estimation, "
-                "quadrant-isolated Subaru V-spider regularization, multi-grid Cold TURBO & "
-                "Hot-Start RTI, C11/AVX-512 real-time engine, and EOF/petaling synergy"
+                "Technical guide & reference for cacao-fpsexec-pywfsfft (DEFAULT across all "
+                "4 presets, plus legacy DEFAULT-F): calibrated Fourier-optics forward model, "
+                "R_null null-space regularization, super-Nyquist incoherent halo alpha EMA, "
+                "V-spider quadrant isolation, C11/AVX-512 real-time engine & EOF synergy"
             ),
         },
         {
@@ -223,11 +226,11 @@ def write_search_index_js(
             "summary": "16-lane AVX-512 mixed-radix Stockham FFTs, same-CCD spin-barrier thread pool, and complete pyWFSfft FPS parameter table",
         },
         {
-            "title": "Cal-FFT-GN — DEFAULT vs DEFAULT-F Validation & Commissioning",
+            "title": "Cal-FFT-GN — DEFAULT (Cal-FFT-GN R_null) vs DEFAULT-MVM Validation",
             "path": "cal-fft-gn/index.html#validation",
             "kind": "Guide",
             "domain": "Wavefront Control & Prediction",
-            "summary": "Head-to-head optical gain (0.965/0.943 vs 0.79/0.61), Vis Strehl (49.75%), coronagraphic contrast (-7.4%/-19%), and CLI tuning",
+            "summary": "Head-to-head optical gain (0.965/0.943 vs 0.79/0.61), Vis Strehl, coronagraphic contrast, 4-preset DEFAULT suite & CLI tuning",
         },
         {
             "title": "Default Atmospheric Turbulence & Perturbation Model",
@@ -237,7 +240,7 @@ def write_search_index_js(
             "summary": (
                 "7-layer Maunakea von Karman turbulence (0.80\" seeing, r0=10.7 cm), "
                 "Matern-3/2 wind meandering & gust bursts, 45 nm 5-line vibrations, "
-                "and 500 nm Subaru V-spider thermal petaling (LWE) with visuals"
+                "and 1000 nm Subaru V-spider thermal petaling (LWE) with visuals"
             ),
         },
         {
@@ -262,7 +265,7 @@ def write_search_index_js(
             "summary": "14.5, 31.0, 49.5, 99.0, 138.0 Hz AR(2) resonators on orthonormal Z2-Z6",
         },
         {
-            "title": "Thermally Induced Petaling / Low-Wind Effect (LWE, 500 nm)",
+            "title": "Thermally Induced Petaling / Low-Wind Effect (LWE, 1000 nm)",
             "path": "turbulence/index.html#petaling-model",
             "kind": "Model Spec",
             "domain": "Simulation Model",
@@ -336,6 +339,9 @@ def write_search_index_js(
             continue
         slug = str(rm["slug"])
         is_def = is_default_simulation_meta(rm)
+        is_db = is_default_bright_simulation_meta(rm)
+        is_ds = is_default_slow_simulation_meta(rm)
+        is_dbs = is_default_bright_slow_simulation_meta(rm)
         is_deff = is_default_f_simulation_meta(rm)
         is_s1 = is_stage1_simulation_meta(rm)
         did = str(domain_by_slug.get(slug, ""))
@@ -343,15 +349,34 @@ def write_search_index_js(
         params = rm.get("parameters") if isinstance(rm.get("parameters"), dict) else {}
         ctrl = str(params.get("control_law") or "")
         lo = str(params.get("llowfs") or "")
-        std_tag = (
-            "DEFAULT Standard Simulation"
-            if is_def
-            else (
-                "DEFAULT-F Standard Simulation (Nonlinear Fourier PyWFS)"
-                if is_deff
-                else ("STAGE1 Standard Simulation (Stage 1 only)" if is_s1 else "")
-            )
-        )
+        if is_def:
+            std_tag = "DEFAULT Standard Simulation (m=8, 1x wind)"
+            title_s = f"{slug} (DEFAULT)"
+            kind_s = "DEFAULT Simulation"
+        elif is_db:
+            std_tag = "DEFAULT-BRIGHT Standard Preset (m=6, 1x wind)"
+            title_s = f"{slug} (DEFAULT-BRIGHT)"
+            kind_s = "DEFAULT-BRIGHT Simulation"
+        elif is_ds:
+            std_tag = "DEFAULT-SLOW Standard Preset (m=8, 0.05x wind)"
+            title_s = f"{slug} (DEFAULT-SLOW)"
+            kind_s = "DEFAULT-SLOW Simulation"
+        elif is_dbs:
+            std_tag = "DEFAULT-BRIGHT-SLOW Standard Preset (m=6, 0.05x wind)"
+            title_s = f"{slug} (DEFAULT-BRIGHT-SLOW)"
+            kind_s = "DEFAULT-BRIGHT-SLOW Simulation"
+        elif is_deff:
+            std_tag = "DEFAULT-F Standard Simulation (Nonlinear Fourier PyWFS)"
+            title_s = f"{slug} (DEFAULT-F)"
+            kind_s = "DEFAULT-F Simulation"
+        elif is_s1:
+            std_tag = "STAGE1 Standard Simulation (Stage 1 only)"
+            title_s = f"{slug} (STAGE1)"
+            kind_s = "STAGE 1 Simulation"
+        else:
+            std_tag = ""
+            title_s = slug
+            kind_s = "Simulation"
         sum_parts = [
             p
             for p in (
@@ -362,24 +387,6 @@ def write_search_index_js(
             if p
         ]
         summary = " | ".join(sum_parts)
-        title_s = (
-            f"{slug} (DEFAULT)"
-            if is_def
-            else (
-                f"{slug} (DEFAULT-F)"
-                if is_deff
-                else (f"{slug} (STAGE1)" if is_s1 else slug)
-            )
-        )
-        kind_s = (
-            "DEFAULT Simulation"
-            if is_def
-            else (
-                "DEFAULT-F Simulation"
-                if is_deff
-                else ("STAGE 1 Simulation" if is_s1 else "Simulation")
-            )
-        )
         entries.append(
             {
                 "title": title_s,
@@ -547,7 +554,7 @@ def write_baseline_refs_js(
     public_dir: Path,
     hierarchy: dict[str, object],
 ) -> None:
-    """Generate compact baseline-refs.js (DEFAULT & STAGE 1 curves) for optical overlay."""
+    """Generate compact baseline-refs.js (DEFAULT* & legacy standard curves) for optical overlay."""
     run_metas = hierarchy.get("run_metas") or []
     targets: list[tuple[str, str, dict[str, object]]] = []
     for m in run_metas:
@@ -555,6 +562,12 @@ def write_baseline_refs_js(
             continue
         if is_default_simulation_meta(m):
             targets.append(("default", "DEFAULT", m))
+        elif is_default_bright_simulation_meta(m):
+            targets.append(("default_bright", "DEFAULT-BRIGHT", m))
+        elif is_default_slow_simulation_meta(m):
+            targets.append(("default_slow", "DEFAULT-SLOW", m))
+        elif is_default_bright_slow_simulation_meta(m):
+            targets.append(("default_bright_slow", "DEFAULT-BRIGHT-SLOW", m))
         elif is_default_f_simulation_meta(m):
             targets.append(("default_f", "DEFAULT-F", m))
         elif is_stage1_simulation_meta(m):

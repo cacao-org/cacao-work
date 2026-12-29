@@ -11,15 +11,15 @@ prefix (`$MILK_INSTALL_ROOT`, typically `$MILK_SRC_DIR/_install/milk-<version>`)
 
 | Repository | Branch | Role in Simulation Stack |
 | :--- | :---: | :--- |
-| [cacao-work][r-cw] | `main` | Workspace, benches, pytest suite & web report publisher |
-| [cacaosim][r-cs] | `main` | GPU polychromatic AO simulator, TUI & report engine |
-| [cacao][r-ca] | `feat/bash-engine` | Real-time AO control (`mlat`, Hadamard RM, SVD CM) |
-| [milk][r-mk] | `feat/bash-engine` | FPS SHM engine, `milk-script`, `streamFITSlog` & perf |
+| [cacao-work][r-cw] | `main` | 4-preset AO3k+SCExAO bench, live monitor, pytest & web builder |
+| [cacaosim][r-cs] | `main` | GPU polychromatic sim, C+OpenMP plots/video, IP-S FPM, optics |
+| [cacao][r-ca] | `feat/bash-engine` | `pyWFSfft`+`R_null`, `modalopt`, `dmpreshaper`, `fgate` |
+| [milk][r-mk] | `feat/bash-engine` | FPS SHM (`MILK_NO_CLI`, `moka.aoalg`, seqlock, `ON_CLOCK`) |
 | [ImageStreamIO][r-is] | `dev` | POSIX/CUDA SHM stream transport (`milk` submodule) |
-| [milk-mltools][r-ml] | `main` | Telemetry sync, `@calc` JIT, AO opt & PSF recon |
-| [AtmosphericTurbulenceSimul][r-at] | `feat/bash-engine` | Maunakea turbulence (`milkatmturb`) |
-| [OpticsMaterials][r-om] | `feat/bash-engine` | Material dispersion & air refractive index |
-| [WFpropagate][r-wf] | `feat/bash-engine` | Fresnel & angular-spectrum wavefront propagation |
+| [milk-mltools][r-ml] | `main` | `mlt-cmodes`, `mlt-pfvalid`, `mlt-windlayers`, PSFR |
+| [AtmosphericTurbulenceSimul][r-at] | `feat/bash-engine` | 5-λ Rytov & $C^1$ wind (`milkatmturb`) |
+| [OpticsMaterials][r-om] | `feat/bash-engine` | 21 solids + Nanoscribe IP-S + air dispersion |
+| [WFpropagate][r-wf] | `feat/bash-engine` | Fresnel & angular-spectrum (`milk_runnable.h`) |
 
 [r-cw]: https://github.com/cacao-org/cacao-work
 [r-cs]: https://github.com/cacao-org/cacaosim
@@ -177,24 +177,34 @@ Or connect manually in any shell with `eval "$(./scripts/live-bench.sh env)"`.
 Bench [`ao3k_scexao`](benches/ao3k_scexao/ao3k_scexao.bench) and controller
 [`cacaoloop-ao3k-scexao.milk`](benches/ao3k_scexao/cacaoloop-ao3k-scexao.milk) model the Subaru
 Nasmyth-IR (`7.95 m`, `cobs = 30.7%`, off-center `51.75 deg` V-spiders, `20%` optical throughput)
-multi-stage AO and coronagraphic system (`8.0 kHz` / `125 us` sub-stepping):
+multi-stage AO and coronagraphic system (`8.0 kHz` / `125 us` sub-stepping) with 7-layer Maunakea
+5-λ Rytov turbulence (`0.80"` seeing, `1000 nm` thermal petaling, `45 nm` bench vibrations):
 
-- Stage 1 (`ao3k`, `aol1`): 64x64 DM (`dm01disp`, D=60) + 160x160 J-band (1.22 um, 20% BW) PyWFS
-  at 1.0 kHz
+- Fore-optics & chromatic train: AO188 ADC (Egner 2009 / Zemax S-LAH60 + S-BAH27), AO188 BS1
+  (`ao188_bs_scexao`), `nirwfs_v2` pickoff, SCExAO `2kDM` protective window, main `0.94 um` VIS/IR
+  dichroic, and 2-axis NIR/Vis PyWFS steering TTMs (`dm_nir_pyrwfs_tt`, `dm_vis_pyrwfs_tt`)
+- Stage 1 (`ao3k`, `aol1`): 64x64 ALPAO plate-PDE DM (`dm01disp` -> `dmpreshaper-01` ->
+  `dm01shaped`, D=60) + 160x160 J-band (1.22 um, 20% BW) PyWFS at 1.0 kHz with `Cal-FFT-GN`
+  (`cacao-fpsexec-pywfsfft`, `R_null` regularization), Track-B `dm-fourier` outer basis with pinned
+  island-piston petal modes, Block-EOF + `selflearn`, coordinated `modalopt`, decoupled inner
+  `CMODES` vibration notch, and passive `petal-1` unwrap (`dm01disp06`)
 - Stage 2 (`scexao`, `aol2`): 50x50 DM (`dm02disp`, D=46) + 120x120 Vis (0.75 um, 20% BW) PyWFS
-  at 2.0 kHz with real-time zero-point offset (`zpo-2`: `aol2_dmzpo -> aol2_wfszpo`)
-- Stage 3 (`llowfs`, `aol3`): 14 low-order Zernike modes (`Z2..Z15`) on `dm02disp04`, driven at
-  500 Hz by a 64x64 H-band defocused (`+200 nm` RMS `Z4`) camera fed by light reflected off the
-  coronagraph pupil-plane Lyot stop (`lowfs_mode = "lyot_refl"`)
-- Simultaneous polychromatic Visible (0.75 um, 15% BW) and H-band (1.65 um, 18% BW) PSFs at Raw,
-  Stage-1, Final unocculted, and post-Lyot coronagraphic (`3.0 lambda/D` spot) focal planes
+  at 2.0 kHz with `Cal-FFT-GN` (`R_null`), Track-B `dm-fourier`, `modalopt`, `CMODES`, real-time
+  pixel & modal ZPO (`zpo-2`, `zpo_m-2`), and slow Vis-TTM offload (`vis_tt-2`)
+- Stage 3 (`llowfs`, `aol3`): H-band Nanoscribe IP-S cone-on-pedestal FPM (`170/200/240/290 um`,
+  default `170 um` @ `f/28.33`) + 20 mm reflective Lyot stop (`2.222 D_pup`) feeding a 500 Hz 64x64
+  defocused (`+200 nm` `Z4`) LLOWFS driving 14 Zernike modes (`Z2..Z15`) on `dm02disp04`
+- Maintained 4-preset benchmark suite (plus `DEFAULT-MVM` linear and `STAGE1` single-stage
+  baselines): `DEFAULT` (`m=8, 1x wind`), `DEFAULT-BRIGHT` (`m=6, 1x wind`), `DEFAULT-SLOW`
+  (`m=8, 0.05x wind`), and `DEFAULT-BRIGHT-SLOW` (`m=6, 0.05x wind`)
 
 ```bash
 source env.sh
-./scripts/run-ao3k-scexao.sh --phys-time 2.0 --save-rm _work/ao3k_scexao_rm
-./scripts/run-ao3k-scexao.sh --phys-time 10.0 --load-rm _work/ao3k_scexao_rm
-./scripts/run-ao3k-scexao.sh --phys-time 10.0 --load-rm _work/ao3k_scexao_rm \
-    --predictive --calib-2wfs1dm --save-telemetry speckle
+./scripts/run-ao3k-scexao.sh --preset DEFAULT
+./scripts/run-ao3k-scexao.sh --preset DEFAULT-BRIGHT
+./scripts/run-ao3k-scexao.sh --preset DEFAULT-SLOW
+./scripts/run-ao3k-scexao.sh --preset DEFAULT-BRIGHT-SLOW
+./scripts/run-ao3k-scexao.sh --preset DEFAULT-MVM --calib-2wfs1dm --save-telemetry speckle
 ```
 
 Outputs (integrated FITS PSFs, wavefront stats, metrics JSON, diagnostic plots, and `REPORT.md` /

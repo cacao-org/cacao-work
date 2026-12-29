@@ -75,25 +75,99 @@ def build_sim_how_to_run_html(
     pc_on = bool(isinstance(pc, dict) and pc.get("enabled"))
     c2d = metrics_data.get("calib_2wfs1dm")
     c2d_on = bool(isinstance(c2d, dict) and c2d.get("enabled"))
+    ropts = (
+        run_options.get("options")
+        if isinstance(run_options, dict) and isinstance(run_options.get("options"), dict)
+        else (run_options if isinstance(run_options, dict) else {})
+    )
+    if not isinstance(ropts, dict):
+        ropts = {}
+
+    def _ro_bool(key: str, default: bool = False) -> bool:
+        if key not in ropts or ropts[key] is None:
+            return default
+        return str(ropts[key]).strip().lower() in ("1", "true", "on", "yes")
+
+    ro_pf_on = _ro_bool("predictive", pc_on)
+    ro_pf_mode = (
+        str(ropts.get("pf_mode") or (pc.get("pf_mode", "ar") if isinstance(pc, dict) else "ar")).lower()
+        if ro_pf_on
+        else "off"
+    )
+    wfs1_r = str(ropts.get("wfs1_recon") or "").strip().lower()
+    wfs2_r = str(ropts.get("wfs2_recon") or "").strip().lower()
+    wfs_r = str(ropts.get("wfs_recon") or "").strip().lower()
+    eff_wfs_recon = "fft" if "fft" in (wfs_r, wfs1_r, wfs2_r) else "mvm"
+    eff_cm_basis = str(ropts.get("cm1_basis") or ropts.get("cm_basis") or "auto").strip()
+    eff_llowfs = (
+        "open"
+        if (
+            ("enable_lowfs" in ropts and not _ro_bool("enable_lowfs", True))
+            or params.get("llowfs") == "OPEN"
+        )
+        else "closed"
+    )
+    eff_pf_order = (
+        str(int(float(ropts["pf_order"])))
+        if ropts.get("pf_order") is not None
+        else (str(int(pc.get("pf_order", 16))) if isinstance(pc, dict) else "16")
+    )
+    eff_pf_block = (
+        str(int(float(ropts["pf_blocksize"])))
+        if ropts.get("pf_blocksize") is not None
+        else (str(int(pc.get("pf_blocksize", 128))) if isinstance(pc, dict) else "128")
+    )
+    eff_pf_reg = (
+        str(ropts["pf_reg"])
+        if ropts.get("pf_reg") is not None
+        else (str(pc.get("pf_reg", 0.005)) if isinstance(pc, dict) else "0.005")
+    )
+    eff_pf_warmup = (
+        str(ropts["pf_warmup_sec"]) if ropts.get("pf_warmup_sec") is not None else ""
+    )
 
     defaults = {
         "slug": slug,
-        "seeing": params.get("seeing", '0.80"').rstrip('"'),
-        "phys_time": params.get("phys_time", "5.0 s").split()[0],
-        "bench_mode": params.get("bench_mode", "fused"),
-        "oversample": params.get("oversample", "4x").rstrip("x"),
-        "gain1": params.get("gain1", "0.35"),
-        "gain2": params.get("gain2", "0.35"),
-        "gain3": params.get("gain3", "0.20"),
-        "llowfs": "open" if params.get("llowfs") == "OPEN" else "closed",
-        "pf_mode": (
-            str(pc.get("pf_mode", "ar")).lower() if (pc_on and isinstance(pc, dict)) else "off"
+        "preset": str(ropts.get("preset") or ""),
+        "seeing": (
+            str(ropts["seeing"])
+            if ropts.get("seeing") is not None
+            else params.get("seeing", '0.80"').rstrip('"')
         ),
-        "pf_order": str(int(pc.get("pf_order", 16))) if isinstance(pc, dict) else "16",
-        "pf_blocksize": str(int(pc.get("pf_blocksize", 128))) if isinstance(pc, dict) else "128",
-        "pf_reg": str(pc.get("pf_reg", 0.005)) if isinstance(pc, dict) else "0.005",
-        "calib_2wfs1dm": "on" if c2d_on else "off",
-        "telemetry": params.get("telemetry", "speckle"),
+        "star_mag": str(ropts["star_mag"]) if ropts.get("star_mag") is not None else "",
+        "disturb_speed": (
+            str(ropts["disturb_speed"]) if ropts.get("disturb_speed") is not None else "1.0"
+        ),
+        "phys_time": (
+            str(ropts["phys_time"])
+            if ropts.get("phys_time") is not None
+            else params.get("phys_time", "5.0 s").split()[0]
+        ),
+        "bench_mode": str(ropts.get("bench_mode") or params.get("bench_mode", "fused")),
+        "oversample": str(
+            ropts.get("eff_oversample")
+            or ropts.get("oversample")
+            or params.get("oversample", "4x").rstrip("x")
+        ),
+        "wfs_recon": eff_wfs_recon,
+        "cm_basis": eff_cm_basis,
+        "gain1": str(ropts["gain1"]) if ropts.get("gain1") is not None else params.get("gain1", "0.35"),
+        "gain2": str(ropts["gain2"]) if ropts.get("gain2") is not None else params.get("gain2", "0.35"),
+        "gain3": str(ropts["gain3"]) if ropts.get("gain3") is not None else params.get("gain3", "0.20"),
+        "llowfs": eff_llowfs,
+        "pf_mode": ro_pf_mode,
+        "pf_order": eff_pf_order,
+        "pf_blocksize": eff_pf_block,
+        "pf_reg": eff_pf_reg,
+        "pf_warmup_sec": eff_pf_warmup,
+        "modalopt": "on" if _ro_bool("modalopt", False) else "off",
+        "cmodes": (
+            "on"
+            if (_ro_bool("cmodes_enable", False) or _ro_bool("cmodes", False))
+            else "off"
+        ),
+        "calib_2wfs1dm": "on" if _ro_bool("calib_2wfs1dm", c2d_on) else "off",
+        "telemetry": str(ropts.get("save_telemetry") or params.get("telemetry", "speckle")),
     }
 
     customizer_html = render_customizer_section(raw_cmd, defaults, run_options=run_options)
@@ -166,21 +240,28 @@ def build_sim_how_to_run_html(
         "flowchart LR\n"
         '    AT["csim_atmturb"]:::cat_simulation --> '
         'HT["csim_htsim Bench"]:::cat_simulation\n'
-        '    HT --> ACQ["acquWFS-N<br/>aolN_imWFS2"]:::cat_loop_operation\n'
+        '    HT --> ACQ["acquWFS-N<br/>aolN_imWFS0 / imWFS2"]:::cat_loop_operation\n'
         '    ZPO["zpo-2 (Stage 2)<br/>aol2_wfszpo"]:::cat_loop_operation -.-> ACQ\n'
-        '    ACQ --> W2M["wfs2cmodeval-N<br/>aolN_modevalWFS"]:::cat_loop_operation\n'
+        '    ACQ --> W2M["pywfsfft-N / wfs2cmodeval-N<br/>aolN_modevalWFS"]:::cat_loop_operation\n'
         '    W2M --> MFILT["mfilt-N<br/>aolN_modevalDM + OL"]:::cat_loop_operation\n'
         '    MFILT --> M2D["mvalC2dm-N<br/>aolN_dmC"]:::cat_loop_operation --> '
-        'DMC["DMch2disp-0N<br/>dm0Ndisp"]:::cat_loop_operation --> HT\n'
+        'DMC["DMch2disp-0N<br/>dm0Ndisp"]:::cat_loop_operation --> '
+        'PS["dmpreshaper-01<br/>dm01shaped"]:::cat_loop_operation --> HT\n'
         '    ACQ -. "Hresp / mlat" .-> '
-        'CAL["Calib: mlat / measlinresp<br/>compstrCM / mkPF"]:::cat_calibration '
+        'CAL["Calib: mlat / measlinresp<br/>mkdmmodes / pywfsfftcal / compstrCM"]:::cat_calibration '
         '-. "CM / PFmat" .-> MFILT\n'
         + (
             '    MFILT -.-> MK["mkARPF / mkEOFPF"]:::cat_calibration -.-> '
-            'APP["applyARPF / applyEOFPF"]:::cat_loop_operation -.-> MFILT\n'
+            'APP["applyARPF / applyEOFPF"]:::cat_loop_operation -.-> '
+            'SL["selflearn-N"]:::cat_loop_operation -.-> MFILT\n'
+            '    ACQ -.-> WL["wl-1 (windlayers)"]:::cat_analysis -.-> MK\n'
             if pc_on
-            else ""
+            else '    ACQ -.-> WL["wl-1 (windlayers)"]:::cat_analysis\n'
         )
+        + '    MFILT -.-> MOPT["modalopt-N"]:::cat_loop_operation -.-> MFILT\n'
+        + '    MFILT -.-> CMOD["cmodes-N"]:::cat_loop_operation -.-> MFILT\n'
+        + '    ACQ -.-> PET["petal-1 + vis_tt-2"]:::cat_loop_operation -.-> DMC\n'
+        + '    ACQ -.-> PTLM["pyrwfstlm-N"]:::cat_analysis\n'
         + '    W2M -.-> STATS["Analysis: mctrlstats-N<br/>&amp; tlog FITS"]:::cat_analysis\n'
         + "    HT -.-> STATS\n"
         + f"{mermaid_cat_classdefs()}\n</pre>\n</div>\n"

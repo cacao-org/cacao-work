@@ -125,6 +125,12 @@ def write_report_outputs(
 
     # Referenced simulations staged in cacao-work
     ref_sims = [
+        "ao3k_scexao_2stage_fourier_rnull_mopt",
+        "default-bright",
+        "default-slow",
+        "default-bright-slow",
+    ]
+    archived_sims = [
         "ao3k_scexao_pyrwfs_windlayers_fresnel",
         "ao3k_scexao_s08_realistic_mod3",
         "ao3k_scexao_unmod12_mh8_opt",
@@ -143,6 +149,7 @@ def write_report_outputs(
             "2D Anisotropic 2λ Wiener Extrapolation",
         ],
         "referenced_simulations": ref_sims,
+        "archived_simulations": archived_sims,
         "nav_label": "Atmospheric Chromaticity",
         "button_label": "Read Atmospheric Chromaticity Report",
         "summary": (
@@ -340,7 +347,7 @@ def write_report_outputs(
 
 - **Observatory & Turbulence Baseline**: Maunakea summit (`h_site = 4,205 m` ASL, `P = 615 hPa`, `T = 2.0 °C`, `RH = 20%`, `CO₂ = 415 ppm`), exact 7-layer Maunakea von Kármán profile (`atmturb_profile.c`, `71.3%` boundary layer + `28.7%` free atmosphere, `L₀_eff = 34.4 m`), median seeing `0.65"` at `500 nm` (`r₀(500 nm) = {site['r0_500_cm']:.2f} cm`, `r₀(1650 nm) = {site['r0_1650_cm']:.1f} cm`), Subaru `D = 7.95 m` circular and Nasmyth-IR pupils (`DM25` control radius `f ≤ 25 c/p = 3.145 m⁻¹`).
 - **Physical Engine**: Ciddor (1996) moist/dry air refractivity (`cacaosim_disp.c`), exact spherical-Earth Bouguer curved-ray tracing (`α(∞) = z_true`), spectral-accuracy 2D Fourier/Rytov chromatic transfer functions, and full nonlinear multi-layer split-step Fresnel wave-optics Monte-Carlo validation (`512×512`, 16 independent 7-layer realizations per zenith angle).
-- **Companion Pages**: [Default Turbulence & Perturbation Model](../turbulence/index.html) · [ao3k_scexao_pyrwfs_windlayers_fresnel](../ao3k_scexao_pyrwfs_windlayers_fresnel/index.html) · [ao3k_scexao_s08_realistic_mod3](../ao3k_scexao_s08_realistic_mod3/index.html) · [Options Reference](../reference/index.html)
+- **Companion Pages**: [Default Turbulence & Perturbation Model](../turbulence/index.html) · [DEFAULT (`m=8, 1× wind`)](../ao3k_scexao_2stage_fourier_rnull_mopt/index.html) · [DEFAULT-BRIGHT (`m=6, 1× wind`)](../default-bright/index.html) · [DEFAULT-SLOW](../default-slow/index.html) · [DEFAULT-BRIGHT-SLOW](../default-bright-slow/index.html) · [Options Reference](../reference/index.html)
 
 > **Executive Summary**: After applying trivial scalar dry-air refractivity scaling (`g = N(1650)/N(700) = 0.9905`), the in-band (`f ≤ 25 c/p`, SCExAO 50×50 DM) chromatic WFE between a `700 nm` WFS and a `1650 nm` H-band science camera rises from **`{z_by_deg[0]['dm_tot_scaled_pr_nm']:.1f} nm`** at zenith to **`{z_by_deg[30]['dm_tot_scaled_pr_nm']:.1f} nm`** (`30°`), **`{z_by_deg[45]['dm_tot_scaled_pr_nm']:.1f} nm`** (`45°`), **`{z_by_deg[60]['dm_tot_scaled_pr_nm']:.1f} nm`** (`60°`), **`{z_by_deg[70]['dm_tot_scaled_pr_nm']:.1f} nm`** (`70°`), and **`{z_by_deg[75]['dm_tot_scaled_pr_nm']:.1f} nm`** (`75°`) — dominated above `z ≈ 20°` by **curved-ray refractive beam shear**, which drives a bright anisotropic "butterfly" coronagraphic halo along zenith (`2.04×10⁻⁴` raw contrast at `3 λ/D` at `z = 60°`, `24×` brighter than H-band scintillation). Using **dual-wavelength WFS measurements at `600 nm` and `750 nm`** benefits from a remarkably small, altitude-invariant Cauchy leverage factor **`E = {disp['E_moist']:.4f}`** (`< 0.01%` variation from `0` to `21 km` AGL): while naive pointwise linear extrapolation amplifies photon noise by **`{disp['noise_amp_5050_rms']:.2f}×` RMS** (`{disp['noise_amp_5050_var']:.1f}×` variance) and only helps on very bright stars, a **2D anisotropic spatial-frequency Wiener extrapolator** never degrades below 1λ performance, slashes bright-star chromatic WFE by **`4.6×–6.7×`** (`{nl_by_deg[60]['dm_1s']:.1f} → {nl_by_deg[60]['dm_2w']:.1f} nm` noiseless; `29.4 → 9.8 nm` at `σ_n0 = 2 nm` at `60°`), suppresses `3 λ/D` coronagraphic contrast by **`312×`**, and requires differential 600–750 nm pupil registration held to **`≲ 1–2 mm`** on the `7.95 m` primary (`0.025%` of `D`).
 
@@ -540,6 +547,13 @@ A static differential pupil shift `δx_reg` between the `600 nm` and `750 nm` ar
 2. **Software Priority 2 — 1λ Wiener Phase Shift & Pupil-Amplitude Telemetry**: Applying an elevation-aligned 1λ complex Wiener filter recovers `~17%` WFE (`35.4 → 29.4 nm` at `60°`). Exploiting the summed PyWFS pupil intensity `χ` (`1λ Pha+Amp`) offers a potential `2–3×` further reduction at `10–25 λ/D` without beam-splitting, subject to flat-field stability and weak-scintillation linearity.
 3. **Operating Regime for `600 & 750 nm` Extrapolation**: Recommended for bright-star (`m_R ≲ 5–6`) coronagraphy at **`z ≥ 45°`** inside `2–10 λ/D`, strictly implemented with **2D anisotropic Wiener filtering** (never unfiltered pointwise linear subtraction) and a **common-path optical split** maintaining `δx_reg ≲ 1–2 mm`. Not justified for near-zenith (`z ≤ 30°`) or faint-star (`m_R ≳ 7`) operations.
 4. **Superior Multi-Wavelength Baselines**: Within silicon visible detectors, widening to **`500 & 850 nm`** drops leverage `E` from `1.38 → 0.38` (`3.7×` smaller registration sensitivity, `2.39×` vs. `3.98×` noise RMS). On two-stage Vis + NIR architectures such as **Subaru AO3k (`1220 nm` J-band) + SCExAO (`750 nm` Vis)** (`ao3k_scexao.bench`), fusing the existing dual-band telemetry yields **`E = 0.272`** — reaching **`2.0 nm` noiseless / `7.0 nm` at `σ_n0 = 2 nm` at `z = 60°`** without splitting visible photons.
+
+---
+
+## Codebase Evolution (Nov 28 – Dec 2026): Production 5-Anchor Multi-λ Fourier Rytov Engine
+
+1. **Production 5-Anchor Multi-λ Rytov Phase + Scintillation Pipeline (`AtmosphericTurbulenceSimul` `0eb76df`, `cacaosim` `8676bdf`)**: The multi-wavelength Fourier Rytov engine (`atmturb_fresnel = 2`, `chrom_lambdas = "0.65,0.75,1.22,1.65,1.85"` μm, streaming 3D `outarraypha` + `outarrayamp`) is now default-ON across all four live `DEFAULT*` simulations ([DEFAULT](../ao3k_scexao_2stage_fourier_rnull_mopt/index.html), [DEFAULT-BRIGHT](../default-bright/index.html), [DEFAULT-SLOW](../default-slow/index.html), [DEFAULT-BRIGHT-SLOW](../default-bright-slow/index.html)), also powering `mlt-windlayers` `wfsmode = 2` scintillation wind profiling.
+2. **Confirmation of Section 1.2 `cos(z)` Refraction-Projection Note (`atmturb_chrom.c` HEAD)**: `atmturb_chrom.c` still passes `dr = r_m - r_ref` without multiplying by `cos(z)`, so the Simulator Implementation Note in Section 1.2 remains accurate.
 
 ---
 

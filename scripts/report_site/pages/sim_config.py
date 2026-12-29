@@ -136,21 +136,90 @@ def build_sim_config_html(
             f"<figcaption>{html.escape(p_cap, quote=False)}</figcaption></figure>"
         )
 
+    ropts_path = out_slug_dir / "run_options.json"
+    ropts_data = load_json_safe(ropts_path) if ropts_path.is_file() else {}
+    ropts_map: dict[str, object] = (
+        ropts_data["options"]
+        if isinstance(ropts_data, dict) and isinstance(ropts_data.get("options"), dict)
+        else (ropts_data if isinstance(ropts_data, dict) else {})
+    )
+
+    def _opt_on(key: str) -> bool:
+        v = ropts_map.get(key)
+        if v is None:
+            return False
+        return str(v).strip().lower() not in ("", "0", "false", "off", "no", "none")
+
     if isinstance(loops, dict) and loops:
+        fft_sec = metrics_data.get("pywfsfft") if isinstance(metrics_data.get("pywfsfft"), dict) else {}
+        fft_reg_m = int(
+            fft_sec.get("fft_reg_mode", ropts_map.get("fft_reg_mode", 0)) or 0
+        )
+        mopt_on = _opt_on("modalopt") or isinstance(metrics_data.get("modalopt"), dict)
+        cm1_on = _opt_on("cmodes_enable")
+        cm2_on = _opt_on("cmodes_stage2")
+        sl_on = _opt_on("selflearn") or (
+            isinstance(metrics_data.get("selflearn"), dict)
+            and bool(metrics_data["selflearn"].get("enabled"))  # type: ignore[union-attr]
+        )
+        petal_on = _opt_on("petal_ctrl") or isinstance(metrics_data.get("petal_ctrl"), dict)
         l_rows: list[str] = []
-        for skey, sname in (
-            ("stage1_ao3k", "Stage 1 (AO3k)"),
-            ("stage2_scexao", "Stage 2 (SCExAO)"),
-            ("stage3_llowfs", "Stage 3 (LLOWFS)"),
+        for idx_s, skey, sname in (
+            ("1", "stage1_ao3k", "Stage 1 (AO3k)"),
+            ("2", "stage2_scexao", "Stage 2 (SCExAO)"),
+            ("3", "stage3_llowfs", "Stage 3 (LLOWFS)"),
         ):
             ld = loops.get(skey)
             if not isinstance(ld, dict):
                 continue
+            if idx_s in ("1", "2"):
+                w_rec = str(
+                    ropts_map.get(f"wfs{idx_s}_recon")
+                    or fft_sec.get(f"wfs{idx_s}_recon")
+                    or ""
+                ).strip().lower()
+                is_fft_stg = w_rec == "fft"
+                recon_lbl = (
+                    ("Cal-FFT-GN R_null" if fft_reg_m == 1 else "Cal-FFT-GN")
+                    if is_fft_stg
+                    else "Linear MVM"
+                )
+                b_raw = str(ropts_map.get(f"cm{idx_s}_basis") or "").strip().lower()
+                if not b_raw or b_raw == "auto":
+                    basis_lbl = "dm-fourier" if is_fft_stg else "wfs-orth"
+                else:
+                    basis_lbl = b_raw
+                if idx_s == "1" and _opt_on("cm1_pin_petals"):
+                    basis_lbl += " (+petals)"
+                adapt_bits: list[str] = []
+                if mopt_on:
+                    adapt_bits.append("ModalOpt")
+                if (idx_s == "1" and cm1_on) or (idx_s == "2" and cm2_on):
+                    adapt_bits.append("CMODES")
+                if sl_on:
+                    adapt_bits.append("SelfLearn")
+                if idx_s == "1" and petal_on:
+                    adapt_bits.append("petal-1")
+                if idx_s == "2" and ropts_map.get("enable_stage2") is not None and not _opt_on("enable_stage2"):
+                    adapt_lbl = "OPEN (--no-stage2)"
+                else:
+                    adapt_lbl = ", ".join(adapt_bits) if adapt_bits else "Static"
+            else:
+                recon_lbl = "Linear MVM"
+                basis_lbl = "Z2..Z15 Zernike"
+                adapt_lbl = (
+                    "OPEN (--no-lowfs)"
+                    if (ropts_map.get("enable_lowfs") is not None and not _opt_on("enable_lowfs"))
+                    else "Integrator"
+                )
             l_rows.append(
                 "<tr>"
                 f"<td><strong>{sname}</strong></td>"
                 f"<td><code>{html.escape(str(ld.get('dm_grid', '?')), quote=False)}</code></td>"
                 f"<td><code>{html.escape(str(ld.get('wfs_detector', '?')), quote=False)}</code></td>"
+                f"<td><code>{html.escape(recon_lbl, quote=False)}</code></td>"
+                f"<td><code>{html.escape(basis_lbl, quote=False)}</code></td>"
+                f"<td><code>{html.escape(adapt_lbl, quote=False)}</code></td>"
                 f'<td style="text-align:right;">{float(ld.get("phys_rate_hz", 0)):.0f} Hz</td>'
                 f'<td style="text-align:right;">{ld.get("n_cm_modes", "?")}</td>'
                 f'<td style="text-align:right;">{ld.get("gain", "?")} / '
@@ -164,6 +233,7 @@ def build_sim_config_html(
                 f'{render_section_badges(["loop_operation"])}</h2>'
                 '<div class="table-wrap" data-sortable="1"><table><thead><tr>'
                 "<th>Stage</th><th>DM Grid</th><th>WFS</th>"
+                "<th>Reconstructor</th><th>Outer Basis</th><th>Online Adapt</th>"
                 '<th style="text-align:right;">Rate</th>'
                 '<th style="text-align:right;">Modes</th>'
                 '<th style="text-align:right;">Gain / Mult</th>'
@@ -378,59 +448,59 @@ def build_sim_config_html(
         )
 
     run_opts_html = ""
-    ropts_path = out_slug_dir / "run_options.json"
-    if ropts_path.is_file():
-        ropts_data = load_json_safe(ropts_path)
-        ropts_map = (
-            ropts_data.get("options")
-            if isinstance(ropts_data.get("options"), dict)
-            else ropts_data
-        )
-        if isinstance(ropts_map, dict) and ropts_map:
-            runner_by_key = {str(o["key"]): o for o in RUNNER_CLI_OPTIONS}
-            key_aliases: dict[str, str] = {
-                "fast_calib": "no_fast_calib",
-                "enable_lowfs": "no_lowfs",
-                "run_selfrm": "no_selfrm",
-                "run_tlm_analysis": "no_tlm_analysis",
-                "eff_oversample": "oversample",
-                "eff_psf_navg": "psf_navg",
-                "selfrm_onsky_iter": "selfrm_iter",
-                "selfrm_onsky_zsize": "selfrm_zsize",
-                "selfrm_onsky_nbsettle": "selfrm_nbsettle",
-            }
-            r_rows: list[str] = []
-            for rk, rv in ropts_map.items():
-                if rv is None or rv == "":
-                    continue
-                rk_s = str(rk)
-                rv_s = str(rv)
-                rmeta = runner_by_key.get(rk_s) or runner_by_key.get(key_aliases.get(rk_s, ""))
-                if rmeta:
-                    flag_s = str(rmeta["flag"])
-                    anc = html.escape(make_runner_opt_anchor(flag_s), quote=True)
-                    key_cell = (
-                        f'<a class="opt-ref-link" href="../reference/index.html#{anc}">'
-                        f"<code>{html.escape(flag_s, quote=False)}</code></a>"
-                    )
-                    desc_cell = html.escape(str(rmeta.get("description") or ""), quote=False)
-                else:
-                    key_cell = f"<code>{html.escape(rk_s, quote=False)}</code>"
-                    desc_cell = '<span class="muted">Resolved runtime parameter</span>'
-                r_rows.append(
-                    f"<tr><td>{key_cell}</td>"
-                    f"<td><code>{html.escape(rv_s, quote=False)}</code></td>"
-                    f'<td class="wrap-cell">{desc_cell}</td></tr>'
+    if ropts_map:
+        runner_by_key = {str(o["key"]): o for o in RUNNER_CLI_OPTIONS}
+        key_aliases: dict[str, str] = {
+            "fast_calib": "no_fast_calib",
+            "enable_lowfs": "no_lowfs",
+            "enable_stage2": "no_stage2",
+            "petal_enable": "no_petal",
+            "pyrwfs_tlm": "no_pyrwfs_tlm",
+            "run_modalwhite": "modalwhite",
+            "run_selfrm": "no_selfrm",
+            "run_tlm_analysis": "no_tlm_analysis",
+            "scexao_dm_win": "no_scexao_dm_win",
+            "vib_enable": "no_vib",
+            "wind_burst": "no_wind_burst",
+            "wind_var": "no_wind_var",
+            "eff_oversample": "oversample",
+            "eff_psf_navg": "psf_navg",
+            "selfrm_onsky_iter": "selfrm_iter",
+            "selfrm_onsky_zsize": "selfrm_zsize",
+            "selfrm_onsky_nbsettle": "selfrm_nbsettle",
+        }
+        r_rows: list[str] = []
+        for rk, rv in ropts_map.items():
+            if rv is None or rv == "":
+                continue
+            rk_s = str(rk)
+            rv_s = str(rv)
+            rmeta = runner_by_key.get(rk_s) or runner_by_key.get(key_aliases.get(rk_s, ""))
+            if rmeta:
+                flag_s = str(rmeta["flag"])
+                anc = html.escape(make_runner_opt_anchor(flag_s), quote=True)
+                key_cell = (
+                    f'<a class="opt-ref-link" href="../reference/index.html#{anc}">'
+                    f"<code>{html.escape(flag_s, quote=False)}</code></a>"
                 )
-            if r_rows:
-                run_opts_html = (
-                    '<h2 id="resolved-runner-options">Resolved Runner Options '
-                    '(<code>run_options.json</code>) '
-                    f'{render_section_badges(["simulation", "loop_operation"])}</h2>'
-                    '<div class="table-wrap" data-sortable="1"><table><thead><tr>'
-                    "<th>Option / Flag</th><th>Resolved Value</th><th>Description</th>"
-                    f'</tr></thead><tbody>{"".join(r_rows)}</tbody></table></div>'
-                )
+                desc_cell = html.escape(str(rmeta.get("description") or ""), quote=False)
+            else:
+                key_cell = f"<code>{html.escape(rk_s, quote=False)}</code>"
+                desc_cell = '<span class="muted">Resolved runtime parameter</span>'
+            r_rows.append(
+                f"<tr><td>{key_cell}</td>"
+                f"<td><code>{html.escape(rv_s, quote=False)}</code></td>"
+                f'<td class="wrap-cell">{desc_cell}</td></tr>'
+            )
+        if r_rows:
+            run_opts_html = (
+                '<h2 id="resolved-runner-options">Resolved Runner Options '
+                '(<code>run_options.json</code>) '
+                f'{render_section_badges(["simulation", "loop_operation"])}</h2>'
+                '<div class="table-wrap" data-sortable="1"><table><thead><tr>'
+                "<th>Option / Flag</th><th>Resolved Value</th><th>Description</th>"
+                f'</tr></thead><tbody>{"".join(r_rows)}</tbody></table></div>'
+            )
 
     raw_body = "\n\n".join(
         p

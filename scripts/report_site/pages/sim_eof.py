@@ -9,7 +9,7 @@ import html
 from pathlib import Path
 
 from ..constants import friendly_figure_caption
-from ..extractors.common import human_bytes
+from ..extractors.common import human_bytes, load_json_safe
 from ..markdown.context import RenderContext
 from ..markdown.parser import convert_markdown_to_html, render_dynamic_figure_card
 from ..markdown.sim_split import (
@@ -538,13 +538,33 @@ def _build_validity_and_xfer_section(eof_data: dict[str, object]) -> str:
     )
 
 
-def _build_config_and_core_metrics_table(eof_data: dict[str, object]) -> str:
+def _build_config_and_core_metrics_table(
+    eof_data: dict[str, object],
+    run_opts: dict[str, object] | None = None,
+) -> str:
     pc = eof_data.get("predictive_control")
     pc = pc if isinstance(pc, dict) else {}
     cfg = eof_data.get("config")
     cfg = cfg if isinstance(cfg, dict) else {}
+    ro = run_opts if isinstance(run_opts, dict) else {}
     mw = eof_data.get("modalwhite")
     mw = mw if isinstance(mw, dict) else {}
+
+    def _cget(key: str, default: object = None) -> object:
+        for src in (cfg, ro, pc):
+            v = src.get(key)
+            if v is not None and v != "":
+                return v
+        return default
+
+    def _bool_lbl(val: object) -> str:
+        if val is None or val == "":
+            return "?"
+        return (
+            "ON"
+            if str(val).strip().lower() not in ("0", "false", "off", "no", "none")
+            else "OFF"
+        )
 
     s1 = pc.get("stage1") if isinstance(pc.get("stage1"), dict) else {}
     s2 = pc.get("stage2") if isinstance(pc.get("stage2"), dict) else {}
@@ -562,19 +582,40 @@ def _build_config_and_core_metrics_table(eof_data: dict[str, object]) -> str:
     def _sv(st: dict[str, object], key: str, digits: int = 3, suffix: str = "") -> str:
         return _f(st.get(key), digits, suffix) if st else "&mdash;"
 
-    hl1 = int(cfg.get("pf_gram_halflife", 0) or 0)
-    hl2 = int(cfg.get("pf_gram_halflife2", hl1) or 0)
+    hl1 = int(_cget("pf_gram_halflife", 0) or 0)
+    hl2 = int(_cget("pf_gram_halflife2", hl1) or 0)
     r1 = float(s1.get("loop_rate_hz", 1000.0) or 1000.0)
     r2 = float(s2.get("loop_rate_hz", 2000.0) or 2000.0)
 
     mw1 = mw.get("stage1") if isinstance(mw.get("stage1"), dict) else {}
     mw2 = mw.get("stage2") if isinstance(mw.get("stage2"), dict) else {}
 
+    zoh1 = _bool_lbl(_cget("pf_zoh_ridge", "ON"))
+    zoh2_raw = _cget("pf_zoh_ridge2")
+    zoh2 = _bool_lbl(zoh2_raw if zoh2_raw is not None else _cget("pf_zoh_ridge"))
+    blend_mode = html.escape(str(_cget("pf_blend_mode", "convex")), quote=False)
+    diff_basis_lbl = _bool_lbl(_cget("pf_diff_basis", 0))
+    diff_nmode = int(_cget("pf_diff_nmode", 0) or 0)
+    diff_order = int(_cget("pf_diff_order", 0) or 0)
+    diff_extra = f" (n={diff_nmode}, P={diff_order})" if diff_nmode > 0 else ""
+
+    cm1_on = _bool_lbl(_cget("cmodes_enable", 0)) == "ON"
+    cm2_on = _bool_lbl(_cget("cmodes_stage2", 0)) == "ON"
+    cm_nb = int(_cget("cmodes_nbmode", 128) or 128)
+    cm_nt = int(_cget("cmodes_nbnotch", 16) or 16)
+    cm_ord = int(_cget("cmodes_order", 96) or 96)
+    cm1_cell = f"<code>ON (M={cm_nb}, notch={cm_nt}, AR({cm_ord}))</code>" if cm1_on else "<code>OFF</code>"
+    cm2_cell = (
+        (f"<code>ON (M={cm_nb}, notch={cm_nt}, AR({cm_ord}))</code>" if cm2_on else "<code>OFF</code>")
+        if s2
+        else "&mdash;"
+    )
+
     rows = [
         _row(
             "Block Size B / Order P",
-            f"<code>B={cfg.get('pf_blocksize', '?')}, P={cfg.get('pf_order', '?')}</code>",
-            f"<code>B={cfg.get('pf_blocksize', '?')}, P={cfg.get('pf_order', '?')}</code>" if s2 else "&mdash;",
+            f"<code>B={_cget('pf_blocksize', '?')}, P={_cget('pf_order', '?')}</code>",
+            f"<code>B={_cget('pf_blocksize', '?')}, P={_cget('pf_order', '?')}</code>" if s2 else "&mdash;",
             "Coupled modes per VAR(P) block",
         ),
         _row(
@@ -585,9 +626,21 @@ def _build_config_and_core_metrics_table(eof_data: dict[str, object]) -> str:
         ),
         _row(
             "Mix / Ridge λ / ZOH Shrinkage",
-            f"<code>{cfg.get('pf_mix', '?')}</code> / <code>{cfg.get('pf_reg', '?')}</code> / <code>{cfg.get('pf_zoh_ridge', 'ON')}</code>",
-            f"<code>{cfg.get('pf_mix2', cfg.get('pf_mix', '?'))}</code> / <code>{cfg.get('pf_reg2', cfg.get('pf_reg', '?'))}</code> / <code>{cfg.get('pf_zoh_ridge2', 'OFF')}</code>" if s2 else "&mdash;",
-            "Shrinkage toward ZOH (Stg1) or zero (Stg2)",
+            f"<code>{_cget('pf_mix', '?')}</code> / <code>{_cget('pf_reg', '?')}</code> / <code>{zoh1}</code>",
+            f"<code>{_cget('pf_mix2', _cget('pf_mix', '?'))}</code> / <code>{_cget('pf_reg2', _cget('pf_reg', '?'))}</code> / <code>{zoh2}</code>" if s2 else "&mdash;",
+            "Shrinkage toward ZOH (or zero when OFF)",
+        ),
+        _row(
+            "Blend Mode / --pf-diff-basis",
+            f"<code>{blend_mode}</code> / <code>{diff_basis_lbl}{diff_extra}</code>",
+            (f"<code>{blend_mode}</code> / <code>{diff_basis_lbl}{diff_extra}</code>") if s2 else "&mdash;",
+            "Modalfilter PF mixing law (parallel vs convex) &amp; unified .diff_basis low-order drift handling",
+        ),
+        _row(
+            "Inner CMODES Rotation &amp; Notch",
+            cm1_cell,
+            cm2_cell,
+            "Decoupled inner Q rotation + selective AR(P) vibration notch (mlt-cmodes)",
         ),
         _row(
             "EOF/MEM Gram Half-Life",
@@ -780,11 +833,17 @@ def _build_metric_reference() -> str:
         "evaluates the newly solved filter on unseen incoming frames before folding them into the "
         "Gram matrices; an overfit ratio <code>RMS<sub>OOS</sub> / RMS<sub>in</sub> &approx; 1.0</code> "
         "confirms well-regularized generalization.</li>\n"
-        "<li><strong>Filter Validity &amp; Actuator-Crossing Shift Scaling</strong>: When "
+        "<li><strong>Unified Difference-Space Basis (<code>.diff_basis</code> / <code>--pf-diff-basis</code>)</strong>: "
+        "Re-parameterizes the lagged modal regressors around the present frame "
+        "<code>[a(t), &Delta;a(t), &hellip;, &Delta;a(t&minus;P+2)]</code> so ridge shrinkage "
+        "regularizes velocity increments without pulling slow low-order drift or DC modes toward zero, "
+        "eliminating steady-state DC attenuation under strong non-stationary petaling or slow wind.</li>\n"
+        "<li><strong>Filter Validity (<code>mlt-pfvalid</code>) &amp; Actuator-Crossing Shift Scaling</strong>: When "
         "<code>regime_act_scale=ON</code>, wind descriptors are normalized to dimensionless "
         "actuator-crossing shifts <code>v&middot;&tau;<sub>lat</sub>/d<sub>act</sub></code> "
         "paired with <code>ln(RMS<sub>mid</sub>)</code>. From stored Gram matrices alone, "
-        "<code>mkEOFPF</code> computes the exact <code>K&times;K</code> asymmetric transfer-loss "
+        "<code>mkEOFPF</code> and <code>milk-fpsexec-mlt-pfvalid</code> compute the exact "
+        "<code>K&times;K</code> asymmetric transfer-loss "
         "matrix <code>&Delta;L(i&rarr;j) = tr((W<sub>i</sub>&minus;W<sub>j</sub>)<sup>T</sup> G<sub>j</sub> (W<sub>i</sub>&minus;W<sub>j</sub>)) / ZOH<sub>j</sub></code>, "
         "evicts modal-bootstrap orphans, merges statistically redundant cluster pairs via exact "
         "sub-block Cholesky verification, refines per-axis metric scales via active-set NNLS, and "
@@ -809,12 +868,18 @@ def build_sim_eof_html(
     eof_md: str = "",
 ) -> str:
     """Build the dedicated EOF Predictor sub-page (<slug>/eof.html)."""
+    ro_raw = load_json_safe(out_slug_dir / "run_options.json")
+    run_opts = (
+        ro_raw["options"]
+        if isinstance(ro_raw, dict) and isinstance(ro_raw.get("options"), dict)
+        else (ro_raw if isinstance(ro_raw, dict) else {})
+    )
     kpi_html = _build_kpi_row(eof_data)
     explorer_html = _build_explorer_panel(eof_data)
     clusters_html = _build_cluster_tables(eof_data)
     validity_html = _build_validity_and_xfer_section(eof_data)
     recall_html = _build_per_regime_recall_section(eof_data)
-    config_html = _build_config_and_core_metrics_table(eof_data)
+    config_html = _build_config_and_core_metrics_table(eof_data, run_opts=run_opts)
     mw_md = extract_modalwhite_markdown(eof_md)
     modalwhite_html = ""
     if mw_md:

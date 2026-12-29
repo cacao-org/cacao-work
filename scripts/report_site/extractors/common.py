@@ -11,8 +11,11 @@ from pathlib import Path
 import re
 
 from ..constants import (
+    DEFAULT_BRIGHT_SIMULATION_SLUG,
+    DEFAULT_BRIGHT_SLOW_SIMULATION_SLUG,
     DEFAULT_F_SIMULATION_SLUG,
     DEFAULT_SIMULATION_SLUG,
+    DEFAULT_SLOW_SIMULATION_SLUG,
     STAGE1_SIMULATION_SLUG,
 )
 
@@ -89,11 +92,47 @@ def is_default_simulation_meta(meta: dict[str, object]) -> bool:
     return str(meta.get("slug", "")) == DEFAULT_SIMULATION_SLUG
 
 
+def is_default_bright_simulation_meta(meta: dict[str, object]) -> bool:
+    """Return True when a simulation report is the DEFAULT-BRIGHT (m=6, 1x wind) preset."""
+    if is_tech_report_meta(meta) or is_default_simulation_meta(meta):
+        return False
+    if bool(meta.get("is_default_bright")):
+        return True
+    return str(meta.get("slug", "")) == DEFAULT_BRIGHT_SIMULATION_SLUG
+
+
+def is_default_slow_simulation_meta(meta: dict[str, object]) -> bool:
+    """Return True when a simulation report is the DEFAULT-SLOW (m=8, 0.05x wind) preset."""
+    if is_tech_report_meta(meta) or is_default_simulation_meta(meta):
+        return False
+    if is_default_bright_simulation_meta(meta):
+        return False
+    if bool(meta.get("is_default_slow")):
+        return True
+    return str(meta.get("slug", "")) == DEFAULT_SLOW_SIMULATION_SLUG
+
+
+def is_default_bright_slow_simulation_meta(meta: dict[str, object]) -> bool:
+    """Return True when a simulation report is the DEFAULT-BRIGHT-SLOW (m=6, 0.05x) preset."""
+    if is_tech_report_meta(meta) or is_default_simulation_meta(meta):
+        return False
+    if is_default_bright_simulation_meta(meta) or is_default_slow_simulation_meta(meta):
+        return False
+    if bool(meta.get("is_default_bright_slow")):
+        return True
+    return str(meta.get("slug", "")) == DEFAULT_BRIGHT_SLOW_SIMULATION_SLUG
+
+
 def is_default_f_simulation_meta(meta: dict[str, object]) -> bool:
     """Return True when a simulation report is designated as the DEFAULT-F Fourier standard."""
     if is_tech_report_meta(meta):
         return False
-    if is_default_simulation_meta(meta):
+    if (
+        is_default_simulation_meta(meta)
+        or is_default_bright_simulation_meta(meta)
+        or is_default_slow_simulation_meta(meta)
+        or is_default_bright_slow_simulation_meta(meta)
+    ):
         return False
     if bool(meta.get("is_default_f")):
         return True
@@ -104,7 +143,13 @@ def is_stage1_simulation_meta(meta: dict[str, object]) -> bool:
     """Return True when a simulation report is designated as the STAGE1 reference standard."""
     if is_tech_report_meta(meta):
         return False
-    if is_default_simulation_meta(meta) or is_default_f_simulation_meta(meta):
+    if (
+        is_default_simulation_meta(meta)
+        or is_default_bright_simulation_meta(meta)
+        or is_default_slow_simulation_meta(meta)
+        or is_default_bright_slow_simulation_meta(meta)
+        or is_default_f_simulation_meta(meta)
+    ):
         return False
     if bool(meta.get("is_stage1")):
         return True
@@ -115,15 +160,24 @@ def is_standard_simulation_meta(meta: dict[str, object]) -> bool:
     """Return True when a simulation is one of the maintained standard references."""
     return (
         is_default_simulation_meta(meta)
+        or is_default_bright_simulation_meta(meta)
+        or is_default_slow_simulation_meta(meta)
+        or is_default_bright_slow_simulation_meta(meta)
         or is_default_f_simulation_meta(meta)
         or is_stage1_simulation_meta(meta)
     )
 
 
 def standard_simulation_role(meta: dict[str, object]) -> str:
-    """Return 'DEFAULT', 'DEFAULT-F', 'STAGE1', or '' for a report metadata dictionary."""
+    """Return canonical standard role ('DEFAULT', 'DEFAULT-BRIGHT', ...) or ''."""
     if is_default_simulation_meta(meta):
         return "DEFAULT"
+    if is_default_bright_simulation_meta(meta):
+        return "DEFAULT-BRIGHT"
+    if is_default_slow_simulation_meta(meta):
+        return "DEFAULT-SLOW"
+    if is_default_bright_slow_simulation_meta(meta):
+        return "DEFAULT-BRIGHT-SLOW"
     if is_default_f_simulation_meta(meta):
         return "DEFAULT-F"
     if is_stage1_simulation_meta(meta):
@@ -241,11 +295,17 @@ def simulation_sort_epoch(meta: dict[str, object]) -> float:
 
 
 def baseline_sort_key(meta: dict[str, object]) -> tuple[int, int, str]:
-    """Deterministic key: DEFAULT (#1), DEFAULT-F (#2), STAGE1 (#3), then complexity tier."""
+    """Deterministic key: DEFAULT* suite (#1..#4), DEFAULT-F, STAGE1, then complexity tier."""
     slug = str(meta.get("slug", ""))
     if is_tech_report_meta(meta):
-        return (-4, 0, slug)
+        return (-7, 0, slug)
     if is_default_simulation_meta(meta):
+        return (-6, 0, slug)
+    if is_default_bright_simulation_meta(meta):
+        return (-5, 0, slug)
+    if is_default_slow_simulation_meta(meta):
+        return (-4, 0, slug)
+    if is_default_bright_slow_simulation_meta(meta):
         return (-3, 0, slug)
     if is_default_f_simulation_meta(meta):
         return (-2, 0, slug)
@@ -277,17 +337,13 @@ def baseline_sort_key(meta: dict[str, object]) -> tuple[int, int, str]:
 
 
 def meta_sort_key(meta: dict[str, object]) -> tuple[int, float, int, int, str]:
-    """Ordering: tech reports, DEFAULT (#1), DEFAULT-F (#2), STAGE1 (#3), then newest-first."""
+    """Ordering: tech reports, DEFAULT* suite (#1..#4), DEFAULT-F, STAGE1, then newest-first."""
     if is_tech_report_meta(meta):
-        return (-4, 0.0, 0, 0, str(meta.get("slug", "")))
+        return (-7, 0.0, 0, 0, str(meta.get("slug", "")))
     tier, sub_ord, slug = baseline_sort_key(meta)
     epoch = simulation_sort_epoch(meta)
-    if is_default_simulation_meta(meta):
-        return (-3, -epoch if epoch > 0.0 else 0.0, tier, sub_ord, slug)
-    if is_default_f_simulation_meta(meta):
-        return (-2, -epoch if epoch > 0.0 else 0.0, tier, sub_ord, slug)
-    if is_stage1_simulation_meta(meta):
-        return (-1, -epoch if epoch > 0.0 else 0.0, tier, sub_ord, slug)
+    if tier < 0:
+        return (tier, -epoch if epoch > 0.0 else 0.0, tier, sub_ord, slug)
     if epoch > 0.0:
         return (0, -epoch, tier, sub_ord, slug)
     return (1, 0.0, tier, sub_ord, slug)

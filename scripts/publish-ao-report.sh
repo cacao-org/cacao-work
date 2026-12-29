@@ -21,6 +21,11 @@ BUILD_ONLY=0
 MARK_DEFAULT=0
 MARK_DEFAULT_F=0
 MARK_STAGE1=0
+NO_OPTIMIZE_MEDIA=0
+ALLOW_LARGE_DEPLOY=0
+MAX_RELEASE_MB=500
+WARN_RELEASE_MB=300
+RETAINED_RELEASES=2
 POSITIONAL=()
 
 usage() {
@@ -31,17 +36,22 @@ Build static HTML pages from an AO simulation report directory (REPORT.md and
 optional COMPUTE_REPORT.md + PNG/JSON/CSV assets) and publish to Firebase Hosting.
 
 Options:
-  --slug <slug>           Subpath under public/<slug>/ (default: basename of REPORT_DIR)
-  --rebuild-all <dir>     Rebuild all staged slugs in --site-dir from <dir>
-  --site-dir <dir>        Firebase Hosting staging root (default: _work/_web_site)
-  --project <id_or_name>  Target GCP/Firebase project (or set FIREBASE_PROJECT)
-  --hosting-site <id>     Explicit Firebase Hosting site ID (default: auto-detect/create)
-  --default               Mark simulation as the DEFAULT standard reference run
-  --default-f             Mark simulation as the DEFAULT-F Fourier reference run
-  --stage1                Mark simulation as the STAGE1 standard reference run (Stage 1 only)
-  --include-fits          Stage large .fits cubes in addition to plots and telemetry
-  --build-only            Stage HTML & firebase.json locally without calling Firebase CLI
-  -h, --help              Show this help message
+  --slug <slug>             Subpath under public/<slug>/ (default: basename of REPORT_DIR)
+  --rebuild-all <dir>       Rebuild all staged slugs in --site-dir from <dir>
+  --site-dir <dir>          Firebase Hosting staging root (default: _work/_web_site)
+  --project <id_or_name>    Target GCP/Firebase project (or set FIREBASE_PROJECT)
+  --hosting-site <id>       Explicit Firebase Hosting site ID (default: auto-detect/create)
+  --default                 Mark simulation as the DEFAULT standard reference run
+  --default-f               Mark simulation as the DEFAULT-F Fourier reference run
+  --stage1                  Mark simulation as the STAGE1 standard reference run (Stage 1 only)
+  --include-fits            Stage large .fits cubes in addition to plots and telemetry
+  --no-optimize-media       Skip web MP4/PNG media optimization during staging
+  --allow-large-deploy      Override --max-release-mb deploy abort gate
+  --max-release-mb <MB>     Abort firebase deploy if est. versionBytes > MB (default: 500)
+  --warn-release-mb <MB>    Warn before deploy if est. versionBytes > MB (default: 300)
+  --retained-releases <N>   Retained releases multiplier for budget report (default: 2)
+  --build-only              Stage HTML & firebase.json locally without calling Firebase CLI
+  -h, --help                Show this help message
 EOF
 }
 
@@ -82,6 +92,26 @@ while [[ $# -gt 0 ]]; do
         --include-fits)
             INCLUDE_FITS=1
             shift
+            ;;
+        --no-optimize-media)
+            NO_OPTIMIZE_MEDIA=1
+            shift
+            ;;
+        --allow-large-deploy)
+            ALLOW_LARGE_DEPLOY=1
+            shift
+            ;;
+        --max-release-mb)
+            MAX_RELEASE_MB="$2"
+            shift 2
+            ;;
+        --warn-release-mb)
+            WARN_RELEASE_MB="$2"
+            shift 2
+            ;;
+        --retained-releases)
+            RETAINED_RELEASES="$2"
+            shift 2
             ;;
         --build-only)
             BUILD_ONLY=1
@@ -150,10 +180,68 @@ fi
 if [[ ${MARK_STAGE1} -eq 1 ]]; then
     BUILD_ARGS+=(--stage1)
 fi
+if [[ ${NO_OPTIMIZE_MEDIA} -eq 1 ]]; then
+    BUILD_ARGS+=(--no-optimize-media)
+fi
+
+check_storage_budget() {
+    local enforce_flag="$1"
+    "${PYTHON_BIN}" - \
+        "${SCRIPT_DIR}" \
+        "${SITE_DIR}/public" \
+        "${RETAINED_RELEASES}" \
+        "${WARN_RELEASE_MB}" \
+        "${MAX_RELEASE_MB}" \
+        "${ALLOW_LARGE_DEPLOY}" \
+        "${enforce_flag}" <<'PY'
+import pathlib, sys
+sys.path.insert(0, sys.argv[1])
+from report_site.media_opt import format_storage_summary, summarize_site_storage
+
+pub_dir = pathlib.Path(sys.argv[2])
+retained = int(sys.argv[3])
+warn_mb = float(sys.argv[4])
+max_mb = float(sys.argv[5])
+allow_large = bool(int(sys.argv[6]))
+enforce = bool(int(sys.argv[7]))
+
+summary = summarize_site_storage(pub_dir, retained_releases=retained)
+print(format_storage_summary(summary))
+
+est_mb = summary["estimated_version_bytes"] / 1_000_000.0
+est_mib = summary["estimated_version_bytes"] / 1_048_576.0
+if enforce:
+    if est_mb > warn_mb:
+        print(
+            f"[publish-ao-report] WARNING: Estimated Hosting versionBytes "
+            f"{est_mb:.1f} MB ({est_mib:.1f} MiB) exceeds warning threshold "
+            f"({warn_mb:.0f} MB).",
+            file=sys.stderr,
+        )
+    if est_mb > max_mb:
+        if allow_large:
+            print(
+                f"[publish-ao-report] WARNING: Estimated versionBytes "
+                f"{est_mb:.1f} MB exceeds --max-release-mb {max_mb:.0f} MB, "
+                f"continuing due to --allow-large-deploy.",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                f"[publish-ao-report] ERROR: Estimated Hosting versionBytes "
+                f"{est_mb:.1f} MB ({est_mib:.1f} MiB) exceeds hard cap "
+                f"--max-release-mb {max_mb:.0f} MB. Aborting firebase deploy "
+                f"(pass --allow-large-deploy to override).",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+PY
+}
 
 "${PYTHON_BIN}" "${SCRIPT_DIR}/build-ao-web-report.py" "${BUILD_ARGS[@]}"
 
 if [[ ${BUILD_ONLY} -eq 1 ]]; then
+    check_storage_budget 0
     SUMMARY_DIR="${SITE_DIR}/public"
     if [[ -n "${SLUG}" ]]; then
         SUMMARY_DIR="${SITE_DIR}/public/${SLUG}"
@@ -294,6 +382,8 @@ echo "[publish-ao-report] Using Hosting site: ${RESOLVED_SITE_ID}"
 
 "${PYTHON_BIN}" "${SCRIPT_DIR}/build-ao-web-report.py" "${BUILD_ARGS[@]}" \
     --project "${RESOLVED_PROJECT_ID}" --site-id "${RESOLVED_SITE_ID}"
+
+check_storage_budget 1
 
 (
     cd "${SITE_DIR}"

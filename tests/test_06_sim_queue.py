@@ -204,7 +204,7 @@ def _make_approved_user(
         "name": f"User {uid}",
         "daily_quota": daily_quota,
         "max_queued": max_queued,
-        "max_phys_time": 10.0 if tier == "collaborator" else 15.0,
+        "max_phys_time": 30.0 if tier == "collaborator" else 45.0,
         "active_job_count": 0,
         "runs_today": runs_today,
         "quota_day": utc_day_str(),
@@ -471,7 +471,7 @@ def test_builder_stages_runner_page_and_rtdb_rules(tmp_path: Path) -> None:
     assert "btn-signin-github" in run_html
     assert "firebase-auth-compat.js" in run_html
     assert "runner-schema-data" in run_html
-    assert "30-day" in run_html
+    assert "14-day" in run_html
 
     index_html = (site_dir / "public" / "index.html").read_text(encoding="utf-8")
     assert "run/index.html" in index_html
@@ -485,3 +485,34 @@ def test_builder_stages_runner_page_and_rtdb_rules(tmp_path: Path) -> None:
     assert rules["jobs"][".write"] is False
     assert (site_dir / "public" / "assets" / "css" / "runner.css").is_file()
     assert (site_dir / "public" / "assets" / "js" / "sim_runner.js").is_file()
+
+
+def test_schema_validates_all_staged_default_presets() -> None:
+    """Every staged DEFAULT* preset run_options.json must pass collaborator validation."""
+    repo_root = Path(__file__).resolve().parents[1]
+    work = repo_root / "_work"
+    checked = 0
+    for slug in (
+        "ao3k_scexao_2stage_fourier_rnull_mopt",
+        "default-bright",
+        "default-slow",
+        "default-bright-slow",
+    ):
+        ropts_p = work / slug / "run_options.json"
+        if not ropts_p.is_file():
+            continue
+        raw_opts = json.loads(ropts_p.read_text(encoding="utf-8")).get("options") or {}
+        safe_opts = {
+            k: v
+            for k, v in raw_opts.items()
+            if k not in BLOCKED_OPTION_KEYS and v is not None and v != ""
+        }
+        from sim_queue.schema import OPTION_INDEX
+
+        sub = {k: v for k, v in safe_opts.items() if k in OPTION_INDEX}
+        norm, argv = validate_job_params(sub, tier="collaborator")
+        assert norm["phys_time"] <= 30.0
+        assert len(argv) > 10
+        checked += 1
+    assert checked >= 1
+

@@ -334,34 +334,172 @@ _PIPELINE_STAGE_TOGGLES: tuple[tuple[str, str, str], ...] = (
 
 _PIPELINE_PRESETS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
-        "full-decoupled",
-        "Full Decoupled Stack (Recommended)",
+        "default-bright",
+        "DEFAULT-BRIGHT (m=6, 1x wind — Cal-FFT-GN R_null + CMODES)",
         (
             "SIM/FUSED",
             "SIM/PLATE",
-            "SIM/TURB",
-            "WFS/MOD",
+            "SIM/WROT",
+            "WFS/UNMOD",
             "MLAT",
+            "SRM",
             "RM/FAST",
             "RM/DIR",
+            "DM/BASIS",
             "3DRM/MIMO",
             "OG/POKE",
-            "2WFS/IV",
+            "MOPT",
             "WIND",
+            "PYWFS/FFT",
+            "PYWFS/RNULL",
+            "WFSBIAS",
             "INT/MGAIN",
-            "PSOL/MIMO",
+            "PSOL/2TAP",
             "EOF/BASE",
             "EOF/ZOH",
+            "EOF/MEM",
+            "EOF/REG",
+            "EOF/VALID",
             "EOF/WIND",
             "SL/GLOBAL",
             "SL/CLUST",
             "CMODES/ROT",
             "CMODES/NOTCH",
             "PRESH/4K",
-            "ZPO/OG",
-            "OFFL/2TO1",
+            "PETAL",
+            "ZPO/FIX",
             "WHITE/RT",
             "WHITE/OOS",
+            "PYR/TLM",
+            "TLM/SYNC",
+            "TLM/OPT",
+            "TLM/PSFR",
+        ),
+    ),
+    (
+        "default-slow",
+        "DEFAULT-SLOW (m=8, 0.05x slow — Cal-FFT-GN R_null + CMODES)",
+        (
+            "SIM/FUSED",
+            "SIM/PLATE",
+            "SIM/WROT",
+            "WFS/UNMOD",
+            "MLAT",
+            "SRM",
+            "RM/FAST",
+            "RM/DIR",
+            "DM/BASIS",
+            "3DRM/MIMO",
+            "OG/POKE",
+            "MOPT",
+            "WIND",
+            "PYWFS/FFT",
+            "PYWFS/RNULL",
+            "WFSBIAS",
+            "INT/MGAIN",
+            "PSOL/2TAP",
+            "EOF/BASE",
+            "EOF/ZOH",
+            "EOF/MEM",
+            "EOF/REG",
+            "EOF/VALID",
+            "EOF/WIND",
+            "SL/GLOBAL",
+            "SL/CLUST",
+            "CMODES/ROT",
+            "CMODES/NOTCH",
+            "PRESH/4K",
+            "PETAL",
+            "ZPO/FIX",
+            "WHITE/RT",
+            "WHITE/OOS",
+            "PYR/TLM",
+            "TLM/SYNC",
+            "TLM/OPT",
+            "TLM/PSFR",
+        ),
+    ),
+    (
+        "default-bright-slow",
+        "DEFAULT-BRIGHT-SLOW (m=6, 0.05x slow — Cal-FFT-GN R_null + CMODES)",
+        (
+            "SIM/FUSED",
+            "SIM/PLATE",
+            "SIM/WROT",
+            "WFS/UNMOD",
+            "MLAT",
+            "SRM",
+            "RM/FAST",
+            "RM/DIR",
+            "DM/BASIS",
+            "3DRM/MIMO",
+            "OG/POKE",
+            "MOPT",
+            "WIND",
+            "PYWFS/FFT",
+            "PYWFS/RNULL",
+            "WFSBIAS",
+            "INT/MGAIN",
+            "PSOL/2TAP",
+            "EOF/BASE",
+            "EOF/ZOH",
+            "EOF/MEM",
+            "EOF/REG",
+            "EOF/VALID",
+            "EOF/WIND",
+            "SL/GLOBAL",
+            "SL/CLUST",
+            "CMODES/ROT",
+            "CMODES/NOTCH",
+            "PRESH/4K",
+            "PETAL",
+            "ZPO/FIX",
+            "WHITE/RT",
+            "WHITE/OOS",
+            "PYR/TLM",
+            "TLM/SYNC",
+            "TLM/OPT",
+            "TLM/PSFR",
+        ),
+    ),
+    (
+        "full-decoupled",
+        "Full Decoupled Stack (+ Cal-FFT-GN R_null + FGATE + CMODES)",
+        (
+            "SIM/FUSED",
+            "SIM/PLATE",
+            "SIM/WROT",
+            "WFS/UNMOD",
+            "MLAT",
+            "RM/FAST",
+            "RM/DIR",
+            "DM/BASIS",
+            "3DRM/MIMO",
+            "OG/POKE",
+            "MOPT",
+            "WIND",
+            "PYWFS/FFT",
+            "PYWFS/RNULL",
+            "WFSBIAS",
+            "INT/MGAIN",
+            "PSOL/MIMO",
+            "FGATE",
+            "EOF/BASE",
+            "EOF/ZOH",
+            "EOF/MEM",
+            "EOF/REG",
+            "EOF/VALID",
+            "EOF/WIND",
+            "SL/GLOBAL",
+            "SL/CLUST",
+            "CMODES/ROT",
+            "CMODES/NOTCH",
+            "PRESH/4K",
+            "PETAL",
+            "ZPO/FIX",
+            "WHITE/RT",
+            "WHITE/OOS",
+            "PYR/TLM",
         ),
     ),
     (
@@ -394,56 +532,8 @@ _PIPELINE_PRESETS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         ),
     ),
     (
-        "full-p15",
-        "Verified C Stack (Phases 1-5 + Self-Learning)",
-        (
-            "SIM/FUSED",
-            "SIM/PLATE",
-            "SIM/TURB",
-            "WFS/MOD",
-            "MLAT",
-            "RM/FAST",
-            "RM/DIR",
-            "3DRM/MIMO",
-            "OG/POKE",
-            "2WFS/IV",
-            "WIND",
-            "INT/MGAIN",
-            "PSOL/MIMO",
-            "EOF/BASE",
-            "EOF/ZOH",
-            "EOF/WIND",
-            "SL/GLOBAL",
-            "SL/CLUST",
-            "PRESH/4K",
-            "ZPO/OG",
-            "OFFL/2TO1",
-            "WHITE/RT",
-            "WHITE/OOS",
-        ),
-    ),
-    (
-        "int-mopt",
-        "Autotuned Integrator + Adaptive Modes",
-        (
-            "SIM/FUSED",
-            "SIM/PLATE",
-            "SIM/TURB",
-            "WFS/MOD",
-            "MLAT",
-            "RM/FAST",
-            "3DRM/DIAG",
-            "INT/LEAK",
-            "PSOL/DIAG",
-            "MOPT",
-            "CMODES/ROT",
-            "CMODES/NOTCH",
-            "WHITE/RT",
-        ),
-    ),
-    (
         "unmod-2wfs",
-        "Unmodulated 0 l/D + Self-Learning + 2WFS/ZPO",
+        "Linear MVM Unmodulated 0 l/D + WFSbias + 2WFS/ZPO",
         (
             "SIM/FUSED",
             "SIM/PLATE",
@@ -456,6 +546,7 @@ _PIPELINE_PRESETS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             "SRM",
             "OG/POKE",
             "2WFS/IV",
+            "WFSBIAS",
             "INT/MGAIN",
             "PSOL/MIMO",
             "EOF/BASE",
@@ -463,14 +554,36 @@ _PIPELINE_PRESETS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             "SL/GLOBAL",
             "SL/CLUST",
             "PRESH/4K",
+            "PETAL",
             "ZPO/OG",
             "OFFL/2TO1",
+            "WHITE/RT",
+            "PYR/TLM",
+        ),
+    ),
+    (
+        "int-mopt",
+        "Autotuned Integrator (MOPT) + CMODES",
+        (
+            "SIM/FUSED",
+            "SIM/PLATE",
+            "SIM/TURB",
+            "WFS/MOD",
+            "MLAT",
+            "RM/FAST",
+            "DM/BASIS",
+            "3DRM/DIAG",
+            "INT/LEAK",
+            "PSOL/DIAG",
+            "MOPT",
+            "CMODES/ROT",
+            "CMODES/NOTCH",
             "WHITE/RT",
         ),
     ),
     (
         "wind-eof",
-        "Wind-Switch Rescue EOF",
+        "Wind-Switch Rescue EOF + Empirical Validity",
         (
             "SIM/FUSED",
             "SIM/PLATE",
@@ -483,6 +596,9 @@ _PIPELINE_PRESETS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             "PSOL/2TAP",
             "EOF/BASE",
             "EOF/ZOH",
+            "EOF/MEM",
+            "EOF/REG",
+            "EOF/VALID",
             "EOF/WIND",
             "WHITE/RT",
             "WHITE/OOS",
@@ -661,7 +777,7 @@ def _render_pipeline_board(
         str(s)
         for s in (def_prof.get("stages") or DEFAULT_SIM_PIPELINE_PROFILE["stages"])  # type: ignore[union-attr]
         if str(s) in ("stg1", "stg2", "stg3")
-    ] or ["stg1", "stg2"]
+    ] or ["stg1", "stg2", "stg3"]
     def_codes = [
         str(c)
         for c in (def_prof.get("codes") or DEFAULT_SIM_PIPELINE_PROFILE["codes"])  # type: ignore[union-attr]
@@ -783,8 +899,8 @@ def _render_pipeline_board(
             off_label="Off (Static RM Only)",
         )
         + '<div class="algo-choice-group">'
-        '<div class="algo-choice-lbl">Timing, Stage-3 RM &amp; Reference (ON/OFF)</div>'
-        f'<div class="algo-pipe-grid-1">{_tog("MLAT")}{_tog("RM/DIR")}{_tog("SRM")}</div></div>\n'
+        '<div class="algo-choice-lbl">Timing, Control Basis, Stage-3 RM &amp; Reference (ON/OFF)</div>'
+        f'<div class="algo-pipe-grid-1">{_tog("MLAT")}{_tog("DM/BASIS")}{_tog("RM/DIR")}{_tog("SRM")}</div></div>\n'
         "      </div>\n"
         '      <div class="algo-pipe-sub algo-sub-online" id="algo-sub-online">\n'
         '        <div class="algo-pipe-sub-hdr">Online Calibration (In-Loop)</div>\n'
@@ -812,6 +928,23 @@ def _render_pipeline_board(
         '    <div class="algo-pipe-sub algo-sub-control" id="algo-sub-core-control">\n'
         '      <div class="algo-pipe-sub-hdr">'
         "1. Core Real-Time Control (Fixed Outer Modal Basis)</div>\n"
+        + _render_select_card(
+            "wfs-recon-mode",
+            "PyWFS Wavefront Reconstructor",
+            "loop_operation",
+            [
+                _opt("PYWFS/FFT", "PYWFS/FFT — Cal-FFT-GN Nonlinear Fourier (Laplacian)"),
+                _combo_opt(
+                    ("PYWFS/FFT", "PYWFS/RNULL"),
+                    "PYWFS/FFT + PYWFS/RNULL — Cal-FFT-GN + R_null Null-Space Reg",
+                ),
+            ],
+            allow_off=True,
+            off_label="Linear MVM (Standard)",
+        )
+        + '<div class="algo-choice-group">'
+        '<div class="algo-choice-lbl">WFS Conditioning &amp; Live Fisher Gate (ON/OFF)</div>'
+        f'<div class="algo-pipe-grid-2">{_tog("WFSBIAS")}{_tog("FGATE")}</div></div>\n'
         '      <div class="algo-ctrl-grid-2">\n'
         + _render_select_card(
             "int-mode",
@@ -847,8 +980,8 @@ def _render_pipeline_board(
         )
         + "      </div>\n"
         '      <div class="algo-choice-group">'
-        '<div class="algo-choice-lbl">Block-EOF Ridge &amp; Memory Extensions (ON/OFF)</div>'
-        f'<div class="algo-pipe-grid-3">{_tog("EOF/ZOH")}{_tog("EOF/MEM")}{_tog("EOF/REG")}</div></div>\n'
+        '<div class="algo-choice-lbl">Block-EOF Ridge, Memory &amp; Empirical Validity Extensions (ON/OFF)</div>'
+        f'<div class="algo-pipe-grid-2">{_tog("EOF/ZOH")}{_tog("EOF/MEM")}{_tog("EOF/REG")}{_tog("EOF/VALID")}</div></div>\n'
         + _render_select_card(
             "selflearn-mode",
             "Cascaded Online Self-Learning (requires EOF/BASE — never standalone)",
@@ -857,7 +990,7 @@ def _render_pipeline_board(
                 _opt("SL/GLOBAL", "SL/GLOBAL — Global Online Adaptive Filter (RLS)"),
                 _combo_opt(
                     ("SL/GLOBAL", "SL/CLUST"),
-                    "SL/GLOBAL + SL/CLUST — Global + Clustered (libgric)",
+                    "SL/GLOBAL + SL/CLUST — Global + Clustered (libgric kmax=16, nl=1)",
                 ),
             ],
             allow_off=True,
@@ -866,16 +999,16 @@ def _render_pipeline_board(
         + "    </div>\n"
         '    <div class="algo-pipe-sub algo-sub-cmodes" id="algo-sub-cmodes">\n'
         '      <div class="algo-pipe-sub-hdr">'
-        "2. Inner Control-Mode Optimization (Decoupled Rotation Matrix Q)</div>\n"
+        "2. Inner Control-Mode Optimization (Verified C — Decoupled H1hp Rotation &amp; Notch)</div>\n"
         + _render_select_card(
             "cmodes-mode",
-            "Inner Basis Rotation & Telescope-Vibration Notch (strictly inside modalfilter)",
-            "planned",
+            "Inner Basis Rotation & Dual-Gated AR(P<=128) Vibration Notch (strictly inside mfilt)",
+            "loop_operation",
             [
-                _opt("CMODES/ROT", "CMODES/ROT — Noise-Whitened Inner Rotation Q"),
+                _opt("CMODES/ROT", "CMODES/ROT — H1hp CL-PCA + Shrunk PSOL-PCA [A_in; A_out]"),
                 _combo_opt(
                     ("CMODES/ROT", "CMODES/NOTCH"),
-                    "CMODES/ROT + CMODES/NOTCH — Q-Rotation + 16-Mode AR(48) Notch",
+                    "CMODES/ROT + CMODES/NOTCH — H1hp Rotation + Dual-Gated AR(P<=128) Notch",
                 ),
             ],
             allow_off=True,
@@ -887,8 +1020,8 @@ def _render_pipeline_board(
         "3. DM Control &amp; Multi-Stage Actuation (Downstream)</div>\n"
         '      <div class="algo-choice-group">'
         '<div class="algo-choice-lbl">'
-        "DM Conditioning Order (ON/OFF): DM/MR (user f_DM) &rarr; DMch2disp &rarr; PRESH/4K (2-8 kHz) &rarr; DM</div>"
-        f'<div class="algo-pipe-grid-2">{_tog("DM/MR")}{_tog("PRESH/4K")}</div></div>\n'
+        "DM Conditioning &amp; LWE Unwrap (ON/OFF): DM/MR &rarr; DMch2disp &rarr; PRESH/4K (S_STAT) + PETAL</div>"
+        f'<div class="algo-pipe-grid-3">{_tog("DM/MR")}{_tog("PRESH/4K")}{_tog("PETAL")}</div></div>\n'
         '      <div class="algo-ctrl-grid-2">\n'
         + _render_select_card(
             "zpo-mode",
@@ -910,7 +1043,7 @@ def _render_pipeline_board(
         '  <div class="algo-pipe-group-hdr">'
         "<span>Diagnostics &amp; Telemetry (ON/OFF Toggles)</span>"
         '<span class="algo-pipe-group-sub">'
-        "Online monitors, telemetry analysis, PSFR &amp; post-loop audits</span>"
+        "Online monitors, 29-ch PyWFS TLM, telemetry analysis, PSFR &amp; post-loop audits</span>"
         "</div>\n"
         '  <div class="algo-diag-cards">'
         + "".join(
@@ -918,6 +1051,7 @@ def _render_pipeline_board(
             for c in (
                 "WHITE/RT",
                 "WHITE/OOS",
+                "PYR/TLM",
                 "TLM/SYNC",
                 "TLM/OPT",
                 "TLM/PSFR",
@@ -1002,12 +1136,14 @@ def _render_pipeline_board(
     default_banner = (
         '<div class="algo-default-banner" id="algo-default-banner">'
         f'{render_default_sim_badge(compact=True)} '
-        f"<span><strong>Standard Reference (2-Stage):</strong> {def_sim_ref} "
+        f"<span><strong>Standard Reference (3-Stage):</strong> {def_sim_ref} "
         f'<span class="muted">&mdash; {html.escape(def_notes, quote=False)}</span></span>'
+        '<span id="algo-stage1-banner-group">'
         '<span class="algo-banner-sep" aria-hidden="true">|</span>'
         f'{render_stage1_sim_badge(compact=True)} '
         f"<span><strong>Stage 1 Only:</strong> {s1_sim_ref} "
         f'<span class="muted">&mdash; {html.escape(s1_notes, quote=False)}</span></span>'
+        "</span>"
         "</div>\n"
     )
 
@@ -1263,156 +1399,153 @@ def _render_executive_summary(
         "separates the loop into <strong>Offline &amp; Online Calibration</strong> feeding "
         "<strong>three strictly decoupled real-time layers</strong>: "
         "(1)&nbsp;<em>Core Control</em> in a fixed outer modal basis, "
-        "(2)&nbsp;<em>Inner Control-Mode Rotation</em> confined inside <code>modalfilter</code>, and "
+        "(2)&nbsp;<em>Inner Control-Mode Rotation</em> confined inside <code>mfilt</code>, and "
         "(3)&nbsp;<em>Downstream DM Actuation Conditioning</em> (multi-rate pacing upstream of "
-        "anti-vibration pre-shaping). Every code pill below links directly to its specification, "
-        f"CLI flags ({ref_link}), and full benchmark reports "
+        "anti-vibration pre-shaping + Vernier petal unwrapping). Every code pill below links "
+        f"directly to its specification, CLI flags ({ref_link}), and full benchmark reports "
         f"({R('control_architecture_synthesis', 'Architecture Synthesis')}, "
         f"{R('control_implementation_plan', 'Implementation Plan')}).</p>\n"
         '<div class="algo-guide-sections">\n'
         # --- Section 1: Calibration ---
         '  <article class="algo-guide-block cat-calibration" id="sum-calib">\n'
         '    <div class="algo-synth-kicker">1 &middot; Offline &amp; Online Calibration</div>\n'
-        "    <h3>Plant Identification, Optical Gain &amp; Wind Profiling</h3>\n"
-        "    <p>Accurate control begins with an unbiased model of loop timing, DM dynamics, and "
-        "time-varying Pyramid WFS sensitivity:</p>\n"
+        "    <h3>Plant Identification, Control Bases, Optical Gain &amp; Empirical Validity</h3>\n"
+        "    <p>Accurate control begins with a physics-clean modal basis and an unbiased model of "
+        "loop timing, DM dynamics, regime validity, and PyWFS sensitivity:</p>\n"
         "    <ul>\n"
-        f"      <li><strong>Baseline Latency &amp; Static RM:</strong> {C('MLAT')} measures "
-        f"fractional hardware/software lag (&lt;0.05&nbsp;fr); {C('RM')} acquires the static "
-        f"response matrix via unthrottled lockstep ({C('RM/FAST')}), real-time Hadamard pokes "
-        f"({C('RM/HAD')}), or direct low-order Zernikes ({C('RM/DIR')} for Stage-3 LLOWFS).</li>\n"
-        f"      <li><strong>Dynamic 3D Plant RM (Continuous Plate DMs):</strong> Static RMs miss "
-        "mechanical overshoot and 34% cross-mode plate coupling on the 64&times;64 ALPAO DM. "
-        f"Sub-frame stroboscopic {C('3DRM/P1')} resolves the spatiotemporal tensor through the "
-        f"operational WFS, {C('3DRM/FACT')} factors it into unity-DC {C('3DRM/DIAG')} (MEMS) or "
-        f"{C('3DRM/MIMO')} (plate) kernels, and {C('LAG/2PT')} aligns science-cadence IPC lag. "
-        f"When a DM pre-shaper is active, {C('3DRM/P2')} re-measures the shaped plant.</li>\n"
-        f"      <li><strong>Online Optical Gain (PyWFS):</strong> On-sky PyWFS gain drops with "
-        f"seeing and residual WFE. Standalone/Stage-1 loops track it with sparse held DM probes "
-        f"({C('OG/POKE')}, 0.6% live error, zero PSOL leak); 2-stage systems use passive, "
-        f"probe-free {C('2WFS/LIVE')} ({C('2WFS/IV')}) to calibrate Stage-2 optical gain "
-        f"(0.8&ndash;3.3%), scale ZPO, and solve blind DM2&rarr;DM1 offload, cross-checked against "
-        f"active {C('SRM')}.</li>\n"
-        f"      <li><strong>Live Wind Profiling:</strong> {C('WIND')} tracks multi-layer frozen-flow "
-        f"velocities ({C('WIND/2D')}, &lt;0.05&nbsp;m/s) and Fresnel layer altitudes "
-        f"({C('WIND/ALT')}) from Stage-1 NIR PyWFS and DM telemetry to supply instant physics "
-        f"priors to Block-EOF.</li>\n"
+        f"      <li><strong>Latency, Static RM &amp; Track-B Control Bases:</strong> {C('MLAT')} "
+        f"(<code>cacaopt-mlat</code>) measures fractional lag (&lt;0.05&nbsp;fr); {C('RM')} acquires "
+        f"the static RM ({C('RM/FAST')}, {C('RM/HAD')}, {C('RM/DIR')}); {C('DM/BASIS')} builds "
+        f"Track-B DM-orthogonal bases ({C('DM/BASIS-FOUR', 'dm-fourier')}, default in all 4 "
+        f"<code>DEFAULT*</code> presets; {C('DM/BASIS-KL', 'dm-kl')}) with generic BFS + Euclidean "
+        "Voronoi island pinning (<code>.pin_petals</code>) and multi-island-bridging spider trimming.</li>\n"
+        f"      <li><strong>Dynamic 3D Plant RM &amp; Focal-Plane DM Calib:</strong> Sub-frame "
+        f"stroboscopic {C('3DRM/P1')}/{C('3DRM/P2')} and {C('3DRM/FACT')} ({C('3DRM/DIAG')}, "
+        f"{C('3DRM/MIMO')}) + {C('LAG/2PT')} resolve ALPAO plate coupling, while standalone "
+        f"{C('DMPSF')} ({C('DMPSF/P1')}, {C('DMPSF/VIB')}) jointly calibrates DM geometry, IF, "
+        "Cram&eacute;r-Rao gains, and super-Nyquist (&gt;13&times;) resonances directly from focal-plane PSFs.</li>\n"
+        f"      <li><strong>Online Optical Gain, Wind &amp; Regime Validity:</strong> {C('OG/POKE')} "
+        f"(warmup-only default in <code>DEFAULT*</code>, <code>og1-start=2</code>), passive "
+        f"{C('2WFS/LIVE')} (for MVM or DM2&rarr;DM1 offload), and 26-step {C('SRM')} track optical "
+        f"gain; {C('WIND')} (<code>wfsmode=2</code> <code>outamp</code>, <code>autolag</code>, "
+        f"<code>in_pupgeom</code>) tracks wind layers; {C('PF/VALID')} (<code>mlt-pfvalid</code>) "
+        "calibrates empirical Gram transfer-loss, actuator-shift descriptors, 4-BW OOS, and NNLS metrics.</li>\n"
         "    </ul>\n"
         '    <div class="algo-guide-links"><strong>Deep dives:</strong> '
         f"{R('dm64_dyn_rm_calib', '64×64 3D RM Calibration')} &middot; "
         f"{R('calib_2wfs1dm_report', '2WFS1DM Online Calibration')} &middot; "
-        f"{R('dm_dynamics_report', 'ALPAO Plate Dynamics')}</div>\n"
+        f"{C('DM/BASIS', 'Track-B DM Bases')} &middot; "
+        f"{C('DMPSF', 'DMpsfCalib')} &middot; "
+        f"{C('PF/VALID', 'Empirical Validity')}</div>\n"
         "  </article>\n"
         # --- Section 2: Core Control ---
         '  <article class="algo-guide-block cat-loop_operation" id="sum-core">\n'
         '    <div class="algo-synth-kicker">2 &middot; Layer 1 &middot; Fixed Outer Modal Basis</div>\n'
-        "    <h3>Core Real-Time Wavefront Control Ladder</h3>\n"
-        "    <p>Every loop runs in a <strong>fixed outer modal basis</strong> built atop an unbiased "
-        f"Pseudo Open-Loop observer ({C('PSOL')}: {C('PSOL/2TAP')} scalar delay, {C('PSOL/DIAG')} "
-        f"diagonal FIR for MEMS, or {C('PSOL/MIMO')} 3D MIMO cutting coupled plate error 12.2&times;). "
-        "Choose the control level matched to your SNR and regime:</p>\n"
+        "    <h3>Nonlinear PyWFS Reconstruction &amp; Real-Time Control Ladder</h3>\n"
+        "    <p>Production loops run in a <strong>fixed outer modal basis</strong> built atop "
+        f"nonlinear Fourier reconstruction ({C('PYWFS/FFT')}) and an unbiased PSOL observer "
+        f"({C('PSOL')}: {C('PSOL/2TAP')}, {C('PSOL/DIAG')}, {C('PSOL/MIMO')} with <code>dmclip</code> "
+        "<code>dm01actual</code>/<code>dm01deficit</code> anti-windup):</p>\n"
         "    <ul>\n"
-        f"      <li><strong>Leaky Integrator ({C('INT')} + {C('MOPT')}):</strong> {C('INT/LEAK')} / "
-        f"{C('INT/MGAIN')} is the zero-warmup baseline. Adding {C('MOPT')} ({C('MOPT/LIVE')}, "
-        f"{C('MOPT/FAINT')}, {C('MOPT/KERN')}) autotunes per-mode (gain, leak) online from "
-        "multi-resolution PSDs with faint-star adaptive memory and a ringing guard (&minus;29.8% WFE).</li>\n"
-        f"      <li><strong>Per-Mode Autoregressive ({C('PF/AR')}):</strong> Fast-converging "
-        "(256-frame) diagonal temporal AR(P) predictor; captures per-mode vibrations but cannot "
-        "model spatial wind transport across modes (mutually exclusive with Block-EOF).</li>\n"
-        f"      <li><strong>Cross-Mode Block-EOF ({C('EOF')} &mdash; Recommended Anchor):</strong> "
-        f"Learns coupled spatio-temporal frozen-flow prediction ({C('EOF/BASE')}) with composable "
-        f"upgrades: {C('EOF/ZOH')} prevents Stage-1 DC collapse (keep OFF on Stage-2 high-pass "
-        f"residuals), {C('EOF/MEM')} &amp; {C('EOF/REG')} retain long/multi-regime memory, "
-        f"{C('EOF/WIND')} blends {C('WIND')} physics Grams for instant cold-start (+70% VR) and "
-        f"6.2&times; wind-switch rescue, and {C('EOF/FX')} compensates unshaped ringing DMs "
-        "(mutually exclusive with <code>EOF/WIND</code>).</li>\n"
-        f"      <li><strong>Cascaded Online Self-Learning ({C('SELFLEARN')}):</strong> Adds "
-        f"{C('SL/GLOBAL')} (single-model RLS) and {C('SL/CLUST')} (<code>libgric</code> multi-cluster "
-        "RLS) strictly <em>on top of Fixed-Basis Block-EOF</em> with causal James-Stein gates. "
-        "Cuts unmodulated PyWFS nonlinear residuals &minus;36.4% while maintaining 1.000&times; "
-        "white-noise null safety (1.43&nbsp;nm vs. 18.35&nbsp;nm standalone leak).</li>\n"
+        f"      <li><strong>Nonlinear Fourier PyWFS &amp; Bias / Fisher Gate:</strong> "
+        f"{C('PYWFS/FFT')} ({C('PYWFS/FFT-RNULL', 'R_null')}, smooth <code>lam_c=8.0</code> coarse "
+        "preconditioner &amp; Richardson IV halo alpha) eliminates unmodulated PyWFS optical-gain "
+        f"collapse and feeds live Fisher streams into {C('FGATE')} (instant blind-subspace gate "
+        f"<code>W_k</code> &amp; EOF PSOL shielding); {C('WFSBIAS')} cleans <code>imWFS2</code> "
+        f"in parallel for {C('PETAL')}, {C('PYR/TLM')}, and <code>DEFAULT-MVM</code>.</li>\n"
+        f"      <li><strong>Coordinated Integrator &amp; ModalOpt ({C('INT')} + {C('MOPT')}):</strong> "
+        f"<code>cacao-fpsexec-mfilt</code> runs parallel residual-integrator <code>PF.mode=1</code> "
+        f"coordinated with {C('MOPT')} (Fisher-Wiener DC+AC physics, <code>alpha_max_hi=0.99</code>, "
+        f"<code>rv_gdc_scale</code>, rotated <code>.inQ</code> CMODES solver, faint-star memory).</li>\n"
+        f"      <li><strong>Block-EOF ({C('EOF')}) &amp; Cascaded Self-Learning ({C('SELFLEARN')}):</strong> "
+        f"Modular {C('EOF/BASE')} with {C('EOF/ZOH')} (ON for Stage 1 &amp; 2), {C('EOF/MEM')}, "
+        f"{C('EOF/REG')} + {C('PF/VALID')} (<code>.diff_basis</code>, NNLS metric), {C('EOF/WIND')}, "
+        f"or {C('EOF/FX')} (mutually exclusive with {C('PF/AR')}), refined by cascaded "
+        f"{C('SL/GLOBAL')} + {C('SL/CLUST')} (<code>kmax=16</code>, <code>nl_mode=1</code>, "
+        "causal Stein gates &mdash; 1.000&times; white-noise safe).</li>\n"
         "    </ul>\n"
         '    <div class="algo-guide-links"><strong>Deep dives:</strong> '
+        '<a href="../cal-fft-gn/index.html">Cal-FFT-GN Guide</a> &middot; '
         f"{R('predictive_control_report', 'Predictive Control Study')} &middot; "
+        f"{R('unmod_pyrwfs_bias_report', 'Unmod PyWFS Bias Report')} &middot; "
         f"{R('control_architecture_synthesis', '7-Regime & Null-Test Shootout')}</div>\n"
         "  </article>\n"
         # --- Section 3: Inner Control Modes ---
-        '  <article class="algo-guide-block cat-planned" id="sum-cmodes">\n'
-        '    <div class="algo-synth-kicker">3 &middot; Layer 2 &middot; Decoupled Inner Loop (Planned C)</div>\n'
-        "    <h3>Inner Control-Mode Rotation &amp; Telescope Vibration Notch</h3>\n"
-        f"    <p>Adaptive basis optimization ({C('CMODES')}) improves SNR separation and cancels "
-        "narrowband optical vibrations, provided it never disturbs outer predictive buffers:</p>\n"
+        '  <article class="algo-guide-block cat-loop_operation" id="sum-cmodes">\n'
+        '    <div class="algo-synth-kicker">3 &middot; Layer 2 &middot; Decoupled Inner Loop (Verified C &mdash; ON in DEFAULT*)</div>\n'
+        "    <h3>Inner Control-Mode Rotation &amp; Dual-Gated AR(P) Vibration Notch</h3>\n"
+        f"    <p>Shipped in production C ({C('CMODES')}) and enabled by default on Stage&nbsp;1 &amp; "
+        "Stage&nbsp;2 across all four <code>DEFAULT*</code> presets, keeping outer predictive buffers "
+        "100% invariant:</p>\n"
         "    <ul>\n"
-        f"      <li><strong>Noise-Whitened Rotation ({C('CMODES/ROT')}):</strong> Continuously "
-        "rotates the inner modal subspace inside <code>modalfilter</code> via an orthogonal/"
-        "whitened matrix <code>Q</code> (<code>WFS_rot = Q^T WFS</code>, "
-        "<code>DM = Q DM_rot</code>) with atomic ping-pong updates (+2.4&nbsp;&mu;s RT cost @ 128 m).</li>\n"
-        f"      <li><strong>16-Mode Telescope-Vibration Notch ({C('CMODES/NOTCH')}):</strong> "
-        "Applies selective ridge-regularized <code>AR(48)</code> notch filters on the top rotated "
-        "modes to suppress 10&ndash;150&nbsp;Hz telescope/bench structural lines (&minus;14% to "
-        "&minus;19% WFE; automatically zeroed on pure white noise).</li>\n"
-        "      <li><strong>Mandatory Decoupling &amp; History Re-Projection:</strong> Keeping "
-        "<code>Q</code> strictly inside <code>modalfilter</code> leaves outer <code>modevalOL</code>, "
-        f"{C('EOF')}, and {C('SELFLEARN')} invariant, while rotating the AR(48) history buffer "
-        "(<code>H_new = (Q_new^T Q_old) H_old</code>) makes basis swaps bumpless (47.5&nbsp;nm vs. "
-        "286.8&nbsp;nm unprojected or 213&ndash;367&nbsp;nm coupled spikes).</li>\n"
+        f"      <li><strong>Hybrid H1hp Inner Rotation ({C('CMODES/ROT')}):</strong> "
+        "<code>milk-fpsexec-mlt-cmodes</code> combines high-pass CL-PCA (Marchenko-Pastur cutoff) "
+        "with adaptively shrunk PSOL-PCA in the orthogonal complement + optional bounded whitening, "
+        "publishing <code>[A_in; A_out]</code> via a lock-free C11 2-slice SHM seqlock "
+        "(<code>milk_shm_seqlock.h</code>) into <code>mfilt</code> (<code>.cmodes.rot_int</code> + "
+        "<code>modalopt_diag_rot.c .inQ</code>).</li>\n"
+        f"      <li><strong>Dual-Gated AR(P&le;128) Vibration Notch ({C('CMODES/NOTCH')}):</strong> "
+        "Targets 10&ndash;150&nbsp;Hz telescope/bench lines (<code>P=96</code> in <code>DEFAULT*</code>) "
+        "only when channels pass both local PSD excess (&gt;6&nbsp;dB) and causal Fold-2 OOS MSE "
+        "gates (exact 1.000&times; white-noise invariance).</li>\n"
+        "      <li><strong>Mandatory Decoupling &amp; History Re-Projection:</strong> Rotating "
+        "strictly inside <code>mfilt</code> leaves outer <code>modevalOL</code>, "
+        f"{C('EOF')}, and {C('SELFLEARN')} fixed, while in-place history re-projection yields "
+        "bumpless swaps (47.5&nbsp;nm vs. 286.8&nbsp;nm unprojected or 213&ndash;367&nbsp;nm coupled).</li>\n"
         "    </ul>\n"
         '    <div class="algo-guide-links"><strong>Deep dives:</strong> '
         f"{C('CMODES', 'CMODES Specification')} &middot; "
         f"{R('control_architecture_synthesis', 'Basis-Swap & Vibration Benchmarks')} &middot; "
-        f"{R('control_implementation_plan', 'C/milk-mltools Plan (C1 & ML1)')}</div>\n"
+        f"{R('control_implementation_plan', 'Implementation Plan')}</div>\n"
         "  </article>\n"
         # --- Section 4: DM Control & Actuation ---
         '  <article class="algo-guide-block cat-calibration" id="sum-dm">\n'
-        '    <div class="algo-synth-kicker">4 &middot; Layer 3 &middot; Downstream DM Conditioning &amp; Multi-Stage</div>\n'
-        "    <h3>DM Pre-Shaping, Faint-Star Multi-Rate Pacing &amp; Offload</h3>\n"
+        '    <div class="algo-synth-kicker">4 &middot; Layer 3 &middot; Downstream DM Conditioning, Petal Unwrap &amp; Multi-Stage</div>\n'
+        "    <h3>OPD-Space Pre-Shaping, Vernier Petaling, Multi-Rate Pacing &amp; ZPO</h3>\n"
         "    <p>Downstream of modal reconstruction, hardware-aware DM conditioning suppresses plate "
-        "mechanics, bridges slow faint-star WFS rates, and coordinates multi-stage DMs:</p>\n"
+        "mechanics, unwraps LWE petals, bridges slow faint-star WFS rates, and coordinates multi-stage DMs:</p>\n"
         "    <ul>\n"
-        f"      <li><strong>DM Mechanical Anti-Vibration Pre-Shaper ({C('PRESH')} / {C('PRESH/CAL')}):</strong> "
-        "Causal 2&ndash;8&nbsp;kHz unity-DC FIR filter cancelling ~1&ndash;2&nbsp;kHz ALPAO plate "
-        "resonances (distinct from optical vibrations) using Toeplitz WFS-exposure deconvolution "
-        "(<code>deconv_exp=ON</code>). Supports five modes: uniform SISO (<code>KMODE=2</code>), "
-        "per-actuator SISO (<code>KMODE=3</code>, 2.1&times; less free-rim ringing), "
-        "<strong>per-actuator 5&times;5 local-stencil MIMO (<code>KMODE=4</code>, 100&ndash;278&times; "
-        "2D wave energy cut across interior &amp; asymmetric free rim)</strong>, and modal MIMO "
-        "(<code>KMODE=0</code>, crushing 500&nbsp;Hz astrogrid 1.5&nbsp;kHz resonance &minus;13&nbsp;dB).</li>\n"
-        f"      <li><strong>Faint-Star Slow-WFS + Multi-Rate DM ({C('MRDM')}):</strong> At m=10, "
-        f"slowing Stage-1 WFS to ~250&nbsp;Hz ({C('WFS/SLOW')}, staying above the 4-spider "
-        "island-petaling floor) boosts predictive H-Strehl 68.2%&rarr;80.4% (86.9% 2-stage) where "
-        f"integrators collapse. Driving smooth ramps ({C('EOF/VEL')} &rarr; {C('DM/MR')} at user "
-        "hardware rate <code>f_DM</code>) strictly <em>upstream</em> of "
-        f"<code>DMch2disp &rarr; {C('PRESH/4K')}</code> cuts pre-shaper stroke 18&ndash;40%, HF "
-        "ripple &minus;35%, and 1&nbsp;kHz plate energy &minus;40% with 0 clips and 0.000&nbsp;fr lag.</li>\n"
-        f"      <li><strong>Multi-Stage Coordination:</strong> Live OG-scaled {C('ZPO')} ({C('ZPO/OG')}) "
-        "prevents Stage-2 PyWFS from fighting Stage-3 LLOWFS (6.6&times; less fightback); blind "
-        f"{C('OFFL')} ({C('OFFL/2TO1')}) offloads 100% of static DM2 stroke onto DM1.</li>\n"
+        f"      <li><strong>Zonal OPD-Space &amp; Anti-Vibration Pre-Shaper ({C('PRESH')} / {C('PRESH/CAL')}):</strong> "
+        "Causal 2&ndash;8&nbsp;kHz FIR (<code>KMODE=0..4</code>) paired with the <code>S_STAT</code> "
+        "5&times;5 biharmonic OPD-to-force operator (<code>dm01_preshaper_k4_sstat.fits</code> in "
+        "<code>DEFAULT*</code>), differential-stroke/slew limiters, and Jacobi-PCG <code>A_FWD</code> "
+        "observer publishing <code>dm01actual</code>/<code>dm01deficit</code> back to <code>mfilt</code>.</li>\n"
+        f"      <li><strong>Passive / Vernier Petal Unwrapping ({C('PETAL')}):</strong> 1&nbsp;kHz "
+        "<code>@calc</code> LWE controller combining Stage-1 NIR Even/Odd filters, Stage-2 Vis "
+        "Vernier coincidence (<code>use_v2=2</code>, ~0.10&nbsp;s), proactive continuous-DM LWE "
+        "offload (<code>dm01disp07</code>), and abort/rollback verification.</li>\n"
+        f"      <li><strong>Faint-Star Multi-Rate DM ({C('MRDM')}) &amp; Multi-Stage Coordination:</strong> "
+        f"{C('WFS/SLOW')} + {C('EOF/VEL')} &rarr; {C('DM/MR')} sits upstream of "
+        f"<code>DMch2disp &rarr; {C('PRESH/4K')}</code> (+12&nbsp;pts H-Strehl at m=10); native modal "
+        f"{C('ZPO')} (<code>zpo_m &rarr; pyWFSfft .inmzpo</code> / <code>.WFSzpogain</code>) and "
+        f"blind {C('OFFL')} ({C('OFFL/2TO1')}) coordinate Stages 1&ndash;3.</li>\n"
         "    </ul>\n"
         '    <div class="algo-guide-links"><strong>Deep dives:</strong> '
         f"{R('dm_preshaper_demo', '8 kHz DM Pre-Shaper Demo & Videos')} &middot; "
+        f"{C('PETAL', 'PETAL Unwrap')} &middot; "
         f"{C('MRDM', 'Multi-Rate DM Spec')} &middot; "
-        f"{R('control_implementation_plan', 'Work Packages C3 & C3b')}</div>\n"
+        f"{C('ZPO', 'Native Modal ZPO')}</div>\n"
         "  </article>\n"
         # --- Section 5: Diagnostics & Simulation ---
         '  <article class="algo-guide-block algo-guide-block-wide cat-analysis" id="sum-diag">\n'
-        '    <div class="algo-synth-kicker">5 &middot; Verification, Safety Gates &amp; Physics Testbeds</div>\n'
-        "    <h3>Online Whiteness Monitors, Pure-C Telemetry Analysis &amp; GPU Simulation</h3>\n"
-        "    <p>Every real-time control choice is paired with non-intrusive health gates and "
-        "hardware-calibrated physics validation: "
-        f"{C('WHITE')} ({C('WHITE/RT')} &amp; {C('WHITE/OOS')}) monitors lag&nbsp;&ge;&nbsp;ceil(&tau;) "
-        "residual whiteness (<code>Q_vw</code>), cross-mode coupling, ZPO fightback, and white-noise "
-        f"null leakage; {C('TLM')} ({C('TLM/SYNC')}, {C('TLM/OPT')}, {C('TLM/PSFR')}) and "
-        f"{C('2WFS/POST')} provide pure-C post-loop synchronization, ETF gain audits, polychromatic "
-        "PSF reconstruction, and 2WFS1DM verification. All algorithms are stress-tested end-to-end "
-        f"on {C('SIM/PLATE')} ({C('SIM/FUSED')} zero-hop GPU bench &amp; {C('SIM/MOD')} modular "
-        f"daemons with a 64&times;64 coupled plate PDE) and {C('SIM/WROT')} ({C('SIM/TURB')} Mauna Kea "
-        f"turbulence + phase-continuous wind rotation), paving the way for future coronagraphic "
-        f"focal-plane control ({C('HESS/CORO')}).</p>\n"
+        '    <div class="algo-synth-kicker">5 &middot; Verification, Live PyWFS Telemetry &amp; Physics Testbeds</div>\n'
+        "    <h3>Whiteness Monitors, 29-Ch PyWFS TLM, Pure-C PSFR &amp; GPU Simulation</h3>\n"
+        "    <p>Every control layer is verified by non-intrusive health gates and hardware-calibrated "
+        f"physics models: {C('WHITE')} ({C('WHITE/RT')}, {C('WHITE/OOS')}) tracks lag&nbsp;&ge;&nbsp;ceil(&tau;) "
+        f"whiteness and overfit; {C('PYR/TLM')} (<code>pyrwfstlm</code> &amp; <code>pywfsgridmatch</code>) "
+        "monitors 29 live PyWFS photometry, 6-DOF registration, and spider-LWE channels; "
+        f"{C('TLM')} ({C('TLM/SYNC')}, {C('TLM/OPT')}, {C('TLM/PSFR')} with analytical "
+        f"<code>wfsRecVar</code>/<code>wfsRecGain</code> denoising + <code>mlt-pfvalid</code>) and "
+        f"{C('2WFS/POST')} provide pure-C post-loop verification. End-to-end physics runs on "
+        f"{C('SIM/PLATE')} (refitted <code>1355/7.9/0.0132</code> Catmull-Rom plate PDE, Nanoscribe "
+        "IP-S cone FPM, 20&nbsp;mm reflective Lyot LLOWFS, AO188 ADC, TTMs) and 5-&lambda; Rytov "
+        f"{C('SIM/WROT')} (C<sup>1</sup> cosine slewing, <code>--disturb-speed</code>), supporting "
+        f"future coronagraphic focal-plane control ({C('HESS/CORO')}).</p>\n"
         '    <div class="algo-guide-links"><strong>Explore more:</strong> '
+        f"{C('PYR/TLM', '29-Ch PyWFS TLM')} &middot; "
         f"{C('WHITE', 'Whiteness Monitor')} &middot; "
         f"{C('TLM', 'Telemetry & PSFR')} &middot; "
-        f"{C('SIM/PLATE', 'GPU Plate Bench')} &middot; "
-        f"{C('HESS/CORO', 'Planned Coronagraphic Control')} &middot; "
+        '<a href="../turbulence/index.html">Turbulence &amp; Perturbation Model</a> &middot; '
         '<a href="../simulations/index.html">Live GPU Simulation Archive</a> &middot; '
         f"{ref_link}</div>\n"
         "  </article>\n"
@@ -1426,44 +1559,53 @@ def _render_executive_summary(
         "<th>Key Rationale &amp; Detailed Report</th>"
         "</tr></thead><tbody>"
         "<tr>"
-        "<td><strong>Bright-Star High-Contrast 2-Stage (Default Science)</strong></td>"
-        f"<td>{C('3DRM/MIMO')} &rarr; {C('PRESH/4K')} &middot; {C('PSOL/MIMO')} &middot; "
-        f"{C('EOF/BASE')} + {C('EOF/ZOH')} + {C('EOF/WIND')} &middot; {C('OG/POKE')} + "
-        f"{C('2WFS/IV')} &middot; {C('ZPO/OG')} + {C('OFFL/2TO1')}</td>"
-        f"<td>Linearizes ALPAO plate, predicts frozen-flow &amp; wind switches (6.2&times; rescue), "
-        f"and tracks Stage-1/2 optical gain passively. "
-        f"See {R('control_architecture_synthesis', 'Architecture Synthesis')}.</td>"
+        "<td><strong>Production 3-Stage Science (<code>DEFAULT</code> / <code>DEFAULT-BRIGHT</code> / <code>SLOW</code>)</strong></td>"
+        f"<td>{C('DM/BASIS')} &middot; {C('PYWFS/FFT-RNULL')} + {C('WFSBIAS')} &middot; "
+        f"{C('MOPT/COORD')} (<code>PF.mode=1</code>) &middot; {C('EOF/BASE')} + {C('EOF/ZOH')} + "
+        f"{C('EOF/MEM')} + {C('EOF/REG')} + {C('PF/VALID')} + {C('EOF/WIND')} &middot; "
+        f"{C('SL/CLUST')} &middot; {C('CMODES/NOTCH')} &middot; {C('PRESH/4K')} + {C('PETAL')} + {C('ZPO/FIX')}</td>"
+        f"<td>Unified 4-preset production stack: Track-B <code>dm-fourier</code> (+BFS petal pin), "
+        "nonlinear Fourier reconstruction with near-unity OG, empirical validity, decoupled inner "
+        f"<code>CMODES</code> AR(96) notch, <code>S_STAT</code> pre-shaper &amp; Vernier LWE unwrap. "
+        f"See <a href=\"../cal-fft-gn/index.html\">Cal-FFT-GN Guide</a> &amp; {R('control_architecture_synthesis', 'Architecture Synthesis')}.</td>"
         "</tr>"
         "<tr>"
-        "<td><strong>Unmodulated 0&nbsp;&lambda;/D PyWFS / Nonlinear Optical Gain</strong></td>"
-        f"<td>Above + {C('SL/GLOBAL')} + {C('SL/CLUST')} (cascaded on {C('EOF/BASE')}) + "
-        f"{C('2WFS/IV')} + {C('WHITE/RT')}</td>"
-        f"<td>Clustered RLS tracks state-dependent PyWFS nonlinearity (&minus;36.4% WFE) while "
-        f"causal Stein gates guarantee 1.000&times; white-noise safety. "
-        f"See {C('SELFLEARN', 'SELFLEARN')} &amp; {R('calib_2wfs1dm_report', '2WFS1DM Report')}.</td>"
+        "<td><strong>Burst / Dropout &amp; Rotated Blind-Subspace Guard</strong></td>"
+        f"<td>Above + {C('FGATE/AUTO')} + {C('FGATE/PSOL')} (fed by {C('PYWFS/FFT')} Fisher streams)</td>"
+        f"<td>Bayesian gate <code>W_k</code> rejects blind subspaces at 1.5&ndash;3&nbsp;&mu;s/fr with "
+        f"exact steady-state parity (<code>W_k^inc = I</code>) and shields Block-EOF PSOL. "
+        f"See {C('FGATE', 'FGATE Specification')}.</td>"
+        "</tr>"
+        "<tr>"
+        "<td><strong>Linear MVM Unmodulated 0&nbsp;&lambda;/D PyWFS (<code>DEFAULT-MVM</code>)</strong></td>"
+        f"<td>{C('WFSBIAS')} + {C('OG/POKE')} + {C('2WFS/IV')} + {C('ZPO/OG')} + {C('OFFL/2TO1')} + "
+        f"{C('EOF/BASE')} + {C('SL/GLOBAL')} + {C('SL/CLUST')} + {C('PETAL')} + {C('WHITE/RT')}</td>"
+        f"<td>Outer-cross bias comp cleans Z4/Z11 diffraction bias while passive 2WFS1DM + cascaded "
+        f"self-learning track optical-gain collapse (&minus;36.4% WFE). "
+        f"See {R('unmod_pyrwfs_bias_report', 'Unmod Bias Report')} &amp; {R('calib_2wfs1dm_report', '2WFS1DM Report')}.</td>"
         "</tr>"
         "<tr>"
         "<td><strong>Faint-Star (m&nbsp;&ge;&nbsp;9&ndash;10) Photon/RON-Limited</strong></td>"
         f"<td>{C('WFS/SLOW')} (&ge;250&nbsp;Hz) + {C('EOF/BASE')} + {C('EOF/VEL')} + "
-        f"{C('DM/MR')} (user <code>f_DM</code>) &rarr; {C('PRESH/4K')} + dark sub</td>"
+        f"{C('DM/MR')} (user <code>f_DM</code>) &rarr; {C('PRESH/4K')} + {C('MOPT/FAINT')}</td>"
         f"<td>Slower WFS boosts SNR (+12&nbsp;pts H-Strehl vs. 1&nbsp;kHz) while smooth ramps cut "
         f"pre-shaper stroke 18&ndash;40% and plate ripples &minus;40%. "
         f"See {C('MRDM', 'MRDM')} &amp; {R('control_architecture_synthesis', 'Faint-Star Shootout')}.</td>"
         "</tr>"
         "<tr>"
-        "<td><strong>Telescope Vibrations (10&ndash;150&nbsp;Hz) &amp; Fast Astrogrids (500&nbsp;Hz)</strong></td>"
+        "<td><strong>Telescope Vibrations (10&ndash;150&nbsp;Hz) &amp; Focal-Plane DM Vibration ID</strong></td>"
         f"<td>{C('CMODES/ROT')} + {C('CMODES/NOTCH')} (optical lines) &middot; "
-        f"{C('PRESH/4K')} (<code>KMODE=0</code> astrogrid MIMO / <code>KMODE=4</code> 5&times;5 per-act)</td>"
-        f"<td>Decoupled inner AR(48) notch kills 10&ndash;150&nbsp;Hz lines without basis-swap spikes; "
-        f"8&nbsp;kHz pre-shaper crushes 1.5&nbsp;kHz astrogrid resonance &minus;13&nbsp;dB and 2D plate waves "
-        f"100&ndash;278&times;. See {R('dm_preshaper_demo', 'DM Pre-Shaper Demo')}.</td>"
+        f"{C('DMPSF/VIB')} &rarr; {C('PRESH/CAL')} &rarr; {C('PRESH/4K')} (<code>KMODE=0/4 + S_STAT</code>)</td>"
+        f"<td>Shipped inner dual-gated AR(P&le;128) notch kills 10&ndash;150&nbsp;Hz lines bumplessly; "
+        f"<code>DMpsfCalib</code> maps super-Nyquist (&gt;13&times;) plate modes directly into "
+        f"<code>compdmpreshaper</code>. See {C('CMODES', 'CMODES')}, {C('DMPSF', 'DMPSF')} &amp; {R('dm_preshaper_demo', 'Pre-Shaper Demo')}.</td>"
         "</tr>"
         "<tr>"
         "<td><strong>Minimal-Calibration / Conservative Fallback Loop</strong></td>"
         f"<td>{C('MLAT')} + {C('RM/FAST')} + {C('PSOL/DIAG')} + {C('INT/MGAIN')} + "
         f"{C('MOPT/LIVE')} + {C('PRESH/4K')} (<code>KMODE=2/3</code>) + {C('WHITE/RT')}</td>"
-        f"<td>Zero predictive training buffer required; {C('MOPT')} autotunes gains/leaks online and "
-        f"per-actuator SISO pre-shaping damps DM overshoot &gt;10&times; at &lt;12&nbsp;&mu;s cost. "
+        f"<td>Zero predictive training buffer required; {C('MOPT')} autotunes gains/leaks online via "
+        f"Fisher-Wiener DC+AC physics and per-actuator pre-shaping damps overshoot &gt;10&times;. "
         f"See {C('MOPT', 'MOPT')} &amp; {C('PRESH', 'PRESH')}.</td>"
         "</tr>"
         "</tbody></table></div>\n"
@@ -1532,24 +1674,25 @@ def _render_architecture_synthesis(
         "exact multi-rate ramp integral), WFS dark subtraction, and online calibration "
         f"({C('OG/POKE')}, {C('2WFS/LIVE')}, {C('WIND')}).</p>\n"
         "  </article>\n"
-        '  <article class="algo-synth-card cat-planned">\n'
-        '    <div class="algo-synth-kicker">Category 2 &middot; Decoupled Inner Loop</div>\n'
-        "    <h3>Inner Control-Mode Optimization (Rotation Matrix)</h3>\n"
+        '  <article class="algo-synth-card cat-loop_operation">\n'
+        '    <div class="algo-synth-kicker">Category 2 &middot; Decoupled Inner Loop (Verified C)</div>\n'
+        "    <h3>Inner Control-Mode Optimization (H1hp Rotation &amp; Notch)</h3>\n"
         "    <ul>\n"
-        f"      <li><strong>Noise-Whitened Inner Basis Rotation</strong> ({C('CMODES/ROT')}): "
-        "adapts an inner orthogonal/whitened matrix <code>Q</code> inside <code>modalfilter</code> "
-        "(<code>WFS_rot = Q^T WFS</code>, <code>DM = Q DM_rot</code>) to separate high-SNR from "
-        "low-SNR directions with atomic swaps.</li>\n"
-        f"      <li><strong>Inner 16-Mode Vibration Notch</strong> ({C('CMODES/NOTCH')}): "
-        "targets narrowband <strong>telescope &amp; optical-bench vibrations</strong> (10&ndash;150 Hz) "
-        "via <code>AR(48)</code> on the leading rotated modes, with mandatory in-place history "
-        "re-projection <code>H_new = (Q_new^T Q_old) H_old</code>.</li>\n"
+        f"      <li><strong>Hybrid H1hp Inner Basis Rotation</strong> ({C('CMODES/ROT')}): "
+        "<code>milk-fpsexec-mlt-cmodes</code> adapts <code>[A_in; A_out]</code> via high-pass "
+        "CL-PCA (Marchenko-Pastur cutoff) + shrunk PSOL-PCA and publishes atomically over a "
+        "lock-free C11 2-slice SHM seqlock into <code>mfilt</code> (optional <code>.cmodes.rot_int</code> "
+        "+ <code>modalopt .inQ</code>).</li>\n"
+        f"      <li><strong>Dual-Gated AR(P&le;128) Vibration Notch</strong> ({C('CMODES/NOTCH')}): "
+        "targets narrowband <strong>telescope &amp; optical-bench vibrations</strong> (10&ndash;150 Hz; "
+        "<code>P=96</code> in <code>DEFAULT*</code>) gated by both local PSD excess (&gt;6 dB) and "
+        "causal Fold-2 OOS MSE reduction with in-place history re-projection.</li>\n"
         "      <li><strong>Strict Decoupling Invariant:</strong> Outer <code>DMmodes</code>, "
         f"<code>modevalOL</code>, {C('EOF')}, and {C('SELFLEARN')} stay 100% fixed.</li>\n"
         "    </ul>\n"
-        '    <p class="algo-synth-note"><strong>Status:</strong> Benchmark-validated '
-        "(<code>47.5 nm</code> bumpless swaps, <code>+2.4 us</code> RT overhead); slated for "
-        "<code>cacao</code> / <code>milk-mltools</code> C deployment.</p>\n"
+        '    <p class="algo-synth-note"><strong>Status:</strong> Verified C &mdash; ON by default on '
+        "Stage&nbsp;1 &amp; 2 in all 4 <code>DEFAULT*</code> presets (<code>47.5 nm</code> bumpless "
+        "swaps, <code>+2.4 us</code> RT overhead, <code>tests/test_19_cmodes.py</code>).</p>\n"
         "  </article>\n"
         '  <article class="algo-synth-card cat-calibration">\n'
         '    <div class="algo-synth-kicker">Category 3 &middot; Downstream Actuation</div>\n'
@@ -1572,15 +1715,15 @@ def _render_architecture_synthesis(
         "  </article>\n"
         "</div>\n"
         '<div class="algo-synth-flow" aria-label="Recommended decoupled control signal flow">'
-        '<span class="algo-flow-step cat-simulation">WFS (dark-sub)</span>'
+        f'<span class="algo-flow-step cat-loop_operation">{C("PYWFS/FFT", "Cal-FFT-GN (R_null)")} / {C("WFSBIAS", "WFSbias")}</span>'
         '<span class="algo-flow-arr">&rarr;</span>'
-        f'<span class="algo-flow-step cat-loop_operation">{C("PSOL/MIMO", "PSOL (MIMO + MR ramp)")}</span>'
+        f'<span class="algo-flow-step cat-loop_operation">{C("PSOL", "PSOL (+dmclip / FGATE)")}</span>'
         '<span class="algo-flow-arr">&rarr;</span>'
         f'<span class="algo-flow-step cat-loop_operation">Fixed Outer Basis: {C("EOF", "Block-EOF")} &rarr; {C("SELFLEARN", "Cascaded Self-Learning")}</span>'
         '<span class="algo-flow-arr">&rarr;</span>'
-        f'<span class="algo-flow-step cat-planned">Decoupled Inner modalfilter: {C("CMODES/ROT", "Q-Rotation")} + {C("CMODES/NOTCH", "AR(48) Notch")}</span>'
+        f'<span class="algo-flow-step cat-loop_operation">Decoupled Inner mfilt: {C("CMODES/ROT", "H1hp Q-Rotation")} + {C("CMODES/NOTCH", "AR(P) Notch")}</span>'
         '<span class="algo-flow-arr">&rarr;</span>'
-        f'<span class="algo-flow-step cat-loop_operation">{C("DM/MR", "Multi-Rate Pacer")} (user f_DM) &rarr; DMch2disp &rarr; {C("PRESH/4K", "Plate Pre-Shaper")} &rarr; DM</span>'
+        f'<span class="algo-flow-step cat-loop_operation">{C("DM/MR", "MR Pacer")} &rarr; DMch2disp &rarr; {C("PRESH/4K", "S_STAT Pre-Shaper")} + {C("PETAL", "Vernier Petal")} &rarr; DM</span>'
         "</div>\n"
         "<h3>Combination Rules &amp; Verified Anti-Patterns</h3>\n"
         '<div class="table-wrap"><table class="algo-synth-table"><thead><tr>'
@@ -1592,7 +1735,7 @@ def _render_architecture_synthesis(
         "<td>Running self-learning standalone (replacing Block-EOF).</td>"
         "<td>Pure 40 nm white-noise null: <strong>1.43 nm (1.000&times;)</strong> cascaded vs <strong>18.35 nm (1.10&times;)</strong> standalone; pure turb 18.17 vs 33.5 nm.</td></tr>"
         "<tr><td><strong>Basis-Rotation Decoupling</strong></td>"
-        f"<td>Keep {C('CMODES/ROT')} &amp; {C('CMODES/NOTCH')} strictly inside <code>modalfilter</code>; re-project AR(48) history on every swap.</td>"
+        f"<td>Keep {C('CMODES/ROT')} &amp; {C('CMODES/NOTCH')} strictly inside <code>mfilt</code>; re-project AR(P) history on every seqlock swap.</td>"
         f"<td>Rotating the outer basis underneath {C('EOF')} or {C('SELFLEARN')}, or swapping <code>Q</code> without history re-projection.</td>"
         "<td>Mid-run basis swaps: <strong>47.5 nm bumpless</strong> decoupled + re-projected vs <strong>286.8 nm</strong> unprojected and <strong>213&ndash;367 nm</strong> coupled spikes.</td></tr>"
         "<tr><td><strong>Multi-Rate &times; Pre-Shaper Order</strong></td>"
@@ -1673,7 +1816,9 @@ def build_algorithms_index_html(
         + "</div>\n"
         '<div class="hero-actions">'
         '<a class="btn" href="#algorithm-summary">1&ndash;2 Page Options Summary &amp; Rationale</a>'
+        '<a class="btn btn-secondary" href="../cal-fft-gn/index.html">Cal-FFT-GN Guide</a>'
         '<a class="btn btn-secondary" href="../predictive-control/index.html">Predictive Control Guide</a>'
+        '<a class="btn btn-secondary" href="../turbulence/index.html">Turbulence Model</a>'
         '<a class="btn btn-secondary" href="#dependency-graph">Interactive Options Map</a>'
         '<a class="btn btn-secondary" href="#architecture-synthesis">Rules &amp; Benchmarks</a>'
         '<a class="btn btn-secondary" href="#algorithms-root">Full Catalog &amp; 2D Matrix</a>'
@@ -1701,7 +1846,23 @@ def build_algorithms_index_html(
 
     trace_opts = '<option value="">None (Show All)</option>' + "".join(
         f'<option value="{c}">{c} — {html.escape(str(by_code[c]["name"]), quote=False)}</option>'
-        for c in ("PSOL", "OG/POKE", "2WFS/LIVE", "MOPT", "EOF", "SELFLEARN", "CMODES", "MRDM", "PRESH")
+        for c in (
+            "PYWFS/FFT",
+            "DM/BASIS",
+            "PSOL",
+            "FGATE",
+            "OG/POKE",
+            "2WFS/LIVE",
+            "MOPT",
+            "EOF",
+            "PF/VALID",
+            "SELFLEARN",
+            "CMODES",
+            "PETAL",
+            "MRDM",
+            "PRESH",
+            "DMPSF",
+        )
         if c in by_code
     )
 
@@ -1916,11 +2077,20 @@ def build_algorithm_detail_html(
         else '<span class="metric-pill">PLANNED</span>'
     )
 
-    pc_guide_btn = (
-        '<a class="btn" href="../../predictive-control/index.html">Predictive Control Guide &rarr;</a>'
-        if code in ("PF/AR", "EOF", "SELFLEARN", "PSOL", "WHITE", "MRDM", "WIND")
-        else ""
-    )
+    guide_btns: list[str] = []
+    if code in ("PYWFS/FFT", "FGATE"):
+        guide_btns.append(
+            '<a class="btn" href="../../cal-fft-gn/index.html">Cal-FFT-GN Guide &rarr;</a>'
+        )
+    if code in ("PF/AR", "EOF", "PF/VALID", "SELFLEARN", "CMODES", "MOPT", "PSOL", "WHITE", "MRDM", "WIND"):
+        guide_btns.append(
+            '<a class="btn" href="../../predictive-control/index.html">Predictive Control Guide &rarr;</a>'
+        )
+    if code in ("SIM/WROT", "SIM/PLATE"):
+        guide_btns.append(
+            '<a class="btn" href="../../turbulence/index.html">Turbulence &amp; Perturbation Model &rarr;</a>'
+        )
+    pc_guide_btn = "".join(guide_btns)
     hero_html = (
         f'<section class="algo-hero cat-{role}">\n'
         '<div class="algo-hero-meta">'
@@ -1935,7 +2105,7 @@ def build_algorithm_detail_html(
         '<div class="hero-actions">'
         f"{pc_guide_btn}"
         '<a class="btn btn-secondary" href="../index.html">&larr; All Algorithms Table</a>'
-        '<a class="btn btn-secondary" href="../index.html#matrix">2D Dependency Matrix</a>'
+        '<a class="btn btn-secondary" href="../index.html#algo-panel-matrix">2D Dependency Matrix</a>'
         '<a class="btn btn-secondary" href="../../reference/index.html">Options Reference</a>'
         "</div>\n"
         "</section>"

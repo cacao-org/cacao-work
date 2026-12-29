@@ -8,18 +8,19 @@ from __future__ import annotations
 import html
 
 from ..extractors.common import (
+    is_default_bright_simulation_meta,
+    is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
     is_default_simulation_meta,
+    is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
     meta_sort_key,
 )
 from ..markdown.sim_split import extract_toc_items
 from .fragments import (
     kpi_card,
-    render_default_f_sim_badge,
-    render_default_sim_badge,
     render_domain_badge,
-    render_stage1_sim_badge,
+    render_standard_sim_badge,
 )
 from .shell import render_page_shell
 from .sim_table import render_simulations_section
@@ -118,10 +119,11 @@ def build_topic_hub_html(
             '<a class="btn" href="../../cal-fft-gn/index.html">'
             "Open Cal-FFT-GN Guide &rarr;</a>"
             "</div>"
-            '<p class="muted" style="margin:0.45rem 0 0;">Forward Fourier optics, joint super-Nyquist '
-            "incoherent halo estimation, quadrant-isolated V-spider regularization, C11/AVX-512 "
-            "real-time engine (<code>cacao-fpsexec-pywfsfft</code>), and <code>DEFAULT</code> vs. "
-            "<code>DEFAULT-F</code> closed-loop validation.</p>"
+            '<p class="muted" style="margin:0.45rem 0 0;">Forward Fourier optics, null-space '
+            "<code>R_null</code> regularization, joint super-Nyquist incoherent halo estimation, "
+            "quadrant-isolated V-spider regularization, C11/AVX-512 real-time engine "
+            "(<code>cacao-fpsexec-pywfsfft</code>), and <code>DEFAULT</code> (all 4 maintained "
+            "presets) vs. <code>DEFAULT-MVM</code> linear-baseline validation.</p>"
             "</div>"
         )
     elif domain_id == "atmosphere-optics":
@@ -164,24 +166,24 @@ def build_topic_hub_html(
             rs = str(rm.get("slug", ""))
             rs_esc = html.escape(rs, quote=True)
             is_def = is_default_simulation_meta(rm)
+            is_db = is_default_bright_simulation_meta(rm)
+            is_ds = is_default_slow_simulation_meta(rm)
+            is_dbs = is_default_bright_slow_simulation_meta(rm)
             is_deff = is_default_f_simulation_meta(rm)
             is_s1 = is_stage1_simulation_meta(rm)
-            def_b = (
-                (render_default_sim_badge(compact=True) + " ")
-                if is_def
-                else (
-                    (render_default_f_sim_badge(compact=True) + " ")
-                    if is_deff
-                    else ((render_stage1_sim_badge(compact=True) + " ") if is_s1 else "")
-                )
-            )
+            std_b = render_standard_sim_badge(rm, compact=True)
+            def_b = f"{std_b} " if std_b else ""
             tr_cls = (
                 ' class="sim-row-default" data-pinned-top="1"'
                 if is_def
                 else (
                     ' class="sim-row-default-f" data-pinned-top="1"'
-                    if is_deff
-                    else (' class="sim-row-stage1" data-pinned-top="1"' if is_s1 else "")
+                    if (is_deff or is_db or is_dbs)
+                    else (
+                        ' class="sim-row-stage1" data-pinned-top="1"'
+                        if (is_s1 or is_ds)
+                        else ""
+                    )
                 )
             )
             rt = rm.get("runtime_summary") if isinstance(rm.get("runtime_summary"), dict) else {}

@@ -8,8 +8,15 @@ from __future__ import annotations
 import html
 from pathlib import Path
 
-from ..constants import friendly_figure_caption
-from ..extractors.common import human_bytes
+from ..constants import (
+    DEFAULT_BRIGHT_SIMULATION_SLUG,
+    DEFAULT_BRIGHT_SLOW_SIMULATION_SLUG,
+    DEFAULT_F_SIMULATION_SLUG,
+    DEFAULT_SIMULATION_SLUG,
+    DEFAULT_SLOW_SIMULATION_SLUG,
+    friendly_figure_caption,
+)
+from ..extractors.common import human_bytes, load_json_safe
 from ..markdown.parser import render_dynamic_figure_card
 from ..markdown.sim_split import extract_toc_html, extract_toc_items
 from .fragments import (
@@ -734,8 +741,10 @@ def _build_windlayers_section(
     intro_wl = (
         f"<p>Live Stage-1 atmospheric wind profiling from <code>milk-fpsexec-mlt-windlayers</code> "
         f"combining <code>{html.escape(str(wl_data.get('wfs_stream', 'csim_wfs_nir')), quote=False)}</code> "
-        f"4-pupil intensity fluctuations with <code>{html.escape(str(wl_data.get('pha_stream', 'aol1_dmC')), quote=False)}</code> "
-        f"wavefront curvature using {pg_src} and dark pedestal subtraction.</p>"
+        f"intensity / Cal-FFT-GN pupil-amplitude (<code>wfsmode=2</code>, <code>outamp</code>) "
+        f"scintillation with <code>{html.escape(str(wl_data.get('pha_stream', 'aol1_dmC')), quote=False)}</code> "
+        f"wavefront curvature using {pg_src}, automatic lag selection (<code>autolag</code>), "
+        f"and dark pedestal subtraction.</p>"
     )
 
     return "\n\n".join(
@@ -858,7 +867,9 @@ def _build_metric_reference() -> str:
         "<td>Exact EMA lag-1 white-noise cancellation isolates true temporally correlated flying-shadow "
         "scintillation from photon/readout noise; curl/div and spider LWE diagnose branch points and thermal petaling.</td></tr>"
         "<tr><td><code>mlt-windlayers</code></td>"
-        "<td>Cross-spectral velocity mapping of 4-pupil sum intensity (<code>vmapi</code>) vs. wavefront curvature (<code>vmapk</code>)</td>"
+        "<td>Cross-spectral velocity mapping of pupil intensity / Cal-FFT-GN pupil amplitude "
+        "(<code>wfsmode=2</code>, <code>outamp</code> &rarr; <code>vmapi</code>) vs. wavefront "
+        "curvature (<code>vmapk</code>) with automatic lag selection (<code>autolag</code>)</td>"
         "<td>Reconstructs multi-layer wind vectors <code>(vx, vy)</code> and line-of-sight propagation altitudes "
         "<code>z_LOS</code> via Fresnel/Rytov curvature&ndash;scintillation cross-correlation using calibrated 4-pupil geometry.</td></tr>"
         "</tbody></table></div>"
@@ -914,7 +925,36 @@ def build_sim_pyrwfs_html(
         "noise-debiased pupil scintillation, slope curl, Subaru spider-flanking LWE / petaling "
         "diagnostics, and multi-layer atmospheric wind reconstruction.</p>"
     )
-    if (out_slug_dir / "pywfsfft_stats.json").is_file() or slug == "ao3k_scexao_2stage_fourier":
+    ro_raw = load_json_safe(out_slug_dir / "run_options.json")
+    ro_opts = (
+        ro_raw["options"]
+        if isinstance(ro_raw, dict) and isinstance(ro_raw.get("options"), dict)
+        else (ro_raw if isinstance(ro_raw, dict) else {})
+    )
+    run_by_slug = hierarchy.get("run_by_slug") or {}
+    cur_meta = run_by_slug.get(slug) if isinstance(run_by_slug, dict) else None
+    cur_params = (
+        cur_meta.get("parameters")
+        if isinstance(cur_meta, dict) and isinstance(cur_meta.get("parameters"), dict)
+        else {}
+    )
+    w1_rec = str(ro_opts.get("wfs1_recon") or "").strip().lower()
+    w2_rec = str(ro_opts.get("wfs2_recon") or "").strip().lower()
+    is_fft = bool(
+        (out_slug_dir / "pywfsfft_stats.json").is_file()
+        or w1_rec == "fft"
+        or w2_rec == "fft"
+        or "fourier" in str(cur_params.get("wfs_recon") or "").lower()
+        or slug
+        in (
+            DEFAULT_SIMULATION_SLUG,
+            DEFAULT_BRIGHT_SIMULATION_SLUG,
+            DEFAULT_SLOW_SIMULATION_SLUG,
+            DEFAULT_BRIGHT_SLOW_SIMULATION_SLUG,
+            DEFAULT_F_SIMULATION_SLUG,
+        )
+    )
+    if is_fft:
         intro += (
             '\n<div class="explorer-panel" style="margin-top:0.75rem;">'
             '<div class="turb-card-hdr">'
@@ -926,8 +966,9 @@ def build_sim_pyrwfs_html(
             '<p class="muted" style="margin:0.4rem 0 0;">Full optical forward model, super-Nyquist '
             "incoherent halo estimation, quadrant-isolated V-spider &amp; null-space (<code>R_null</code>) "
             "regularization, explicit <code>wfsRecGain</code>/<code>wfsRecVar</code> telemetry, "
-            "C11/AVX-512 FPS reference, and <code>DEFAULT</code> vs. <code>DEFAULT-F</code> / "
-            "<code>DEFAULT-F-NULL</code> validation.</p>"
+            "C11/AVX-512 FPS reference, and <code>DEFAULT</code> (Cal-FFT-GN <code>R_null</code> "
+            "across all 4 maintained presets) vs. <code>DEFAULT-MVM</code> linear-baseline "
+            "validation.</p>"
             "</div>"
         )
 

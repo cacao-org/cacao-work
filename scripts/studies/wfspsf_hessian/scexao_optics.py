@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """Exact Python/NumPy port of the cacaosim SCExAO optical configuration (`ao3k_scexao.bench`).
 
-Matches the default Subaru AO3k + SCExAO simulation (`ao3k_scexao_2stage_opt_ttm1hz`):
+Matches the live Dec 28-29 DEFAULT Subaru AO3k + SCExAO simulation
+(`ao3k_scexao_2stage_fourier_rnull_mopt`):
   - Entrance pupil: Subaru 7.95 m Nasmyth-IR (`pup_diam = 0.9375`, `cobs = 0.307`,
     4 offset-V spiders at ±51.75 deg, `spider_offset = 0.08289 D`, `spider_w = 0.02314 D`),
     4x4 stratified sub-pixel anti-aliased (`cacaosim_make_pupil`, bit-exact parity vs `csim_pup.fits`).
@@ -12,10 +13,13 @@ Matches the default Subaru AO3k + SCExAO simulation (`ao3k_scexao_2stage_opt_ttm
     and bright central diffraction diamond; r = 0.9990 vs `pyrwfs_ref_stg2.fits`), exact
     subpixel-integrated `pyr_1d_edge` and area-conserving `256 -> 120` box binning.
   - Science focal-plane camera (`fpcam.nir_final`): exact MFT at `2.50 px / (lambda/D)`.
-  - Coronagraph (`coro.coro_nir`): exact Babinet `3.0 lambda/D` circular Lyot occulting mask
-    + Subaru Lyot stop (`lyot_outer = 0.85`, `lyot_obs = 0.38`, `lyot_spider_w = 0.040`,
-    `lyot_spider_deg = 51.75`, `lyot_spider_offset = 0.08289`), matching `cacaosim` DL peak
-    and 3.5-9 lambda/D contrast to ~1%.
+  - Coronagraph (`coro.coro_nir`): exact Babinet Nanoscribe IP-S transparent cone-on-pedestal
+    FPM (`mode = "cone_pedestal"`, `fpm_preset = "scexao_ips_170"`, `D = 170.0 um`,
+    `r = 85.0 um = 1.8184 lambda/D` @ `f/28.33`, `lambda_0 = 1.65 um`, `h_cone = 7.37 um`,
+    `h_ped = 6.0 um`, `r_apex = 1.0 um`, deterministic `7.5 nm` RMS surface roughness,
+    `n_ips = 1.49256`, `k_ips = 1.82e-5`, `n_mft = 96`, `4x4` sub-pixel complex integration
+    of `fdel = T - 1`) + Subaru Lyot stop (`lyot_outer = 0.85`, `lyot_obs = 0.38`,
+    `lyot_spider_w = 0.040`, `lyot_spider_deg = 51.75`, `lyot_spider_offset = 0.08289`).
 """
 
 from __future__ import annotations
@@ -157,7 +161,7 @@ class FastPCA:
 
 
 class SCExAOOptics:
-    """Subaru 7.95 m Nasmyth-IR + SCExAO close-packed 120x120 PyWFS + 3.0 l/D Lyot Coronagraph."""
+    """Subaru 7.95 m Nasmyth-IR + SCExAO close-packed 120x120 PyWFS + 170 um IP-S Cone Coronagraph."""
 
     def __init__(
         self,
@@ -177,7 +181,16 @@ class SCExAOOptics:
         mod_npts: int = 16,
         psf_nside: int = 59,
         psf_pix_ld: float = 2.50,
-        fpm_rad_ld: float = 3.0,
+        fpm_preset: str = "scexao_ips_170",
+        coro_lambda_um: float = 1.65,
+        fpm_f_num: float = 28.33,
+        fpm_diam_um: float = 170.0,
+        fpm_cone_h_um: float = 7.37,
+        fpm_ped_h_um: float = 6.0,
+        fpm_apex_rad_um: float = 1.0,
+        fpm_rough_nm: float = 7.5,
+        fpm_rough_seed: int = 0x5CE0A0C0F0170,
+        coro_n_mft: int = 96,
         lyot_outer: float = 0.85,
         lyot_obs: float = 0.38,
         lyot_spider_w: float = 0.040,
@@ -198,7 +211,17 @@ class SCExAOOptics:
         self.nside = int(psf_nside)
         self.npsf = self.nside * self.nside
         self.psf_pix_ld = float(psf_pix_ld)
-        self.fpm_rad_ld = float(fpm_rad_ld)
+        self.fpm_preset = str(fpm_preset)
+        self.coro_lambda_um = float(coro_lambda_um)
+        self.fpm_f_num = float(fpm_f_num)
+        self.fpm_diam_um = float(fpm_diam_um)
+        self.fpm_cone_h_um = float(fpm_cone_h_um)
+        self.fpm_ped_h_um = float(fpm_ped_h_um)
+        self.fpm_apex_rad_um = float(fpm_apex_rad_um)
+        self.fpm_rough_nm = float(fpm_rough_nm)
+        self.coro_n_mft = int(coro_n_mft)
+        self.um_ld0 = self.fpm_f_num * self.coro_lambda_um
+        self.fpm_rad_ld = (0.5 * self.fpm_diam_um) / self.um_ld0
         self.n_workers = max(1, int(n_workers))
 
         # 1. Exact Subaru 7.95 m Nasmyth-IR entrance pupil
@@ -283,7 +306,9 @@ class SCExAOOptics:
         self.psf_dl_peak_raw = float((e0_foc.real**2 + e0_foc.imag**2).max())
         self.psf_norm = 1.0 / self.psf_dl_peak_raw
 
-        # 5. Exact SCExAO H-band 3.0 l/D Babinet Lyot Coronagraph (`coro.coro_nir`)
+        # 5. Exact SCExAO H-band Nanoscribe IP-S Cone-on-Pedestal Coronagraph (`coro.coro_nir`)
+        #    Matches `cacaosim_coro_engine.c:418-445, 620-675` & `ao3k_scexao.bench:344-368`
+        #    at H-band lambda_0 = 1.65 um (OpticsMaterials/optmat_ips.c: n=1.49256, k=1.82e-5).
         self.lyot_stop_2d = make_cacaosim_pupil(
             nwf=self.nwf,
             pup_diam=self.pup_diam * lyot_outer,
@@ -293,28 +318,63 @@ class SCExAOOptics:
             spider_deg=spider_deg,
             spider_offset=spider_offset / lyot_outer,
         )
-        n_mft = 48
-        du = 2.0 * self.fpm_rad_ld / float(n_mft)
+        n_mft = self.coro_n_mft
+        r_um = 0.5 * self.fpm_diam_um
+        fov = max(2.4 * self.fpm_rad_ld, 2.0)
+        du = fov / float(n_mft)
         u_fpm = (np.arange(n_mft, dtype=np.float64) - 0.5 * float(n_mft - 1)) * du
-        sub_u = (u_fpm[:, None] + (np.arange(4, dtype=np.float64) - 1.5)[None, :] * 0.25 * du).ravel()
-        self.fpm_mask_2d = (
-            ((sub_u[None, :] ** 2 + sub_u[:, None] ** 2) <= self.fpm_rad_ld**2)
-            .reshape(n_mft, 4, n_mft, 4)
-            .mean(axis=(1, 3))
-            .astype(np.float32)
+        uu_fpm, vv_fpm = np.meshgrid(u_fpm, u_fpm)
+
+        # Deterministic zero-mean surface roughness height map [um] inside r_um
+        dh_rough = np.zeros((n_mft, n_mft), dtype=np.float64)
+        if self.fpm_rough_nm > 1e-6:
+            in_cone_c = (np.hypot(uu_fpm, vv_fpm) * self.um_ld0) <= r_um
+            if int(in_cone_c.sum()) > 1:
+                rng_r = np.random.default_rng(int(fpm_rough_seed))
+                g_r = rng_r.standard_normal(int(in_cone_c.sum()))
+                g_r -= g_r.mean()
+                rms_r = float(np.sqrt(np.mean(g_r * g_r)))
+                if rms_r > 1e-12:
+                    dh_rough[in_cone_c] = g_r * ((self.fpm_rough_nm * 1.0e-3) / rms_r)
+
+        # Nanoscribe IP-S dispersion at H-band 1.65 um (OpticsMaterials/optmat_ips.c)
+        n_ips = 1.49256
+        k_ips = 1.82e-5
+        k_pha = 2.0 * np.pi * (n_ips - 1.0) / self.coro_lambda_um
+        k_ext = 2.0 * np.pi * k_ips / self.coro_lambda_um
+        slope = (self.fpm_cone_h_um / r_um) if r_um > 1e-6 else 0.0
+        h_edge = float(np.hypot(r_um, self.fpm_apex_rad_um))
+
+        # 4x4 sub-pixel complex integration of Babinet perturbation fdel = T(u,v) - 1
+        nsub = 4
+        sub_off = ((np.arange(nsub, dtype=np.float64) + 0.5) / float(nsub) - 0.5) * du
+        fdel64 = np.zeros((n_mft, n_mft), dtype=np.complex128)
+        for sy in range(nsub):
+            vs = vv_fpm + sub_off[sy]
+            for sx in range(nsub):
+                us = uu_fpm + sub_off[sx]
+                rs_um = np.hypot(us, vs) * self.um_ld0
+                in_s = rs_um <= r_um
+                if np.any(in_s):
+                    hc_s = slope * (h_edge - np.hypot(rs_um[in_s], self.fpm_apex_rad_um))
+                    h_s = np.maximum(self.fpm_ped_h_um + hc_s + dh_rough[in_s], 0.0)
+                    amp_s = np.exp(-k_ext * h_s)
+                    phi_s = k_pha * h_s
+                    fdel64[in_s] += amp_s * np.exp(1j * phi_s) - 1.0
+        fdel64 /= float(nsub * nsub)
+        self._fpm_delta64 = np.ascontiguousarray(fdel64)
+        self.fpm_delta_2d = np.ascontiguousarray(fdel64.astype(np.complex64))
+
+        self._mft_fpm_fwd64 = (
+            np.exp(-2j * np.pi * np.outer(u_fpm, c_pup) / self.dpix) * (du / self.dpix)
         )
-        self._mft_fpm_fwd = np.ascontiguousarray(
-            (np.exp(-2j * np.pi * np.outer(u_fpm, c_pup) / self.dpix) * (du / self.dpix)).astype(
-                np.complex64
-            )
-        )
+        self._mft_fpm_inv64 = np.exp(+2j * np.pi * np.outer(c_pup, u_fpm) / self.dpix)
+        self._mft_fpm_fwd = np.ascontiguousarray(self._mft_fpm_fwd64.astype(np.complex64))
         self._mft_fpm_fwd_t = np.ascontiguousarray(self._mft_fpm_fwd.T)
-        self._mft_fpm_inv = np.ascontiguousarray(
-            np.exp(+2j * np.pi * np.outer(c_pup, u_fpm) / self.dpix).astype(np.complex64)
-        )
+        self._mft_fpm_inv = np.ascontiguousarray(self._mft_fpm_inv64.astype(np.complex64))
         self._mft_fpm_inv_t = np.ascontiguousarray(self._mft_fpm_inv.T)
 
-        # Precompute diffraction-limited Lyot coronagraph PSF (normalized to unocculted DL peak)
+        # Precompute diffraction-limited IP-S cone coronagraph PSF (normalized to unocculted DL peak)
         self.coro_dl = self.forward_lyot_from_fields(self.pup_2d[None, :, :].astype(np.complex64))[0]
 
         # Single-quadrant 60x60 Subaru sub-pupil mask for classical normalized-slope baseline
@@ -323,12 +383,6 @@ class SCExAOOptics:
         r_q2 = (yy_q - c_lo) ** 2 + (xx_q - c_lo) ** 2
         self.mask_1pup_60_2d = (r_q2 <= (r_sub + 0.5) ** 2) & (r_q2 >= (self.cobs * r_sub - 0.5) ** 2)
         self.mask_1pup_60_idx = np.flatnonzero(self.mask_1pup_60_2d)
-
-        # Float64 Lyot matrices for machine-precision E0-aligned analytic decomposition
-        self._mft_fpm_fwd64 = (
-            np.exp(-2j * np.pi * np.outer(u_fpm, c_pup) / self.dpix) * (du / self.dpix)
-        )
-        self._mft_fpm_inv64 = np.exp(+2j * np.pi * np.outer(c_pup, u_fpm) / self.dpix)
 
     def _build_subaru_kl(self, k: int, *, cache_dir: Path | None = None) -> np.ndarray:
         """Piston-free Kolmogorov Karhunen-Loeve modes orthonormal on the exact Subaru pupil."""
@@ -412,17 +466,27 @@ class SCExAOOptics:
         e[:, self.pidx] = np.exp(1j * phi.astype(np.float32)) * self.pamp[None, :]
         return e.reshape(nb, self.nwf, self.nwf)
 
+    @staticmethod
+    def _batched_mft2d(mat: np.ndarray, mat_t: np.ndarray, x: np.ndarray) -> np.ndarray:
+        """Fast 2D separable MFT `mat @ x @ mat.T` via two 2D BLAS cgemms."""
+        nb, ny, nx = x.shape
+        m = mat.shape[0]
+        tmp = (x.reshape(nb * ny, nx) @ mat_t).reshape(nb, ny, m)
+        return (
+            np.ascontiguousarray(tmp.transpose(0, 2, 1)).reshape(nb * m, ny) @ mat_t
+        ).reshape(nb, m, m).transpose(0, 2, 1)
+
     def _psf_from_pupil_fields(self, e2: np.ndarray) -> np.ndarray:
-        ef = np.matmul(np.matmul(self._mft_sci, e2), self._mft_sci_t)
+        ef = self._batched_mft2d(self._mft_sci, self._mft_sci_t, e2)
         return ((ef.real**2 + ef.imag**2) * np.float32(self.psf_norm)).reshape(len(e2), -1)
 
     def forward_lyot_from_fields(self, e2: np.ndarray) -> np.ndarray:
-        """Propagate pupil fields through SCExAO 3.0 l/D Babinet FPM + Subaru Lyot stop."""
-        ef = np.matmul(np.matmul(self._mft_fpm_fwd, e2), self._mft_fpm_fwd_t)
-        ef *= self.fpm_mask_2d[None, :, :]
-        esub = np.matmul(np.matmul(self._mft_fpm_inv, ef), self._mft_fpm_inv_t)
-        elyot = (e2 - esub) * self.lyot_stop_2d[None, :, :]
-        ec = np.matmul(np.matmul(self._mft_sci, elyot), self._mft_sci_t)
+        """Propagate pupil fields through SCExAO IP-S 170 um cone-on-pedestal FPM + Lyot stop."""
+        ef = self._batched_mft2d(self._mft_fpm_fwd, self._mft_fpm_fwd_t, e2)
+        ef = np.ascontiguousarray(ef * self.fpm_delta_2d[None, :, :])
+        edelta = self._batched_mft2d(self._mft_fpm_inv, self._mft_fpm_inv_t, ef)
+        elyot = np.ascontiguousarray((e2 + edelta) * self.lyot_stop_2d[None, :, :])
+        ec = self._batched_mft2d(self._mft_sci, self._mft_sci_t, elyot)
         return ((ec.real**2 + ec.imag**2) * np.float32(self.psf_norm)).reshape(len(e2), -1)
 
     def _wfs_from_pupil_fields(self, e2: np.ndarray) -> np.ndarray:
@@ -850,7 +914,7 @@ class SCExAOOptics:
         use_lyot: bool = False,
         return_matrices: bool = False,
     ) -> dict[str, np.ndarray]:
-        """Exact per-pixel E0-rotated real/quadrature decomposition (Eqs. 2-5) on PSF or 3 l/D Lyot.
+        """Exact per-pixel E0-rotated real/quadrature decomposition (Eqs. 2-5) on PSF or IP-S Cone Coro.
 
         Rotates every focal-plane pixel u by exp(-i arg E0(u)) so E0(u) lies on the positive real axis:
             E_tilde(u, t) = A0(u) + dE_par(u, t) + i * dE_perp(u, t)
@@ -862,7 +926,7 @@ class SCExAOOptics:
         mft_t = mft.T
         sc = np.sqrt(self.psf_norm)
         lyot64 = self.lyot_stop_2d.astype(np.float64)
-        fpm64 = self.fpm_mask_2d.astype(np.float64)
+        fdel64 = self._fpm_delta64
         ffwd, ffwd_t = self._mft_fpm_fwd64, self._mft_fpm_fwd64.T
         finv, finv_t = self._mft_fpm_inv64, self._mft_fpm_inv64.T
 
@@ -872,9 +936,9 @@ class SCExAOOptics:
             e2 = arr.reshape(nwf, nwf)
             if use_lyot:
                 ef = (ffwd @ e2) @ ffwd_t
-                ef *= fpm64
-                esub = (finv @ ef) @ finv_t
-                e2 = (e2 - esub) * lyot64
+                ef *= fdel64
+                edelta = (finv @ ef) @ finv_t
+                e2 = (e2 + edelta) * lyot64
             return ((mft @ e2) @ mft_t).ravel() * sc
 
         if e_pup0 is None:
