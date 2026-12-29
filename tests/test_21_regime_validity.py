@@ -219,11 +219,11 @@ def _compile_helper(src_code: str, name: str, work_dir: Path, env: dict[str, str
 
 
 def test_21_1_regime_validity_core_math(repo_root, tmp_path):
-    """Test shared C core regime_validity.c via ctypes against NumPy exact math."""
+    """Test shared C core regime_validity*.c via ctypes against NumPy exact math."""
     cacao_pc = repo_root.parent / "cacao" / "AOloopControl_PredictiveControl"
-    src = cacao_pc / "regime_validity.c"
-    if not src.is_file():
-        pytest.skip("regime_validity.c not found in cacao workspace")
+    srcs = sorted(cacao_pc.glob("regime_validity*.c"))
+    if not srcs:
+        pytest.skip("regime_validity*.c not found in cacao workspace")
 
     so_path = tmp_path / "libregime_validity.so"
     subprocess.run(
@@ -236,7 +236,7 @@ def test_21_1_regime_validity_core_math(repo_root, tmp_path):
             "-Werror",
             "-shared",
             "-fPIC",
-            str(src),
+            *[str(s) for s in srcs],
             "-I",
             str(repo_root.parent / "cacao"),
             "-lm",
