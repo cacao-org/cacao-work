@@ -221,9 +221,11 @@ def _build_tt_orth_petal_basis(
 
     act_isl = np.zeros(a_idx.size, dtype=np.int32)
     n_isl = 0
+    pup_checked = False
     if pup_path is not None and pup_path.is_file():
         pup = np.asarray(fits.getdata(pup_path), dtype=np.float64)
         if pup.ndim == 2 and float(pup.max()) > 1e-12:
+            pup_checked = True
             npy, npx = pup.shape
             bin_p = pup > (0.55 * float(pup.max()))
             lbl, ncomp = label(bin_p)
@@ -234,7 +236,9 @@ def _build_tt_orth_petal_basis(
                 if int((lbl == cid).sum()) >= min_area
             ]
             comps.sort(reverse=True)
-            comps = comps[:12]
+            comps = comps[:32]
+            if len(comps) == 1:
+                return np.zeros((a_idx.size, 0), dtype=np.float64)
             if len(comps) >= 2:
                 n_isl = len(comps)
                 isl_map = np.zeros((npy, npx), dtype=np.int32)
@@ -264,7 +268,7 @@ def _build_tt_orth_petal_basis(
                 iy = np.clip(np.rint(y0 + ay * px_y).astype(np.int64), 0, npy - 1)
                 act_isl = isl_full[iy, ix]
 
-    if n_isl < 2:
+    if n_isl < 2 and not pup_checked:
         lbl, ncomp = label(ctrl_mask > 0.5)
         min_area = max(4, int(0.02 * a_idx.size))
         comps = [
@@ -274,7 +278,7 @@ def _build_tt_orth_petal_basis(
         ]
         comps.sort(reverse=True)
         if len(comps) >= 2:
-            n_isl = min(len(comps), 12)
+            n_isl = min(len(comps), 32)
             for j, (_, cid) in enumerate(comps[:n_isl], start=1):
                 act_isl[lbl.ravel()[a_idx] == cid] = j
 
@@ -346,7 +350,9 @@ def harmonic_slave_dm(
     spider_thr: float = 0.0,
     out_ctrl_mask_path: Path | None = None,
 ) -> None:
-    modes = np.asarray(fits.getdata(modes_path), dtype=np.float64)
+    with fits.open(modes_path) as hdul:
+        modes = np.asarray(hdul[0].data, dtype=np.float64)
+        in_hdr = hdul[0].header.copy()
     ctrl_mask = np.asarray(fits.getdata(ctrl_mask_path), dtype=np.float64)
     act_mask = np.asarray(fits.getdata(act_mask_path), dtype=np.float64)
 
@@ -388,7 +394,17 @@ def harmonic_slave_dm(
             flat_out[:, s_idx] = u_s.T
 
     out_cube = flat_out.reshape(nmodes, ny, nx).astype(np.float32)
-    fits.writeto(out_path, out_cube, overwrite=True)
+    out_hdr = fits.Header()
+    for key in (
+        "CMBASIS", "NACT_CTR", "L0_DIAM", "PIN_TT", "NULLPET", "PINPET",
+        "NISLANDS", "NPETALS", "NPETPIN", "NPETNULL", "DM_ORTH", "DM_COND",
+    ):
+        if key in in_hdr:
+            out_hdr[key] = (in_hdr[key], in_hdr.comments[key])
+    if n_null_pet > 0:
+        out_hdr["NULLPET"] = (1, "Pupil island-piston modes nulled")
+        out_hdr["NPETNULL"] = (n_null_pet, "Nulled island-piston mode count")
+    fits.writeto(out_path, out_cube, header=out_hdr, overwrite=True)
     pet_msg = f", null_petals={n_null_pet}" if n_null_pet > 0 else ""
     sp_msg = f", spider_slaved={n_sp_drop}(thr={spider_thr:.2f})" if n_sp_drop > 0 else ""
     print(

@@ -21,6 +21,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -71,8 +72,9 @@ def _run_mkdmmodes(
     env: dict[str, str],
     inpup_name: str | None = None,
     dm_diam: float = 0.0,
+    pin_petals: bool = False,
 ) -> None:
-    fps_name = f"t19_mkdm_{basis.replace('-', '_')}_{int(null_petals)}"
+    fps_name = f"t19_mkdm_{basis.replace('-', '_')}_{int(null_petals)}_{int(pin_petals)}"
     try:
         subprocess.run(
             ["milk-fps-rm", "-f", "-q", "--ignore-missing", fps_name],
@@ -95,6 +97,7 @@ def _run_mkdmmodes(
             f"{fps_name}.nbmode={nbmode}",
             f"{fps_name}.pin_tt=ON",
             f"{fps_name}.null_petals={'ON' if null_petals else 'OFF'}",
+            f"{fps_name}.pin_petals={'ON' if pin_petals else 'OFF'}",
             f"{fps_name}.procinfo.loopcntMax=1",
         ]
         if inpup_name is not None:
@@ -263,6 +266,167 @@ def test_mkdmmodes_generic_pup_islands(tmp_path: Path, n_vanes: int) -> None:
     assert u_p.shape[1] == n_vanes - 1
     pet_leak = float(np.max(np.abs((V / np.sqrt(n_act)) @ u_p)))
     assert pet_leak < 1.0e-5, f"{n_vanes}-island petal leakage = {pet_leak}"
+
+
+@pytest.mark.skipif(not _have_bin("cacao-fpsexec-cacaocc-mkdmmodes"), reason="mkdmmodes not built")
+@pytest.mark.parametrize("basis", ["dm-fourier", "dm-kl"])
+@pytest.mark.parametrize("n_vanes", [0, 3, 4, 6])
+def test_mkdmmodes_pin_petals_generic(tmp_path: Path, basis: str, n_vanes: int) -> None:
+    """Verify generic BFS island-piston pinning across 1-island, 3-, 4-, and 6-vane pupils."""
+    from scipy.ndimage import distance_transform_edt, label
+
+    env = _make_private_env(tmp_path / f"shm_pin_{basis}_{n_vanes}")
+    n_dm = 32
+    yd, xd = np.indices((n_dm, n_dm), dtype=np.float64)
+    rd = np.hypot(xd - 0.5 * (n_dm - 1), yd - 0.5 * (n_dm - 1))
+    dmmask = ((rd <= 14.2) & (rd >= 4.2)).astype(np.float32)
+
+    n_pup = 128
+    yp, xp = np.indices((n_pup, n_pup), dtype=np.float64)
+    dxp = xp - 0.5 * (n_pup - 1)
+    dyp = yp - 0.5 * (n_pup - 1)
+    rp = np.hypot(dxp, dyp)
+    pup = (rp <= 56.0) & (rp >= 16.0)
+    for k in range(n_vanes):
+        th = (2.0 * np.pi * k) / n_vanes + 0.23
+        c_t, s_t = np.cos(th), np.sin(th)
+        along = dxp * c_t + dyp * s_t
+        perp = np.abs(-dxp * s_t + dyp * c_t)
+        pup &= ~((along > 0.0) & (perp < 2.4))
+
+    fits.writeto(tmp_path / "dmmask.fits", dmmask, overwrite=True)
+    fits.writeto(tmp_path / "inpup.fits", pup.astype(np.float32), overwrite=True)
+
+    nbmode = 80
+    out_name = f"CM_pin_{basis}_{n_vanes}.fits"
+    _run_mkdmmodes(
+        tmp_path,
+        mask_name="dmmask.fits",
+        out_name=out_name,
+        basis=basis,
+        nbmode=nbmode,
+        null_petals=False,
+        pin_petals=True,
+        env=env,
+        inpup_name="inpup.fits",
+        dm_diam=1.0,
+    )
+    out_p = tmp_path / out_name
+    cube = np.asarray(fits.getdata(out_p), dtype=np.float64)
+    hdr = fits.getheader(out_p)
+    exp_isl = 1 if n_vanes == 0 else n_vanes
+    exp_pet = 0 if n_vanes == 0 else n_vanes - 1
+    assert int(hdr["NISLANDS"]) == exp_isl
+    assert int(hdr["NPETPIN"]) == exp_pet
+    assert int(hdr["PINPET"]) == (1 if exp_pet > 0 else 0)
+    assert int(hdr["NULLPET"]) == 0
+
+    act = dmmask > 0.5
+    n_act = int(act.sum())
+    V = cube[:, act]
+    assert np.max(np.abs(V.mean(axis=1))) < 1.0e-5
+    assert np.allclose(np.sqrt(np.mean(V * V, axis=1)), 1.0, atol=1.0e-5)
+    G = (V @ V.T) / float(n_act)
+    assert np.max(np.abs(G - np.eye(nbmode))) < 1.0e-5
+
+    if exp_pet > 0:
+        lbl, nc = label(pup)
+        comps = sorted([(int((lbl == c).sum()), c) for c in range(1, nc + 1)], reverse=True)[:exp_isl]
+        imap = np.zeros_like(lbl)
+        for j, (_, c) in enumerate(comps, start=1):
+            imap[lbl == c] = j
+        _, near = distance_transform_edt(imap == 0, return_indices=True)
+        ifull = imap[near[0], near[1]]
+        span = float(n_pup)
+        px = span / float(n_dm - 1)
+        ix = np.clip(np.rint(0.5 * (n_pup - 1) - 0.5 * span + xd[act] * px).astype(int), 0, n_pup - 1)
+        iy = np.clip(np.rint(0.5 * (n_pup - 1) - 0.5 * span + yd[act] * px).astype(int), 0, n_pup - 1)
+        ai = ifull[iy, ix]
+
+        tx = xd[act] - 0.5 * (n_dm - 1)
+        ty = yd[act] - 0.5 * (n_dm - 1)
+        tt = np.column_stack([np.ones(n_act), tx, ty])
+        u_tt, _, _ = np.linalg.svd(tt, full_matrices=False)
+        q_isl = np.column_stack([(ai == j).astype(np.float64) for j in range(1, exp_isl + 1)])
+        q_orth = q_isl - u_tt @ (u_tt.T @ q_isl)
+        u_p, s_p, _ = np.linalg.svd(q_orth, full_matrices=False)
+        u_p = u_p[:, s_p > 1e-6 * s_p[0]]
+        assert u_p.shape[1] == exp_pet
+
+        Vn = V / np.sqrt(n_act)
+        # Modes 2 .. 2+exp_pet-1 capture 100.0% of the island-piston subspace
+        pin_cap = float(np.sum((Vn[2 : 2 + exp_pet] @ u_p) ** 2))
+        assert abs(pin_cap - float(exp_pet)) < 1.0e-5, f"Pinned petal span={pin_cap} != {exp_pet}"
+        # All continuum modes m >= 2+exp_pet have strictly zero island-piston leakage
+        cont_leak = float(np.max(np.abs(Vn[2 + exp_pet :] @ u_p)))
+        assert cont_leak < 1.0e-5, f"Continuum petal leakage={cont_leak}"
+
+    # Verify harmonic-slave-dm preserves NISLANDS/NPETPIN/PINPET/CMBASIS metadata
+    slv_out = tmp_path / f"CM_slaved_{basis}_{n_vanes}.fits"
+    act_mask = (rd <= 15.2).astype(np.float32)
+    fits.writeto(tmp_path / "dmmaskext.fits", act_mask, overwrite=True)
+    slave_script = CACAO_WORK_ROOT / "benches" / "ao3k_scexao" / "calib_masks_slave.py"
+    subprocess.run(
+        [
+            sys.executable,
+            str(slave_script),
+            "harmonic-slave-dm",
+            "--modes",
+            str(out_p),
+            "--ctrl-mask",
+            str(tmp_path / "dmmask.fits"),
+            "--act-mask",
+            str(tmp_path / "dmmaskext.fits"),
+            "--out",
+            str(slv_out),
+        ],
+        check=True,
+    )
+    shdr = fits.getheader(slv_out)
+    assert shdr["CMBASIS"].strip() == basis
+    assert int(shdr["NISLANDS"]) == exp_isl
+    assert int(shdr["NPETPIN"]) == exp_pet
+
+
+@pytest.mark.skipif(not _have_bin("cacao-fpsexec-cacaocc-mkdmmodes"), reason="mkdmmodes not built")
+def test_mkdmmodes_pin_petals_rotation_invariance(tmp_path: Path) -> None:
+    """Verify canonicalized pinned petal modes are invariant under 90-deg pupil rotation."""
+    env = _make_private_env(tmp_path / "shm_rot")
+    n_dm = 32
+    yd, xd = np.indices((n_dm, n_dm), dtype=np.float64)
+    rd = np.hypot(xd - 0.5 * (n_dm - 1), yd - 0.5 * (n_dm - 1))
+    dmmask = ((rd <= 14.2) & (rd >= 4.2)).astype(np.float32)
+
+    # Asymmetric 3-vane pupil (distinct island areas -> distinct projected Laplacian eigenvalues)
+    n_pup = 128
+    yp, xp = np.indices((n_pup, n_pup), dtype=np.float64)
+    dxp = xp - 0.5 * (n_pup - 1)
+    dyp = yp - 0.5 * (n_pup - 1)
+    rp = np.hypot(dxp, dyp)
+    pup0 = (rp <= 56.0) & (rp >= 16.0)
+    for th in (0.15, 2.05, 4.45):
+        c_t, s_t = np.cos(th), np.sin(th)
+        along = dxp * c_t + dyp * s_t
+        perp = np.abs(-dxp * s_t + dyp * c_t)
+        pup0 &= ~((along > 0.0) & (perp < 2.4))
+    pup90 = np.rot90(pup0, k=1)
+
+    fits.writeto(tmp_path / "dmmask.fits", dmmask, overwrite=True)
+    fits.writeto(tmp_path / "pup0.fits", pup0.astype(np.float32), overwrite=True)
+    fits.writeto(tmp_path / "pup90.fits", pup90.astype(np.float32), overwrite=True)
+
+    _run_mkdmmodes(tmp_path, "dmmask.fits", "cm0.fits", "dm-fourier", 40, False, env, "pup0.fits", 1.0, pin_petals=True)
+    _run_mkdmmodes(tmp_path, "dmmask.fits", "cm90.fits", "dm-fourier", 40, False, env, "pup90.fits", 1.0, pin_petals=True)
+
+    c0 = np.asarray(fits.getdata(tmp_path / "cm0.fits"), dtype=np.float64)
+    c90 = np.asarray(fits.getdata(tmp_path / "cm90.fits"), dtype=np.float64)
+    act = dmmask > 0.5
+    # Rotating each pinned petal mode of cm0 by 90 deg must match cm90's corresponding mode (up to sign)!
+    for k in (2, 3):
+        m0_rot = np.rot90(c0[k], k=1)[act]
+        m90 = c90[k][act]
+        corr = abs(float(np.dot(m0_rot, m90))) / (np.linalg.norm(m0_rot) * np.linalg.norm(m90))
+        assert corr > 0.999, f"Pinned petal mode {k} not rotation-invariant (corr={corr:.5f})"
 
 
 @pytest.mark.parametrize("bad_basis", ["dm-kl", "dm-fourier"])

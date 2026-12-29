@@ -131,6 +131,7 @@ CM_NBMODE="0"
 CM1_MODE_FRAC="0.94"
 CM2_MODE_FRAC="0.88"
 CM_LAP_SIGMA="0.75"
+CM1_PIN_PETALS="0"
 CMODES_ENABLE="0"
 CMODES_STAGE2="0"
 CMODES_ROT_INT="0"
@@ -377,6 +378,8 @@ Options:
   --cm1-mode-frac <f> Stage-1 controlled active DM fraction override
   --cm2-mode-frac <f> Stage-2 controlled active DM fraction override
   --cm-lap-sigma <f>  dm-fourier Gaussian Laplacian width [act pitch] (def: ${CM_LAP_SIGMA})
+  --cm-pin-petals     Pin canonical TT-orth BFS pupil island-piston modes right after TT on Stage 1 (on in DEFAULT presets)
+  --no-cm-pin-petals  Keep island-piston modes unpinned in Stage-1 outer basis
   --cmodes            Enable decoupled inner CMODES rotation + selective AR(P) vibration notch
   --no-cmodes         Disable decoupled inner CMODES
   --cmodes-stage2     Also enable decoupled inner CMODES on Stage 2 (2 kHz)
@@ -733,6 +736,7 @@ apply_sim_preset() {
                 CM_LAP_SIGMA="0.75"
                 CM1_MODE_FRAC="0.94"
                 CM2_MODE_FRAC="0.88"
+                CM1_PIN_PETALS="1"
                 CMODES_ENABLE="1"
                 CMODES_STAGE2="1"
                 if [[ "${pname_upper}" == "DEFAULT" ]]; then
@@ -971,6 +975,8 @@ while (( $# > 0 )); do
         --cm1-mode-frac)       CM1_MODE_FRAC="$2"; shift 2 ;;
         --cm2-mode-frac)       CM2_MODE_FRAC="$2"; shift 2 ;;
         --cm-lap-sigma)        CM_LAP_SIGMA="$2"; shift 2 ;;
+        --cm-pin-petals)       CM1_PIN_PETALS="1"; shift ;;
+        --no-cm-pin-petals)    CM1_PIN_PETALS="0"; shift ;;
         --cmodes)              CMODES_ENABLE="1"; shift ;;
         --no-cmodes)           CMODES_ENABLE="0"; shift ;;
         --cmodes-stage2)       CMODES_STAGE2="1"; shift ;;
@@ -2149,6 +2155,7 @@ CACAO_DMMASK_RMAX="${DMMASK_RMAX}" \
 CACAO_DMMASK_RMIN="${DMMASK_RMIN}" \
 CACAO_DMMASK_COBS_SLAVE="${DMMASK_COBS_SLAVE}" \
 CACAO_DMMASK_SPIDER_THR="${STG1_DMMASK_SPIDER_THR}" \
+CACAO_DMMASK_PIN_PETALS="${CM1_PIN_PETALS}" \
 CACAO_WFSMASK_DILATE="${WFSMASK_DILATE}" \
 CACAO_PF_LO_NMODE="${PF_LO_NMODE}" \
 CACAO_PF_MODE="${PF_MODE}" \
@@ -2375,6 +2382,7 @@ CACAO_DMMASK_RMAX="${DMMASK_RMAX}" \
 CACAO_DMMASK_RMIN="${DMMASK_RMIN}" \
 CACAO_DMMASK_COBS_SLAVE="${DMMASK_COBS_SLAVE}" \
 CACAO_DMMASK_SPIDER_THR="${STG1_DMMASK_SPIDER_THR}" \
+CACAO_DMMASK_PIN_PETALS="${CM1_PIN_PETALS}" \
 CACAO_WFSMASK_DILATE="${WFSMASK_DILATE}" \
 CACAO_PF_LO_NMODE="${PF_LO_NMODE}" \
 CACAO_MGAIN_ALPHA="${MGAIN_ALPHA}" \
@@ -5235,6 +5243,7 @@ if (( CMODES_ENABLE )); then
   "enabled": true,
   "cm1_basis": "${CM1_BASIS_EFF}",
   "cm2_basis": "${CM2_BASIS_EFF}",
+  "cm1_pin_petals": ${CM1_PIN_PETALS},
   "nbmode": ${CMODES_NBMODE},
   "nbnotch": ${CMODES_NBNOTCH},
   "notch_order": ${CMODES_ORDER},
@@ -6199,6 +6208,7 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "modalopt_apply_pfmix=${MODALOPT_APPLY_PFMIX}" \
     "cm1_basis=${CM1_BASIS_EFF}" \
     "cm2_basis=${CM2_BASIS_EFF}" \
+    "cm1_pin_petals=${CM1_PIN_PETALS}" \
     "cm_l0_diam=${CM_L0_DIAM}" \
     "cmodes_enable=${CMODES_ENABLE}" \
     "cmodes_stage2=${CMODES_STAGE2}" \

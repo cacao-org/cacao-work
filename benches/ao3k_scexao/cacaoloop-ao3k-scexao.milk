@@ -297,6 +297,7 @@ DMMASK_RMIN="${CACAO_DMMASK_RMIN:-}"
 DMMASK_COBS_SLAVE="${CACAO_DMMASK_COBS_SLAVE:-1}"
 DMMASK_SPIDER_THR="${CACAO_DMMASK_SPIDER_THR:-0.0}"
 DMMASK_NULL_PETALS="${CACAO_DMMASK_NULL_PETALS:-0}"
+DMMASK_PIN_PETALS="${CACAO_DMMASK_PIN_PETALS:-0}"
 WFSMASK_DILATE="${CACAO_WFSMASK_DILATE:-${DEF_WFSMASK_DILATE}}"
 DEF_LOOPLIMIT_TT=""
 (( N == 1 )) && DEF_LOOPLIMIT_TT="2.5"
@@ -1192,7 +1193,9 @@ fits.writeto(dm_p, keep.astype(np.float32), overwrite=True)
 PYSPTR
         fi
         local _null_pet_str="OFF"
+        local _pin_pet_str="OFF"
         (( DMMASK_NULL_PETALS )) && _null_pet_str="ON"
+        (( DMMASK_PIN_PETALS && ! DMMASK_NULL_PETALS )) && _pin_pet_str="ON"
         local _mkdm_pup_args=()
         if [[ -n "${FFT_PUP:-}" && -f "${FFT_PUP}" ]]; then
             local _mkdm_dmdiam="0.0"
@@ -1234,6 +1237,7 @@ PYDMD
             "${_mkdm_fps}.L0_diam=${CM_L0_DIAM}" \
             "${_mkdm_fps}.pin_tt=ON" \
             "${_mkdm_fps}.null_petals=${_null_pet_str}" \
+            "${_mkdm_fps}.pin_petals=${_pin_pet_str}" \
             "${_mkdm_fps}.procinfo.loopcntMax=1"
         OMP_NUM_THREADS=32 OPENBLAS_NUM_THREADS=32 milk-fps-runstart -q "${_mkdm_fps}"
         milk-fps-wait -q -t 180 "${_mkdm_fps}"
@@ -2669,9 +2673,25 @@ cmd_mopt_on() {
             "mfilt-${N}.PF.mode=${PF_BLEND_MODE_INT}" \
             "mfilt-${N}.PF.mixcoeff=1.0"
     fi
+    local mopt_n_free=8
+    if [[ -f "../conf/CMmodesDM.fits" ]]; then
+        mopt_n_free="$("${PYTHON_BIN}" - "../conf/CMmodesDM.fits" <<'PYNF'
+import sys
+from astropy.io import fits
+try:
+    h = fits.getheader(sys.argv[1])
+    n_tt = 2 if int(h.get("PIN_TT", 1)) else 0
+    n_pet = int(h.get("NPETPIN", 0))
+    print(max(8, n_tt + n_pet))
+except Exception:
+    print(8)
+PYNF
+        )"
+    fi
     milk-fps-set -q \
         "modalopt-${N}.fs_hz=${mopt_fs}" \
         "modalopt-${N}.latency_fr=${mlat}" \
+        "modalopt-${N}.n_free=${mopt_n_free}" \
         "modalopt-${N}.g_min=${MODALOPT_G_MIN}" \
         "modalopt-${N}.g_max=${MODALOPT_G_MAX}" \
         "modalopt-${N}.alpha_min=${MODALOPT_ALPHA_MIN}" \
