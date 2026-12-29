@@ -197,13 +197,15 @@ def _build_tt_orth_petal_basis(
     ctrl_mask: np.ndarray,
     a_idx: np.ndarray,
     spider_deg: float = 51.75,
+    pup_path: Path | None = None,
+    dm_diam: float = 0.0,
 ) -> np.ndarray:
-    """Build 3 orthonormal TT-orthogonal Subaru V-spider quadrant-piston modes on active mask A.
+    """Build orthonormal TT-orthogonal pupil island-piston modes on active mask A.
 
-    Projecting these 3 discontinuous quadrant-step modes out of Stage-2 DM2 preserves 100% of
-    Tip/Tilt, Z4 defocus, Z5 astigmatism, and Z11 spherical while making it mathematically
-    impossible for the shorter-wavelength Stage-2 PyWFS (0.75 um) to self-wrap onto +-1 lambda_Vis
-    (+-750 nm) spider island steps or amplify Stage-1 1-lambda_J petal wraps in the wrong direction.
+    Uses generic 4-neighbor BFS connected-components on the true entrance pupil image
+    `pup_path` (when provided) or `ctrl_mask` itself (when spiders split the DM mask),
+    with multi-source nearest-island Voronoi assignment across thin spider shadows.
+    Works identically for any spider count, angle, offset (e.g. Subaru offset-V), or rotation.
     """
     ny, nx = ctrl_mask.shape
     yy, xx = np.indices((ny, nx), dtype=np.float64)
@@ -211,19 +213,84 @@ def _build_tt_orth_petal_basis(
     cx = 0.5 * (nx - 1)
     dy = yy - cy
     dx = xx - cx
-    slope = float(np.tan(np.deg2rad(spider_deg)))
-    q_e = (dx >= 0.0) & (np.abs(dy) < slope * dx)
-    q_w = (dx < 0.0) & (np.abs(dy) < slope * (-dx))
-    q_n = (dy >= 0.0) & (~q_e) & (~q_w)
-    q_s = (dy < 0.0) & (~q_e) & (~q_w)
 
     ux = dx.ravel()[a_idx]
     uy = dy.ravel()[a_idx]
     tt = np.column_stack([np.ones_like(ux), ux, uy])
     u_tt, _, _ = np.linalg.svd(tt, full_matrices=False)
-    q_mat = np.column_stack(
-        [q_e.ravel()[a_idx], q_n.ravel()[a_idx], q_w.ravel()[a_idx], q_s.ravel()[a_idx]]
-    ).astype(np.float64)
+
+    act_isl = np.zeros(a_idx.size, dtype=np.int32)
+    n_isl = 0
+    if pup_path is not None and pup_path.is_file():
+        pup = np.asarray(fits.getdata(pup_path), dtype=np.float64)
+        if pup.ndim == 2 and float(pup.max()) > 1e-12:
+            npy, npx = pup.shape
+            bin_p = pup > (0.55 * float(pup.max()))
+            lbl, ncomp = label(bin_p)
+            min_area = max(4, int(0.02 * int(bin_p.sum())))
+            comps = [
+                (int((lbl == cid).sum()), cid)
+                for cid in range(1, ncomp + 1)
+                if int((lbl == cid).sum()) >= min_area
+            ]
+            comps.sort(reverse=True)
+            comps = comps[:12]
+            if len(comps) >= 2:
+                n_isl = len(comps)
+                isl_map = np.zeros((npy, npx), dtype=np.int32)
+                for j, (_, cid) in enumerate(comps, start=1):
+                    isl_map[lbl == cid] = j
+                # Nearest-island Voronoi assignment across spider gaps and edges
+                _, nearest = distance_transform_edt(isl_map == 0, return_indices=True)
+                isl_full = isl_map[nearest[0], nearest[1]]
+                pcy, pcx = 0.5 * (npy - 1), 0.5 * (npx - 1)
+                if dm_diam > 0.05:
+                    span_x = dm_diam * float(npx)
+                    span_y = dm_diam * float(npy)
+                else:
+                    py_on, px_on = np.where(bin_p)
+                    r_pup = float(np.hypot(px_on - pcx, py_on - pcy).max())
+                    r_dm = float(np.hypot(ux, uy).max())
+                    pitch = r_pup / max(r_dm, 1.0)
+                    span_x = pitch * float(nx - 1)
+                    span_y = pitch * float(ny - 1)
+                px_x = span_x / max(float(nx - 1), 1.0)
+                px_y = span_y / max(float(ny - 1), 1.0)
+                x0 = pcx - 0.5 * span_x
+                y0 = pcy - 0.5 * span_y
+                ax = xx.ravel()[a_idx]
+                ay = yy.ravel()[a_idx]
+                ix = np.clip(np.rint(x0 + ax * px_x).astype(np.int64), 0, npx - 1)
+                iy = np.clip(np.rint(y0 + ay * px_y).astype(np.int64), 0, npy - 1)
+                act_isl = isl_full[iy, ix]
+
+    if n_isl < 2:
+        lbl, ncomp = label(ctrl_mask > 0.5)
+        min_area = max(4, int(0.02 * a_idx.size))
+        comps = [
+            (int((lbl == cid).sum()), cid)
+            for cid in range(1, ncomp + 1)
+            if int((lbl == cid).sum()) >= min_area
+        ]
+        comps.sort(reverse=True)
+        if len(comps) >= 2:
+            n_isl = min(len(comps), 12)
+            for j, (_, cid) in enumerate(comps[:n_isl], start=1):
+                act_isl[lbl.ravel()[a_idx] == cid] = j
+
+    if n_isl >= 2:
+        q_mat = np.column_stack([(act_isl == j).astype(np.float64) for j in range(1, n_isl + 1)])
+    else:
+        slope = float(np.tan(np.deg2rad(spider_deg)))
+        is_ns = np.abs(dx) < slope * np.abs(dy)
+        q_e = (~is_ns) & (dx >= 0.0)
+        q_w = (~is_ns) & (dx < 0.0)
+        q_n = is_ns & (dy >= 0.0)
+        q_s = is_ns & (dy < 0.0)
+        q_mat = np.column_stack(
+            [q_e.ravel()[a_idx], q_n.ravel()[a_idx], q_w.ravel()[a_idx], q_s.ravel()[a_idx]]
+        ).astype(np.float64)
+
     q_orth = q_mat - u_tt @ (u_tt.T @ q_mat)
     u_po, s_po, _ = np.linalg.svd(q_orth, full_matrices=False)
     keep = s_po > (1e-6 * max(float(s_po[0]), 1e-12))
@@ -273,6 +340,8 @@ def harmonic_slave_dm(
     out_path: Path,
     null_petals: bool = False,
     spider_deg: float = 51.75,
+    pup_path: Path | None = None,
+    dm_diam: float = 0.0,
     dmmap_path: Path | None = None,
     spider_thr: float = 0.0,
     out_ctrl_mask_path: Path | None = None,
@@ -305,7 +374,9 @@ def harmonic_slave_dm(
     if a_idx.size > 0:
         u_a = flat_in[:, a_idx].T  # (n_act, nmodes)
         if null_petals:
-            p_basis = _build_tt_orth_petal_basis(ctrl_mask, a_idx, spider_deg=spider_deg)
+            p_basis = _build_tt_orth_petal_basis(
+                ctrl_mask, a_idx, spider_deg=spider_deg, pup_path=pup_path, dm_diam=dm_diam
+            )
             if p_basis.shape[1] > 0:
                 u_a = u_a - p_basis @ (p_basis.T @ u_a)
                 n_null_pet = int(p_basis.shape[1])
@@ -342,8 +413,10 @@ def main() -> None:
     p_slv.add_argument("--ctrl-mask", required=True, type=Path)
     p_slv.add_argument("--act-mask", required=True, type=Path)
     p_slv.add_argument("--out", required=True, type=Path)
-    p_slv.add_argument("--null-petals", action="store_true", help="Project out 3 TT-orth V-spider petal modes")
+    p_slv.add_argument("--null-petals", action="store_true", help="Project out TT-orth pupil island-piston modes")
     p_slv.add_argument("--spider-deg", type=float, default=51.75)
+    p_slv.add_argument("--pup", type=Path, default=None, help="Optional 2D entrance pupil amplitude FITS for generic BFS island nulling")
+    p_slv.add_argument("--dm-diam", type=float, default=0.0, help="Optional DM span fraction of --pup box (0=auto)")
     p_slv.add_argument("--dmmap", type=Path, default=None, help="Optional RM sensitivity map dmmap.fits for spider slaving")
     p_slv.add_argument("--spider-thr", type=float, default=0.0, help="Radially-normalized dmmap/p75(r) threshold below which actuators are harmonically slaved (0=off)")
     p_slv.add_argument("--out-ctrl-mask", type=Path, default=None, help="Optional path to write updated ctrl-mask after spider trimming")
@@ -359,6 +432,8 @@ def main() -> None:
             args.out,
             null_petals=bool(args.null_petals),
             spider_deg=float(args.spider_deg),
+            pup_path=args.pup,
+            dm_diam=float(args.dm_diam),
             dmmap_path=args.dmmap,
             spider_thr=float(args.spider_thr),
             out_ctrl_mask_path=args.out_ctrl_mask,

@@ -2094,13 +2094,14 @@ print(int(fits.getheader(sys.argv[1]).get('SSTATON', 0)))" \
 fi
 _def_amax_hi="0.88"
 if [[ "${CM1_BASIS_EFF}" == "dm-fourier" || "${CM1_BASIS_EFF}" == "dm-kl" ]]; then
-    _def_amax_hi="0.99"
+    _def_amax_hi="0.0"
 fi
 STG1_MODALOPT_LAM_SLEW="0.0"
 STG1_MODALOPT_ALPHA_MAX="${MODALOPT_ALPHA_MAX}"
 STG1_MODALOPT_ALPHA_MAX_HI="${CACAO_MODALOPT_ALPHA_MAX_HI:-${_def_amax_hi}}"
 STG1_MODALOPT_PF_MIX_MAX="${MODALOPT_PF_MIX_MAX}"
 STG1_MODALOPT_LAM_DM="${CACAO_MODALOPT_LAM_DM:-0.004}"
+STG1_DMMASK_SPIDER_THR="${DMMASK_SPIDER_THR}"
 STG1_DMCLIP_ACTSTREAM=""
 STG1_DMCLIP_DEFSTREAM=""
 STG1_DMCLIP_GAIN="${CACAO_DMCLIP_GAIN:-0.38}"
@@ -2121,7 +2122,7 @@ if [[ -n "${DM1_PRESHAPER}" && -f "${DM1_PRESHAPER}" ]]; then
             SVDLIM1="0.0005"
         fi
         if (( ! USER_SPIDER_THR_SET )); then
-            DMMASK_SPIDER_THR="0.35"
+            STG1_DMMASK_SPIDER_THR="0.35"
         fi
         if [[ -z "${DMMASK_RMIN}" ]]; then
             DMMASK_RMIN="9.05"
@@ -2147,7 +2148,7 @@ CACAO_MMULT_ALPHA="${MMULT_ALPHA}" \
 CACAO_DMMASK_RMAX="${DMMASK_RMAX}" \
 CACAO_DMMASK_RMIN="${DMMASK_RMIN}" \
 CACAO_DMMASK_COBS_SLAVE="${DMMASK_COBS_SLAVE}" \
-CACAO_DMMASK_SPIDER_THR="${DMMASK_SPIDER_THR}" \
+CACAO_DMMASK_SPIDER_THR="${STG1_DMMASK_SPIDER_THR}" \
 CACAO_WFSMASK_DILATE="${WFSMASK_DILATE}" \
 CACAO_PF_LO_NMODE="${PF_LO_NMODE}" \
 CACAO_PF_MODE="${PF_MODE}" \
@@ -2231,8 +2232,7 @@ if [[ -n "${DM1_PRESHAPER}" && -f "${DM1_PRESHAPER}" ]]; then
     fi
 fi
 
-STG2_MODALOPT_ALPHA_MAX="$(awk -v a="${MODALOPT_ALPHA_MAX}" \
-    'BEGIN { printf "%.4f", (a + 0 > 0.96 ? 0.96 : a + 0) }')"
+STG2_MODALOPT_ALPHA_MAX="${CACAO_STG2_MODALOPT_ALPHA_MAX:-${MODALOPT_ALPHA_MAX}}"
 if [[ -n "${MODALOPT_PF_MIX_MAX2}" ]]; then
     STG2_MODALOPT_PF_MIX_MAX="${MODALOPT_PF_MIX_MAX2}"
 else
@@ -2250,6 +2250,7 @@ CACAO_MMULT_FLOOR="${MMULT_FLOOR}" \
 CACAO_MMULT_ALPHA="${MMULT_ALPHA}" \
 CACAO_DMMASK_RMAX="${DMMASK_RMAX2}" \
 CACAO_DMMASK_COBS_SLAVE="${DMMASK_COBS_SLAVE}" \
+CACAO_DMMASK_SPIDER_THR="${DMMASK_SPIDER_THR}" \
 CACAO_WFSMASK_DILATE="${WFSMASK_DILATE2}" \
 CACAO_PF_MODE="${PF_MODE}" \
 CACAO_PF_BLOCKSIZE="${PF_BLOCKSIZE}" \
@@ -2373,7 +2374,7 @@ CACAO_MMULT_ALPHA="${MMULT_ALPHA}" \
 CACAO_DMMASK_RMAX="${DMMASK_RMAX}" \
 CACAO_DMMASK_RMIN="${DMMASK_RMIN}" \
 CACAO_DMMASK_COBS_SLAVE="${DMMASK_COBS_SLAVE}" \
-CACAO_DMMASK_SPIDER_THR="${DMMASK_SPIDER_THR}" \
+CACAO_DMMASK_SPIDER_THR="${STG1_DMMASK_SPIDER_THR}" \
 CACAO_WFSMASK_DILATE="${WFSMASK_DILATE}" \
 CACAO_PF_LO_NMODE="${PF_LO_NMODE}" \
 CACAO_MGAIN_ALPHA="${MGAIN_ALPHA}" \
@@ -2526,6 +2527,7 @@ CACAO_MMULT_FLOOR="${MMULT_FLOOR}" \
 CACAO_MMULT_ALPHA="${MMULT_ALPHA}" \
 CACAO_DMMASK_RMAX="${DMMASK_RMAX2}" \
 CACAO_DMMASK_COBS_SLAVE="${DMMASK_COBS_SLAVE}" \
+CACAO_DMMASK_SPIDER_THR="${DMMASK_SPIDER_THR}" \
 CACAO_DMMASK_NULL_PETALS="${STAGE2_NULL_PETALS}" \
 CACAO_WFSMASK_DILATE="${WFSMASK_DILATE2}" \
 CACAO_MGAIN_ALPHA="${MGAIN_ALPHA}" \
@@ -3240,17 +3242,49 @@ pinvZ = np.linalg.pinv(Z)
 
 if src == "stage2":
     # Petal- & coma-orthogonalized 50x50 Stage-2 DM command TT projector (2 x 2500):
-    # Fitting 4 Subaru spider-quadrant pistons [Q_E, Q_N, Q_W, Q_S] alongside [ux, uy, coma_x, coma_y]
-    # gives 0.0000 mas cross-talk from any 1-wave Stage-1 LWE petal jump while recovering 100% of
-    # true planar differential tip-tilt (prevents VisTTM wind-up and keeps Stage-2 Vernier v2 pure).
+    # Fitting true entrance-pupil island pistons (via generic BFS on csim_pup.fits) alongside
+    # [ux, uy, coma_x, coma_y] gives zero cross-talk from any Stage-1 LWE petal jump while
+    # recovering 100% of true planar differential tip-tilt (prevents VisTTM wind-up).
     _xm, _ym = ux[mask], uy[mask]
-    _sp_slope = math.tan(math.radians(51.75))
-    _is_ns = np.abs(_xm) < _sp_slope * np.abs(_ym)
-    Z_pet = np.column_stack([
-        ((~_is_ns) & (_xm >= 0.0)).astype(np.float64),
-        (_is_ns & (_ym >= 0.0)).astype(np.float64),
-        ((~_is_ns) & (_xm < 0.0)).astype(np.float64),
-        (_is_ns & (_ym < 0.0)).astype(np.float64),
+    _pup_p = os.path.join(out_dir, "csim_pup.fits")
+    _isl_cols = []
+    if os.path.isfile(_pup_p):
+        from scipy.ndimage import distance_transform_edt as _edt, label as _lbl
+        _pup = np.asarray(fits.getdata(_pup_p), dtype=np.float64)
+        if _pup.ndim == 2 and float(_pup.max()) > 1e-12:
+            _npy, _npx = _pup.shape
+            _bin = _pup > (0.55 * float(_pup.max()))
+            _l, _nc = _lbl(_bin)
+            _ma = max(4, int(0.02 * int(_bin.sum())))
+            _cs = sorted(
+                [(int((_l == c).sum()), c) for c in range(1, _nc + 1) if int((_l == c).sum()) >= _ma],
+                reverse=True,
+            )[:12]
+            if len(_cs) >= 2:
+                _imap = np.zeros((_npy, _npx), dtype=np.int32)
+                for _j, (_, _c) in enumerate(_cs, start=1):
+                    _imap[_l == _c] = _j
+                _, _near = _edt(_imap == 0, return_indices=True)
+                _ifull = _imap[_near[0], _near[1]]
+                _span = 0.9986413 * float(_npx)
+                _px = _span / 49.0
+                _x0 = 0.5 * (_npx - 1) - 0.5 * _span
+                _y0 = 0.5 * (_npy - 1) - 0.5 * _span
+                _ix = np.clip(np.rint(_x0 + xx[mask] * _px).astype(np.int64), 0, _npx - 1)
+                _iy = np.clip(np.rint(_y0 + yy[mask] * _px).astype(np.int64), 0, _npy - 1)
+                _ai = _ifull[_iy, _ix]
+                _isl_cols = [(_ai == _j).astype(np.float64) for _j in range(1, len(_cs) + 1)]
+    if not _isl_cols:
+        _sp_slope = math.tan(math.radians(51.75))
+        _is_ns = np.abs(_xm) < _sp_slope * np.abs(_ym)
+        _isl_cols = [
+            ((~_is_ns) & (_xm >= 0.0)).astype(np.float64),
+            (_is_ns & (_ym >= 0.0)).astype(np.float64),
+            ((~_is_ns) & (_xm < 0.0)).astype(np.float64),
+            (_is_ns & (_ym < 0.0)).astype(np.float64),
+        ]
+    _n_ic = len(_isl_cols)
+    Z_pet = np.column_stack(_isl_cols + [
         _xm,
         _ym,
         (3.0 * rr[mask] ** 2 - 2.0) * _xm,
@@ -3259,8 +3293,8 @@ if src == "stage2":
     pinvZ_pet = np.linalg.pinv(Z_pet)
     w_mat = np.zeros((2, 2500), dtype=np.float32)
     flat_idx = np.flatnonzero(mask.ravel())
-    w_mat[0, flat_idx] = pinvZ_pet[4].astype(np.float32)
-    w_mat[1, flat_idx] = pinvZ_pet[5].astype(np.float32)
+    w_mat[0, flat_idx] = pinvZ_pet[_n_ic].astype(np.float32)
+    w_mat[1, flat_idx] = pinvZ_pet[_n_ic + 1].astype(np.float32)
 else:
     # Well-conditioned Stage-3 LLOWFS modal TT projector (2 x N_m) [um edge mechanical / mode]:
     # Exclude ill-conditioned Lyot-stop (Tilt - Coma) near-null-space modes whose WFS-to-DM

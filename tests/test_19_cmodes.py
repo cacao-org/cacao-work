@@ -69,6 +69,8 @@ def _run_mkdmmodes(
     nbmode: int,
     null_petals: bool,
     env: dict[str, str],
+    inpup_name: str | None = None,
+    dm_diam: float = 0.0,
 ) -> None:
     fps_name = f"t19_mkdm_{basis.replace('-', '_')}_{int(null_petals)}"
     try:
@@ -84,22 +86,22 @@ def _run_mkdmmodes(
             env=env,
             check=True,
         )
-        subprocess.run(
-            [
-                "milk-fps-set",
-                "-q",
-                f"{fps_name}.indmmask={mask_name}",
-                f"{fps_name}.outcmdm={out_name}",
-                f"{fps_name}.basis={basis}",
-                f"{fps_name}.nbmode={nbmode}",
-                f"{fps_name}.pin_tt=ON",
-                f"{fps_name}.null_petals={'ON' if null_petals else 'OFF'}",
-                f"{fps_name}.procinfo.loopcntMax=1",
-            ],
-            cwd=workdir,
-            env=env,
-            check=True,
-        )
+        set_args = [
+            "milk-fps-set",
+            "-q",
+            f"{fps_name}.indmmask={mask_name}",
+            f"{fps_name}.outcmdm={out_name}",
+            f"{fps_name}.basis={basis}",
+            f"{fps_name}.nbmode={nbmode}",
+            f"{fps_name}.pin_tt=ON",
+            f"{fps_name}.null_petals={'ON' if null_petals else 'OFF'}",
+            f"{fps_name}.procinfo.loopcntMax=1",
+        ]
+        if inpup_name is not None:
+            set_args.append(f"{fps_name}.inpup={inpup_name}")
+            if dm_diam > 0.0:
+                set_args.append(f"{fps_name}.dm_diam={dm_diam:.6f}")
+        subprocess.run(set_args, cwd=workdir, env=env, check=True)
         subprocess.run(["milk-fps-runstart", "-q", fps_name], cwd=workdir, env=env, check=True)
         subprocess.run(["milk-fps-wait", "-q", "-t", "60", fps_name], cwd=workdir, env=env, check=True)
     finally:
@@ -184,6 +186,83 @@ def test_mkdmmodes_orthogonality_and_petals(tmp_path: Path, basis: str, null_pet
         u_p = u_p[:, s_p > 1e-6 * s_p[0]]
         pet_leak = np.max(np.abs((V / np.sqrt(n_act)) @ u_p))
         assert pet_leak < 1.0e-5, f"Petal leakage under null_petals=ON: {pet_leak}"
+
+
+@pytest.mark.skipif(not _have_bin("cacao-fpsexec-cacaocc-mkdmmodes"), reason="mkdmmodes not built")
+@pytest.mark.parametrize("n_vanes", [3, 6])
+def test_mkdmmodes_generic_pup_islands(tmp_path: Path, n_vanes: int) -> None:
+    """Verify generic BFS island detection & nulling on non-Subaru 3-vane & 6-vane pupils."""
+    from scipy.ndimage import distance_transform_edt, label
+
+    env = _make_private_env(tmp_path / f"shm_{n_vanes}")
+    # Continuous annular DM mask (no spiders carved in dmmask itself!)
+    n_dm = 32
+    yd, xd = np.indices((n_dm, n_dm), dtype=np.float64)
+    rd = np.hypot(xd - 0.5 * (n_dm - 1), yd - 0.5 * (n_dm - 1))
+    dmmask = ((rd <= 14.2) & (rd >= 4.2)).astype(np.float32)
+
+    # High-res 128x128 optical pupil with n_vanes radial spiders (120-deg Y or 60-deg ELT hex)
+    n_pup = 128
+    yp, xp = np.indices((n_pup, n_pup), dtype=np.float64)
+    dxp = xp - 0.5 * (n_pup - 1)
+    dyp = yp - 0.5 * (n_pup - 1)
+    rp = np.hypot(dxp, dyp)
+    pup = (rp <= 56.0) & (rp >= 16.0)
+    ang = np.arctan2(dyp, dxp)
+    for k in range(n_vanes):
+        th = (2.0 * np.pi * k) / n_vanes + 0.17
+        # Signed distance to ray along angle th
+        c_t, s_t = np.cos(th), np.sin(th)
+        along = dxp * c_t + dyp * s_t
+        perp = np.abs(-dxp * s_t + dyp * c_t)
+        pup &= ~((along > 0.0) & (perp < 2.2))
+
+    fits.writeto(tmp_path / "dmmask.fits", dmmask, overwrite=True)
+    fits.writeto(tmp_path / "inpup.fits", pup.astype(np.float32), overwrite=True)
+
+    nbmode = 80
+    _run_mkdmmodes(
+        tmp_path,
+        mask_name="dmmask.fits",
+        out_name="CM_generic.fits",
+        basis="dm-fourier",
+        nbmode=nbmode,
+        null_petals=True,
+        env=env,
+        inpup_name="inpup.fits",
+        dm_diam=1.0,
+    )
+    cube = np.asarray(fits.getdata(tmp_path / "CM_generic.fits"), dtype=np.float64)
+    act = dmmask > 0.5
+    n_act = int(act.sum())
+    V = cube[:, act]
+
+    # Map each active DM actuator to its nearest optical pupil island (same BFS + EDT geometry)
+    lbl, nc = label(pup)
+    comps = sorted([(int((lbl == c).sum()), c) for c in range(1, nc + 1)], reverse=True)[:n_vanes]
+    assert len(comps) == n_vanes
+    imap = np.zeros_like(lbl)
+    for j, (_, c) in enumerate(comps, start=1):
+        imap[lbl == c] = j
+    _, near = distance_transform_edt(imap == 0, return_indices=True)
+    ifull = imap[near[0], near[1]]
+    span = float(n_pup)
+    px = span / float(n_dm - 1)
+    ix = np.clip(np.rint(0.5 * (n_pup - 1) - 0.5 * span + xd[act] * px).astype(int), 0, n_pup - 1)
+    iy = np.clip(np.rint(0.5 * (n_pup - 1) - 0.5 * span + yd[act] * px).astype(int), 0, n_pup - 1)
+    ai = ifull[iy, ix]
+
+    tx = (xd[act] - 0.5 * (n_dm - 1))
+    ty = (yd[act] - 0.5 * (n_dm - 1))
+    tt = np.column_stack([np.ones(n_act), tx, ty])
+    u_tt, _, _ = np.linalg.svd(tt, full_matrices=False)
+    q_isl = np.column_stack([(ai == j).astype(np.float64) for j in range(1, n_vanes + 1)])
+    q_orth = q_isl - u_tt @ (u_tt.T @ q_isl)
+    u_p, s_p, _ = np.linalg.svd(q_orth, full_matrices=False)
+    u_p = u_p[:, s_p > 1e-6 * s_p[0]]
+    assert u_p.shape[1] == n_vanes - 1
+    pet_leak = float(np.max(np.abs((V / np.sqrt(n_act)) @ u_p)))
+    assert pet_leak < 1.0e-5, f"{n_vanes}-island petal leakage = {pet_leak}"
 
 
 @pytest.mark.parametrize("bad_basis", ["dm-kl", "dm-fourier"])

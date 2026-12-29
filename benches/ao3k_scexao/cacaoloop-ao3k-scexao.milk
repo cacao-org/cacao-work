@@ -1193,12 +1193,39 @@ PYSPTR
         fi
         local _null_pet_str="OFF"
         (( DMMASK_NULL_PETALS )) && _null_pet_str="ON"
+        local _mkdm_pup_args=()
+        if [[ -n "${FFT_PUP:-}" && -f "${FFT_PUP}" ]]; then
+            local _mkdm_dmdiam="0.0"
+            if [[ -n "${FFT_BENCH:-}" && -f "${FFT_BENCH}" ]]; then
+                _mkdm_dmdiam="$("${PYTHON_BIN}" - "${FFT_BENCH}" "${N}" <<'PYDMD'
+import sys
+from pathlib import Path
+sec, cfg = "", {}
+for raw in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+    line = raw.split("#", 1)[0].strip()
+    if not line: continue
+    if line.startswith("[") and line.endswith("]"):
+        sec = line[1:-1].strip(); cfg.setdefault(sec, {}); continue
+    if "=" in line and sec:
+        k, v = line.split("=", 1); cfg[sec][k.strip()] = v.strip().strip('"').strip("'")
+s = cfg.get("dm.ao3k" if int(sys.argv[2]) == 1 else "dm.scexao", {})
+print(f"{float(s.get('dm_diam', 0.0)):.7f}")
+PYDMD
+                )"
+            fi
+            cp -f "${FFT_PUP}" "../conf/inpup.fits"
+            _mkdm_pup_args=(
+                "mkdmmodes-${N}.inpup=../conf/inpup.fits"
+                "mkdmmodes-${N}.dm_diam=${_mkdm_dmdiam}"
+            )
+        fi
         local _mkdm_fps="mkdmmodes-${N}"
         milk-fps-rm -f -q --ignore-missing "${_mkdm_fps}" >/dev/null 2>&1 || true
         milk-fps-init -q "${_mkdm_fps}" cacao-fpsexec-cacaocc-mkdmmodes >/dev/null
         milk-fps-set -q \
             "${_mkdm_fps}.indmmask=../conf/dmmask.fits" \
             "${_mkdm_fps}.outcmdm=../conf/CMmodesDM_raw.fits" \
+            "${_mkdm_pup_args[@]}" \
             "${_mkdm_fps}.basis=${eff_cm_basis}" \
             "${_mkdm_fps}.nbmode=${CM_NBMODE}" \
             "${_mkdm_fps}.mode_frac=${CM_MODE_FRAC}" \
@@ -1284,7 +1311,12 @@ iofits.saveFITS syn0 "!../conf/RMsyn_modesDM_raw.fits"
 exit
 EOF
             local -a slv_extra=()
-            (( DMMASK_NULL_PETALS )) && slv_extra+=(--null-petals)
+            if (( DMMASK_NULL_PETALS )); then
+                slv_extra+=(--null-petals)
+                if [[ -n "${FFT_PUP:-}" && -f "${FFT_PUP}" ]]; then
+                    slv_extra+=(--pup "${FFT_PUP}")
+                fi
+            fi
             if awk -v t="${DMMASK_SPIDER_THR:-0}" 'BEGIN { exit !(t + 0 > 1e-6) }' && [[ -f "../conf/dmmap.fits" ]]; then
                 slv_extra+=(--dmmap "../conf/dmmap.fits" --spider-thr "${DMMASK_SPIDER_THR}" --out-ctrl-mask "../conf/dmmask.fits")
             fi
