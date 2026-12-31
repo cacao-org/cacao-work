@@ -6146,10 +6146,11 @@ def test_observatory_redesign_nav_lab_bench_wipe_playgrounds_and_glossary(
     bri_dir = tmp_path / "default-bright"
     _create_synthetic_report(def_dir)
     _create_synthetic_report(bri_dir)
-    # Ensure both have coronagraph comparison PNGs so drag-to-wipe renders
+    # Ensure both have multiple common optical PNGs so consistent panel selector renders
     png_stub = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
     for d in (def_dir, bri_dir):
         (d / "coro_before_after_psf.png").write_bytes(png_stub)
+        (d / "psf_comparison_2x3.png").write_bytes(png_stub)
 
     site_dir = tmp_path / "web_site_redesign"
     script = repo_root / "scripts" / "build-ao-web-report.py"
@@ -6195,6 +6196,9 @@ def test_observatory_redesign_nav_lab_bench_wipe_playgrounds_and_glossary(
     assert 'id="hero-presets-data"' in home_html
     assert 'data-optical-bench="1"' in home_html
     assert 'data-wipe-widget="1"' in home_html
+    assert 'data-wipe-pair="0"' in home_html
+    assert 'data-wipe-panel="0"' in home_html
+    assert 'data-wipe-panel="1"' in home_html
     assert 'id="visual-reports-grid"' in home_html
     assert 'data-report-view="table"' in home_html
     assert "redesign_ui.js" in home_html

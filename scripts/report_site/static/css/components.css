@@ -1454,7 +1454,35 @@ figure.report-figure a.lightbox-trigger:focus-visible::after {
   align-items: center;
   justify-content: space-between;
   gap: 0.65rem;
+  margin-bottom: 0.65rem;
+}
+
+.wipe-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1.25rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 10px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
   margin-bottom: 0.8rem;
+}
+
+.wipe-ctrl-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.wipe-ctrl-lbl {
+  font-size: 0.73rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
 }
 
 .wipe-stage {

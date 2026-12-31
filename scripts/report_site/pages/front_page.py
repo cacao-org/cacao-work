@@ -95,49 +95,74 @@ def _build_preset_entry(
     }
 
 
-def _build_wipe_pairs(
+def _build_wipe_config(
     default_sim: dict[str, object] | None,
     bright_sim: dict[str, object] | None,
     slow_sim: dict[str, object] | None,
     bright_slow_sim: dict[str, object] | None,
-) -> list[dict[str, str]]:
-    """Build inline drag-to-wipe optical comparison pairs from real staged figures."""
+) -> dict[str, object]:
+    """Build consistent (regime pairs x shared optical panels) config for drag-to-wipe comparator."""
     if not isinstance(default_sim, dict) or not default_sim.get("slug"):
-        return []
+        return {}
     dslug = str(default_sim["slug"])
     dfigs = set(default_sim.get("staged_figures") or []) if isinstance(default_sim.get("staged_figures"), list) else set()
     dcmp = default_sim.get("comparison") if isinstance(default_sim.get("comparison"), dict) else {}
     dwfe = f'{float(dcmp["wfe_nm"]):.1f} nm' if dcmp.get("wfe_nm") is not None else ""
     dcon = f'{float(dcmp["planet_contrast_3_10ld"]):.2e}' if dcmp.get("planet_contrast_3_10ld") is not None else ""
+    d_meta = ", ".join(x for x in (dwfe, dcon) if x)
 
-    pairs: list[dict[str, str]] = []
-    specs = (
-        (bright_sim, "coro_before_after_psf.png", "DEFAULT (m=8) vs. BRIGHT (m=6)", "BRIGHT (m=6)"),
-        (slow_sim, "coro_before_after_psf.png", "DEFAULT (1× Wind) vs. SLOW (0.05×)", "SLOW (0.05×)"),
-        (bright_slow_sim, "psf_comparison_2x3.png", "DEFAULT vs. BRIGHT-SLOW PSFs", "BRIGHT-SLOW (m=6, 0.05×)"),
+    candidate_panels = (
+        ("coro_before_after_psf.png", "Coronagraph PSF"),
+        ("psf_comparison_2x3.png", "Vis & H PSFs (2×3)"),
+        ("psf_radial_profiles.png", "Radial Profiles"),
+        ("coro_lyot_stop_illumination.png", "Lyot Stop"),
     )
-    for other, fname, tab_lbl, other_name in specs:
+    pair_specs = (
+        (bright_sim, "DEFAULT (m=8) vs. BRIGHT (m=6)", "BRIGHT (m=6)"),
+        (slow_sim, "DEFAULT (1× Wind) vs. SLOW (0.05×)", "SLOW (0.05×)"),
+        (bright_slow_sim, "DEFAULT vs. BRIGHT-SLOW", "BRIGHT-SLOW (m=6, 0.05×)"),
+    )
+    valid_others: list[tuple[dict[str, object], str, str, set[str]]] = []
+    for other, tab_lbl, other_name in pair_specs:
         if not isinstance(other, dict) or not other.get("slug"):
             continue
-        oslug = str(other["slug"])
         ofigs = set(other.get("staged_figures") or []) if isinstance(other.get("staged_figures"), list) else set()
-        if fname not in dfigs or fname not in ofigs:
-            continue
+        if dfigs & ofigs:
+            valid_others.append((other, tab_lbl, other_name, ofigs))
+    if not valid_others:
+        return {}
+
+    # Include ONLY panels present across DEFAULT and ALL compared presets so every
+    # regime comparison renders the exact same figure layout pixel-for-pixel.
+    common_figs = set(dfigs)
+    for _, _, _, ofigs in valid_others:
+        common_figs &= ofigs
+
+    panels = [
+        {"file": fn, "label": plbl}
+        for fn, plbl in candidate_panels
+        if fn in common_figs
+    ]
+    if not panels:
+        return {}
+
+    pairs: list[dict[str, str]] = []
+    for other, tab_lbl, other_name, _ in valid_others:
+        oslug = str(other["slug"])
         ocmp = other.get("comparison") if isinstance(other.get("comparison"), dict) else {}
         owfe = f'{float(ocmp["wfe_nm"]):.1f} nm' if ocmp.get("wfe_nm") is not None else ""
         ocon = f'{float(ocmp["planet_contrast_3_10ld"]):.2e}' if ocmp.get("planet_contrast_3_10ld") is not None else ""
-        l_meta = ", ".join(x for x in (dwfe, dcon) if x)
         r_meta = ", ".join(x for x in (owfe, ocon) if x)
         pairs.append(
             {
                 "tab_label": tab_lbl,
-                "left_img": f"./{dslug}/{fname}",
-                "right_img": f"./{oslug}/{fname}",
-                "left_label": f"LEFT: DEFAULT ({l_meta})" if l_meta else "LEFT: DEFAULT",
+                "left_slug": f"./{dslug}",
+                "right_slug": f"./{oslug}",
+                "left_label": f"LEFT: DEFAULT ({d_meta})" if d_meta else "LEFT: DEFAULT",
                 "right_label": f"RIGHT: {other_name} ({r_meta})" if r_meta else f"RIGHT: {other_name}",
             }
         )
-    return pairs
+    return {"pairs": pairs, "panels": panels}
 
 
 def build_front_page_html(hierarchy: dict[str, object]) -> str:
@@ -385,9 +410,9 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
         section_id="interactive-optical-bench",
     )
 
-    # Inline Drag-to-Wipe Optical Comparator (built from real staged preset figures)
-    wipe_pairs = _build_wipe_pairs(default_sim, default_bright_sim, default_slow_sim, default_bright_slow_sim)
-    wipe_html = render_wipe_comparator_widget(wipe_pairs)
+    # Inline Drag-to-Wipe Optical Comparator (consistent panel across all compared presets)
+    wipe_cfg = _build_wipe_config(default_sim, default_bright_sim, default_slow_sim, default_bright_slow_sim)
+    wipe_html = render_wipe_comparator_widget(wipe_cfg)
 
     # Visual Technical Studies Gallery + Toggleable Compact Table (#tech-reports-table preserved!)
     vr_cards: list[str] = []

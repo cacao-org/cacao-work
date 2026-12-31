@@ -249,44 +249,81 @@ def render_optical_bench_widget(
 
 
 def render_wipe_comparator_widget(
-    pairs: list[dict[str, str]],
+    wipe_cfg: dict[str, object] | list[dict[str, str]],
     *,
     section_id: str = "optical-wipe-comparator",
     heading: str = "Before / After Optical Comparator (Drag to Wipe)",
-    lead: str = "Drag the handle left or right to compare real staged coronagraphic dark holes and long-exposure PSFs across observing regimes.",
+    lead: str = "Drag the handle left or right to compare identical pixel-aligned optical panels across observing regimes.",
 ) -> str:
-    """Render an inline draggable curtain before/after image comparator widget."""
-    if not pairs:
-        return ""
-    first = pairs[0]
-    tabs_html = "".join(
+    """Render an inline draggable curtain before/after comparator with consistent panel selector."""
+    if isinstance(wipe_cfg, list):
+        if not wipe_cfg:
+            return ""
+        pairs = wipe_cfg
+        panels: list[dict[str, str]] = []
+        first_left_img = pairs[0]["left_img"]
+        first_right_img = pairs[0]["right_img"]
+    else:
+        pairs = list(wipe_cfg.get("pairs") or [])  # type: ignore[arg-type]
+        panels = list(wipe_cfg.get("panels") or [])  # type: ignore[arg-type]
+        if not pairs or not panels:
+            return ""
+        first_file = panels[0]["file"]
+        first_left_img = f'{pairs[0]["left_slug"]}/{first_file}'
+        first_right_img = f'{pairs[0]["right_slug"]}/{first_file}'
+
+    first_pair = pairs[0]
+    pair_tabs_html = "".join(
         f'<button type="button" class="filter-chip{" active" if i == 0 else ""}" '
-        f'data-wipe-idx="{i}">{html.escape(p["tab_label"], quote=False)}</button>'
+        f'data-wipe-pair="{i}">{html.escape(str(p["tab_label"]), quote=False)}</button>'
         for i, p in enumerate(pairs)
     )
-    payload = safe_json_embed(pairs)
+    panel_bar_html = ""
+    if len(panels) >= 2:
+        panel_tabs_html = "".join(
+            f'<button type="button" class="filter-chip{" active" if i == 0 else ""}" '
+            f'data-wipe-panel="{i}">{html.escape(str(pl["label"]), quote=False)}</button>'
+            for i, pl in enumerate(panels)
+        )
+        panel_bar_html = (
+            '  <div class="wipe-controls-row">\n'
+            '    <div class="wipe-ctrl-group"><span class="wipe-ctrl-lbl">Regime:</span>'
+            f'<div class="filter-chip-row">{pair_tabs_html}</div></div>\n'
+            '    <div class="wipe-ctrl-group"><span class="wipe-ctrl-lbl">Panel:</span>'
+            f'<div class="filter-chip-row">{panel_tabs_html}</div></div>\n'
+            "  </div>\n"
+        )
+    else:
+        panel_bar_html = (
+            '  <div class="wipe-controls-row">\n'
+            '    <div class="wipe-ctrl-group"><span class="wipe-ctrl-lbl">Regime:</span>'
+            f'<div class="filter-chip-row">{pair_tabs_html}</div></div>\n'
+            "  </div>\n"
+        )
+
+    payload = safe_json_embed({"pairs": pairs, "panels": panels})
     return (
         f'<section class="wipe-card" id="{html.escape(section_id, quote=True)}" data-wipe-widget="1">\n'
         '  <div class="wipe-toolbar">\n'
         f'    <div><h2 style="margin:0;border:none;padding:0;">{html.escape(heading, quote=False)}</h2>'
         f'<p class="muted" style="margin:0.2rem 0 0;">{html.escape(lead, quote=False)}</p></div>\n'
-        f'    <div class="filter-chip-row">{tabs_html}</div>\n'
         "  </div>\n"
+        f"{panel_bar_html}"
         '  <div class="wipe-stage" data-wipe-stage="1" tabindex="0" '
         'aria-label="Draggable before/after optical image comparison slider">\n'
         '    <div class="wipe-layer">\n'
-        f'      <img data-wipe-right-img="1" src="{html.escape(first["right_img"], quote=True)}" '
-        f'alt="{html.escape(first["right_label"], quote=True)}" loading="lazy">\n'
+        f'      <img data-wipe-right-img="1" src="{html.escape(first_right_img, quote=True)}" '
+        f'alt="{html.escape(str(first_pair["right_label"]), quote=True)}" loading="lazy">\n'
         "    </div>\n"
         '    <div class="wipe-layer wipe-top" data-wipe-top="1">\n'
-        f'      <img data-wipe-left-img="1" src="{html.escape(first["left_img"], quote=True)}" '
-        f'alt="{html.escape(first["left_label"], quote=True)}" loading="lazy">\n'
+        f'      <img data-wipe-left-img="1" src="{html.escape(first_left_img, quote=True)}" '
+        f'alt="{html.escape(str(first_pair["left_label"]), quote=True)}" loading="lazy">\n'
         "    </div>\n"
         '    <div class="wipe-divider" data-wipe-divider="1">\n'
         '      <div class="wipe-handle" aria-hidden="true">&larr;&rarr;</div>\n'
         "    </div>\n"
-        f'    <span class="wipe-label left" data-wipe-left-lbl="1">{html.escape(first["left_label"], quote=False)}</span>\n'
-        f'    <span class="wipe-label right" data-wipe-right-lbl="1">{html.escape(first["right_label"], quote=False)}</span>\n'
+        f'    <span class="wipe-label left" data-wipe-left-lbl="1">{html.escape(str(first_pair["left_label"]), quote=False)}</span>\n'
+        f'    <span class="wipe-label right" data-wipe-right-lbl="1">{html.escape(str(first_pair["right_label"]), quote=False)}</span>\n'
         "  </div>\n"
         f'  <script type="application/json" data-wipe-data="1">{payload}</script>\n'
         "</section>"
