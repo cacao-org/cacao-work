@@ -115,13 +115,18 @@ PF_MGAIN_EXP2=""
 PF_BLEND_MODE="convex"
 MODALOPT="0"
 MODALOPT_ALPHA_MIN="0.85"
-MODALOPT_ALPHA_MAX="0.9995"
+MODALOPT_ALPHA_MAX="0.99998"
 MODALOPT_G_MIN="0.005"
 MODALOPT_G_MAX="0.80"
 MODALOPT_PF_MIX_MAX="0.98"
+MODALOPT_PF_MIX_MAX1=""
 MODALOPT_PF_MIX_MAX2=""
 MODALOPT_PF_PRIOR_W="0.0"
 MODALOPT_APPLY_PFMIX="1"
+MODALOPT_DC_UNCORR_MAX="0.0"
+MODALOPT_DC_UNCORR_MAX1=""
+MODALOPT_DC_UNCORR_MAX2=""
+MODALOPT_RV_GDC_SCALE="60.0"
 MODALOPT_TAU_FAST="3.0"
 MODALOPT_TAU_FAINT="15.0"
 CM1_BASIS="auto"
@@ -369,8 +374,14 @@ Options:
   --modalopt          Enable online coordinated (gain, leak, pfmix) autotuner
   --no-modalopt       Disable modalopt autotuner (overrides preset)
   --modalopt-alpha-min <f> Min leak multiplier bound for modalopt (default: ${MODALOPT_ALPHA_MIN})
+  --modalopt-alpha-max <f> Max leak multiplier bound for modalopt (default: ${MODALOPT_ALPHA_MAX})
+  --modalopt-dc-max <f>   Max asymptotic DC uncorrected frac (0=off, e.g. 0.01/0.03/0.10)
+  --modalopt-dc-max1 <f>  Stage-1 max DC uncorrected frac override
+  --modalopt-dc-max2 <f>  Stage-2 max DC uncorrected frac override
+  --modalopt-rv-gdc-scale <f> Fisher DC windup ceiling G0/kappa_m (def: ${MODALOPT_RV_GDC_SCALE})
   --modalopt-pf-mix-max <f> Stage-1/global max predictive mix mu (def: ${MODALOPT_PF_MIX_MAX})
-  --modalopt-pf-mix-max2 <f> Stage-2 max predictive mix mu (def: min(mu_max, 0.75))
+  --modalopt-pf-mix-max1 <f> Stage-1 max predictive mix mu override
+  --modalopt-pf-mix-max2 <f> Stage-2 max predictive mix mu (def: min(mu_max, 0.85))
   --modalopt-pf-prior <f> Faint-mode eofPFmat->IIR prior weight (def: ${MODALOPT_PF_PRIOR_W})
   --no-modalopt-pfmix Let modalopt tune (gain, leak) only without writing mPFmixfact
   --cm-basis <m>      Outer control mode basis: auto, wfs-orth, dm-kl, dm-fourier (def: ${CM1_BASIS})
@@ -451,7 +462,7 @@ Options:
   --dmmask-rmax2 <f>  Stage-2 active DM mask outer radius [act] for rim slaving (unset = auto)
   --dmmask-rmin <f>   Stage-1 active DM mask inner CO radius [act] for CO rim slaving (unset = auto)
   --no-dmmask-cobs-slave Disable harmonic central-obstruction & rim DM actuator slaving (default: ON)
-  --dmmask-spider-thr <f> Stage-1 radial dmmap/p75(r) threshold for harmonic spider slaving (0=off, def: ${DMMASK_SPIDER_THR})
+  --dmmask-spider-thr <f> Radial dmmap/p75(r) threshold for harmonic spider slaving (0=off, def: ${DMMASK_SPIDER_THR})
   --wfsmask-dilate <r> Stage-1 PyWFS mask dilation radius [pix] (default: ${WFSMASK_DILATE}, 0 = off)
   --wfsmask-dilate2 <r> Stage-2 PyWFS mask dilation radius [pix] (default: ${WFSMASK_DILATE2}, 0 = off)
   --pf-mix-tt <float> Stage-1 low-order (0..lo-1) predictive mix override [0..1]
@@ -683,6 +694,7 @@ apply_sim_preset() {
                   "${pname_upper}" == "DEFAULT-SLOW" || \
                   "${pname_upper}" == "DEFAULT-BRIGHT-SLOW" ]]; then
                 ENABLE_STAGE2="1"
+                DMMASK_SPIDER_THR="0.35"
                 WFS1_RECON="fft"
                 WFS2_RECON="fft"
                 PSOL_OG1=""
@@ -699,21 +711,26 @@ apply_sim_preset() {
                 PF_BLEND_MODE="parallel"
                 MODALOPT="1"
                 MODALOPT_ALPHA_MIN="0.75"
-                MODALOPT_ALPHA_MAX="0.9995"
+                MODALOPT_ALPHA_MAX="0.99998"
                 MODALOPT_G_MIN="0.005"
                 MODALOPT_G_MAX="0.80"
                 MODALOPT_PF_MIX_MAX="0.98"
+                MODALOPT_PF_MIX_MAX1=""
                 MODALOPT_PF_MIX_MAX2=""
                 MODALOPT_PF_PRIOR_W="0.0"
                 MODALOPT_APPLY_PFMIX="1"
+                MODALOPT_DC_UNCORR_MAX="0.10"
+                MODALOPT_DC_UNCORR_MAX1="0.03"
+                MODALOPT_DC_UNCORR_MAX2="0.10"
+                MODALOPT_RV_GDC_SCALE="60.0"
                 MODALOPT_TAU_FAST="3.0"
                 MODALOPT_TAU_FAINT="15.0"
                 ONLINE_OG1="1"
-                WALL_RATE="160"
+                WALL_RATE="120"
                 USER_WALL_RATE_SET="1"
                 PETAL_GOPT1="0.75"
                 PETAL_GOPT2="0.70"
-                FFT_THREADS="8"
+                FFT_THREADS="12"
                 FFT_HOTSTART="0"
                 FFT_REG_MODE="1"
                 FFT_LAM_NULL="0.55"
@@ -817,11 +834,11 @@ apply_sim_preset() {
                 PF_MGAIN_EXP="0.70"
                 PF_MGAIN_EXP2="0.44"
                 ONLINE_OG1="1"
-                WALL_RATE="160"
+                WALL_RATE="120"
                 USER_WALL_RATE_SET="1"
                 PETAL_GOPT1="0.75"
                 PETAL_GOPT2="0.70"
-                FFT_THREADS="8"
+                FFT_THREADS="12"
                 FFT_HOTSTART="0"
                 FFT_REG_MODE="1"
                 FFT_LAM_NULL="0.55"
@@ -974,7 +991,17 @@ while (( $# > 0 )); do
         --modalopt)        MODALOPT="1"; shift ;;
         --no-modalopt)     MODALOPT="0"; shift ;;
         --modalopt-alpha-min)  MODALOPT_ALPHA_MIN="$2"; shift 2 ;;
+        --modalopt-alpha-max)  MODALOPT_ALPHA_MAX="$2"; shift 2 ;;
+        --modalopt-dc-max)
+            MODALOPT_DC_UNCORR_MAX="$2"
+            MODALOPT_DC_UNCORR_MAX1=""
+            MODALOPT_DC_UNCORR_MAX2=""
+            shift 2 ;;
+        --modalopt-dc-max1)    MODALOPT_DC_UNCORR_MAX1="$2"; shift 2 ;;
+        --modalopt-dc-max2)    MODALOPT_DC_UNCORR_MAX2="$2"; shift 2 ;;
+        --modalopt-rv-gdc-scale) MODALOPT_RV_GDC_SCALE="$2"; shift 2 ;;
         --modalopt-pf-mix-max)  MODALOPT_PF_MIX_MAX="$2"; shift 2 ;;
+        --modalopt-pf-mix-max1) MODALOPT_PF_MIX_MAX1="$2"; shift 2 ;;
         --modalopt-pf-mix-max2) MODALOPT_PF_MIX_MAX2="$2"; shift 2 ;;
         --modalopt-pf-prior)    MODALOPT_PF_PRIOR_W="$2"; shift 2 ;;
         --no-modalopt-pfmix)   MODALOPT_APPLY_PFMIX="0"; shift ;;
@@ -1978,9 +2005,14 @@ if (( PETAL_CTRL )); then
          "alpha=${PETAL_ALPHA}, warmup=${PETAL_WARMUP}fr, th=${PETAL_TH_EVEN}/${PETAL_TH_SIGN}, at=${PETAL_ENABLE_AT})"
 fi
 if (( MODALOPT )); then
-    _mo_mu2_disp="${MODALOPT_PF_MIX_MAX2:-min(${MODALOPT_PF_MIX_MAX},0.75)}"
+    _mo_mu1_disp="${MODALOPT_PF_MIX_MAX1:-${MODALOPT_PF_MIX_MAX}}"
+    _mo_mu2_disp="${MODALOPT_PF_MIX_MAX2:-min(${MODALOPT_PF_MIX_MAX},0.85)}"
+    _mo_dc1_disp="${MODALOPT_DC_UNCORR_MAX1:-${MODALOPT_DC_UNCORR_MAX}}"
+    _mo_dc2_disp="${MODALOPT_DC_UNCORR_MAX2:-${MODALOPT_DC_UNCORR_MAX}}"
     echo "   Modal Opt   : Stage 1 & 2 online coordinated (g,a,mu) (pf_blend=${PF_BLEND_MODE}," \
-         "alpha_min=${MODALOPT_ALPHA_MIN}, mu_max=${MODALOPT_PF_MIX_MAX}/${_mo_mu2_disp}," \
+         "alpha=[${MODALOPT_ALPHA_MIN},${MODALOPT_ALPHA_MAX}]," \
+         "dc_max=${_mo_dc1_disp}/${_mo_dc2_disp}," \
+         "rv_gdc=${MODALOPT_RV_GDC_SCALE}, mu_max=${_mo_mu1_disp}/${_mo_mu2_disp}," \
          "apply_pfmix=${MODALOPT_APPLY_PFMIX})"
 fi
 echo "================================================================================"
@@ -2124,6 +2156,7 @@ fi
 STG1_MODALOPT_LAM_SLEW="0.0"
 STG1_MODALOPT_ALPHA_MAX="${MODALOPT_ALPHA_MAX}"
 STG1_MODALOPT_ALPHA_MAX_HI="${CACAO_MODALOPT_ALPHA_MAX_HI:-${_def_amax_hi}}"
+STG1_MODALOPT_DC_UNCORR_MAX="${MODALOPT_DC_UNCORR_MAX1:-${MODALOPT_DC_UNCORR_MAX}}"
 STG1_MODALOPT_PF_MIX_MAX="${MODALOPT_PF_MIX_MAX}"
 STG1_MODALOPT_LAM_DM="${CACAO_MODALOPT_LAM_DM:-0.004}"
 STG1_DMMASK_SPIDER_THR="${DMMASK_SPIDER_THR}"
@@ -2136,8 +2169,12 @@ if [[ -n "${DM1_PRESHAPER}" && -f "${DM1_PRESHAPER}" ]]; then
         STG1_MODALOPT_LAM_SLEW="0.0"
         STG1_MODALOPT_ALPHA_MAX="${MODALOPT_ALPHA_MAX}"
         STG1_MODALOPT_ALPHA_MAX_HI="${CACAO_MODALOPT_ALPHA_MAX_HI:-${_def_amax_hi}}"
-        STG1_MODALOPT_PF_MIX_MAX="$(awk -v m="${MODALOPT_PF_MIX_MAX}" \
-            'BEGIN { printf "%.3f", (m + 0 > 0.88 ? 0.88 : m + 0) }')"
+        if [[ -n "${MODALOPT_PF_MIX_MAX1}" ]]; then
+            STG1_MODALOPT_PF_MIX_MAX="${MODALOPT_PF_MIX_MAX1}"
+        else
+            STG1_MODALOPT_PF_MIX_MAX="$(awk -v m="${MODALOPT_PF_MIX_MAX}" \
+                'BEGIN { printf "%.3f", (m + 0 > 0.88 ? 0.88 : m + 0) }')"
+        fi
         STG1_MODALOPT_LAM_DM="${CACAO_MODALOPT_LAM_DM:-0.025}"
         STG1_DMCLIP_ACTSTREAM="dm01actual"
         STG1_DMCLIP_DEFSTREAM="dm01deficit"
@@ -2201,6 +2238,8 @@ CACAO_MODALOPT_ALPHA_MAX_HI="${STG1_MODALOPT_ALPHA_MAX_HI}" \
 CACAO_MODALOPT_G_MIN="${MODALOPT_G_MIN}" \
 CACAO_MODALOPT_G_MAX="${MODALOPT_G_MAX}" \
 CACAO_MODALOPT_LAM_DM="${STG1_MODALOPT_LAM_DM}" \
+CACAO_MODALOPT_RV_GDC_SCALE="${MODALOPT_RV_GDC_SCALE}" \
+CACAO_MODALOPT_DC_UNCORR_MAX="${STG1_MODALOPT_DC_UNCORR_MAX}" \
 CACAO_MODALOPT_PF_MIX_MAX="${STG1_MODALOPT_PF_MIX_MAX}" \
 CACAO_MODALOPT_PF_PRIOR_W="${MODALOPT_PF_PRIOR_W}" \
 CACAO_MODALOPT_APPLY_PFMIX="${MODALOPT_APPLY_PFMIX}" \
@@ -2259,11 +2298,12 @@ if [[ -n "${DM1_PRESHAPER}" && -f "${DM1_PRESHAPER}" ]]; then
 fi
 
 STG2_MODALOPT_ALPHA_MAX="${CACAO_STG2_MODALOPT_ALPHA_MAX:-${MODALOPT_ALPHA_MAX}}"
+STG2_MODALOPT_DC_UNCORR_MAX="${MODALOPT_DC_UNCORR_MAX2:-${MODALOPT_DC_UNCORR_MAX}}"
 if [[ -n "${MODALOPT_PF_MIX_MAX2}" ]]; then
     STG2_MODALOPT_PF_MIX_MAX="${MODALOPT_PF_MIX_MAX2}"
 else
     STG2_MODALOPT_PF_MIX_MAX="$(awk -v m="${MODALOPT_PF_MIX_MAX}" \
-        'BEGIN { printf "%.3f", (m + 0 > 0.75 ? 0.75 : m + 0) }')"
+        'BEGIN { printf "%.3f", (m + 0 > 0.85 ? 0.85 : m + 0) }')"
 fi
 STG2_MODALOPT_LAM_DM="0.025"
 
@@ -2294,6 +2334,8 @@ CACAO_MODALOPT_ALPHA_MAX="${STG2_MODALOPT_ALPHA_MAX}" \
 CACAO_MODALOPT_G_MIN="${MODALOPT_G_MIN}" \
 CACAO_MODALOPT_G_MAX="${MODALOPT_G_MAX}" \
 CACAO_MODALOPT_LAM_DM="${STG2_MODALOPT_LAM_DM}" \
+CACAO_MODALOPT_RV_GDC_SCALE="${MODALOPT_RV_GDC_SCALE}" \
+CACAO_MODALOPT_DC_UNCORR_MAX="${STG2_MODALOPT_DC_UNCORR_MAX}" \
 CACAO_MODALOPT_PF_MIX_MAX="${STG2_MODALOPT_PF_MIX_MAX}" \
 CACAO_MODALOPT_PF_PRIOR_W="${MODALOPT_PF_PRIOR_W}" \
 CACAO_MODALOPT_APPLY_PFMIX="${MODALOPT_APPLY_PFMIX}" \
@@ -2909,14 +2951,17 @@ if (( PREDICTIVE )); then
     sysmon.mark "testol_calib" "Closed-loop PSOL latency & optical gain calibration (testOL)"
     echo "[ao3k-scexao] Step 4c/7: Calibrating closed-loop PSOL latency & gain (testOL)..."
     if [[ "${BENCH_MODE}" == "fused" ]]; then
-        # Pace testOL at min(100 Hz, WALL_RATE) WFS2 wall-clock so 1 sub-tick (>=2.5 ms at 4x)
-        # exceeds Stage-2 cold-TURBO compute (~1.65 ms) and measured lag matches lockstep exact.
-        TOL_BASE_RATE="100.0"
+        # Pace testOL Stage 1 so 1 sub-tick exceeds Stage-1 compute (<=3 ms for FFT),
+        # matching closed-loop lockstep latency exactly regardless of CPU boost state.
+        TOL1_CAP="100.0"
+        [[ "${WFS1_RECON}" == "fft" ]] && TOL1_CAP="60.0"
+        TOL_BASE_RATE="${TOL1_CAP}"
         if (( USER_WALL_RATE_SET )); then
-            TOL_BASE_RATE="$(awk -v r="${WALL_RATE}" \
-                'BEGIN { printf "%.2f", (r < 100.0 ? r : 100.0) }')"
+            TOL_BASE_RATE="$(awk -v r="${WALL_RATE}" -v c="${TOL1_CAP}" \
+                'BEGIN { printf "%.2f", (r < c ? r : c) }')"
         fi
-        TOL_MASTER_RATE="$(awk -v r="${TOL_BASE_RATE}" -v k="${EFF_OV}" 'BEGIN { printf "%.2f", r * k }')"
+        TOL_MASTER_RATE="$(awk -v r="${TOL_BASE_RATE}" -v k="${EFF_OV}" \
+            'BEGIN { printf "%.2f", r * k }')"
         milk-fps-set -q \
             "csim_htsim.enable_fpcam=ON" \
             "csim_htsim.frame_rate=${TOL_MASTER_RATE}"
@@ -2944,6 +2989,19 @@ if (( PREDICTIVE )); then
     milk-stream-wait -q -t 30 "csim_wfs_vis+15"
 
     if (( ENABLE_STAGE2 )); then
+        if [[ "${BENCH_MODE}" == "fused" && "${WFS2_RECON}" == "fft" ]]; then
+            # Pace Stage-2 FFT testOL at <=30 Hz (8.33 ms/sub-tick at 4x) so osamp=2
+            # Stage-2 compute (<=6 ms) always finishes before sub-tick 0, matching
+            # aol2_dmC closed-loop lockstep with zero CPU-boost latency drift.
+            TOL2_BASE_RATE="30.0"
+            if (( USER_WALL_RATE_SET )); then
+                TOL2_BASE_RATE="$(awk -v r="${WALL_RATE}" \
+                    'BEGIN { printf "%.2f", (r < 30.0 ? r : 30.0) }')"
+            fi
+            TOL2_MASTER_RATE="$(awk -v r="${TOL2_BASE_RATE}" -v k="${EFF_OV}" \
+                'BEGIN { printf "%.2f", r * k }')"
+            @set "f.csim_htsim.frame_rate=${TOL2_MASTER_RATE}"
+        fi
         CACAO_LOOPROOTDIR="${STG2_ROOT}" "${LOOP_CTRL}" --stage 2 close "${GAIN2}"
         milk-stream-wait -q -t 30 "csim_wfs_vis+80"
         CACAO_LOOPROOTDIR="${STG2_ROOT}" CACAO_PF_MODE="${PF_MODE}" \
@@ -3446,6 +3504,17 @@ if (( ENABLE_STAGE2 )); then
         echo "[ao3k-scexao]   -> Stage-2 dynamic unmodulated-PyWFS bias comp ON (gain=${WFS_BIAS_GAIN}, ema=${WFS_BIAS_EMA}, zpo_ogtrack=${_zpo_ogtrack})"
     fi
     CACAO_LOOPROOTDIR="${STG2_ROOT}" "${LOOP_CTRL}" --stage 2 close "${GAIN2}"
+    if [[ "${BENCH_MODE}" == "fused" ]] && @exists "s.aol2_dmC"; then
+        # Switch closed-loop lockstep trigger from csim_wfs_vis to aol2_dmC so
+        # Stage-2 compute (wfs2cmodeval-2 -> mfilt-2 -> mvalC2dm-2) always finishes
+        # before the next turbulence frame starts, guaranteeing exact zero-drift lag.
+        milk-stream-wait -q -t 30 "aol2_dmC+5"
+        milk-fps-runstop -q csim_atmturb
+        milk-fps-wait -q -t 10 csim_atmturb >/dev/null 2>&1 || true
+        milk-fps-set -q "csim_atmturb.procinfo.triggersname=aol2_dmC"
+        milk-fps-runstart -q csim_atmturb
+        milk-stream-wait -q -t 30 "outarraypha+5" "aol2_dmC+5"
+    fi
     milk-stream-wait -q -t 30 "csim_wfs_vis+200"
     if [[ -n "${ZPO_OG}" ]]; then
         ZPO_SAFETY_EFF="0.95"
@@ -3537,11 +3606,14 @@ if (( PETAL_CTRL )) && @exists "s.aol1_petalM" && @exists "s.aol1_petalDM" && @e
     if @exists "s.dm01disp07"; then
         @calc "s.dm01disp07 = s.dm01disp07 * 0.0"
     fi
-    if (( ENABLE_STAGE2 )) && [[ "${WFS2_RECON}" == "fft" ]] && @exists "s.aol2_dmC"; then
-        # Nonlinear Fourier Stage-2 (pyWFSfft, g_opt~0.90) solves the 0.75 um Vernier wrap
-        # directly onto aol2_dmC (+1.02 waves in 50 ms, bg<=0.32, decoupled from Stage-3 dm02disp04).
-        # Pass use_v2=2 so petal_unwrap.calc enables the clean DM2 degraded-seeing Vernier branches.
-        sed 's/aol2_imWFS2/aol2_dmC/g' \
+    if (( ENABLE_STAGE2 )) && [[ "${WFS2_RECON}" == "fft" ]] && \
+       { @exists "s.dm02disp" || @exists "s.aol2_dmC"; }; then
+        # Read total physical DM2 command (dm02disp = aol2_dmC + aol3_dmC) so Stage-2 Vernier
+        # captures the full +1.00-wave step even under spider-trimmed STAGE2_NULL_PETALS=1
+        # while Stage-2 DM2 remains immune to +-k*lambda_Vis self-wrapping.
+        _v2_dm2="aol2_dmC"
+        @exists "s.dm02disp" && _v2_dm2="dm02disp"
+        sed "s/aol2_imWFS2/${_v2_dm2}/g" \
             "${CACAO_WORK_ROOT}/benches/ao3k_scexao/petal_unwrap.calc" > "${PETAL_CALC_LINK}"
         if (( PETAL_VERNIER )); then
             PETAL_V2_EFF="2"
@@ -3764,6 +3836,8 @@ if (( MODALOPT )); then
     CACAO_MODALOPT_G_MIN="${MODALOPT_G_MIN}" \
     CACAO_MODALOPT_G_MAX="${MODALOPT_G_MAX}" \
     CACAO_MODALOPT_LAM_DM="${STG1_MODALOPT_LAM_DM}" \
+    CACAO_MODALOPT_RV_GDC_SCALE="${MODALOPT_RV_GDC_SCALE}" \
+    CACAO_MODALOPT_DC_UNCORR_MAX="${STG1_MODALOPT_DC_UNCORR_MAX}" \
     CACAO_MODALOPT_PF_MIX_MAX="${STG1_MODALOPT_PF_MIX_MAX}" \
     CACAO_MODALOPT_PF_PRIOR_W="${MODALOPT_PF_PRIOR_W}" \
     CACAO_MODALOPT_APPLY_PFMIX="${MODALOPT_APPLY_PFMIX}" \
@@ -3782,6 +3856,8 @@ if (( MODALOPT )); then
         CACAO_MODALOPT_G_MIN="${MODALOPT_G_MIN}" \
         CACAO_MODALOPT_G_MAX="${MODALOPT_G_MAX}" \
         CACAO_MODALOPT_LAM_DM="${STG2_MODALOPT_LAM_DM}" \
+        CACAO_MODALOPT_RV_GDC_SCALE="${MODALOPT_RV_GDC_SCALE}" \
+        CACAO_MODALOPT_DC_UNCORR_MAX="${STG2_MODALOPT_DC_UNCORR_MAX}" \
         CACAO_MODALOPT_PF_MIX_MAX="${STG2_MODALOPT_PF_MIX_MAX}" \
         CACAO_MODALOPT_PF_PRIOR_W="${MODALOPT_PF_PRIOR_W}" \
         CACAO_MODALOPT_APPLY_PFMIX="${MODALOPT_APPLY_PFMIX}" \
@@ -5137,7 +5213,7 @@ PYEOF
              mo1_ah="f.modalopt-1.out.a_hi_med" mo1_mm="f.modalopt-1.out.mu_med" \
              mo1_ml="f.modalopt-1.out.mu_lo_med" mo1_mh="f.modalopt-1.out.mu_hi_med" \
              mo1_ge="f.modalopt-1.out.geff_med" mo1_bw="f.modalopt-1.out.bw_med_hz" \
-             mo1_dc="f.modalopt-1.out.dc_uncorr_med" \
+             mo1_dc="f.modalopt-1.out.dc_uncorr_med" mo1_dv="f.modalopt-1.out.dc_viol_cnt" \
              mo1_sn="f.modalopt-1.out.snr_med" mo1_tm="f.modalopt-1.out.tau_med_s" \
              mo1_ol="f.modalopt-1.out.ol_rms" mo1_pr="f.modalopt-1.out.pred_rms" \
              mo1_vr="f.modalopt-1.out.var_red_pct" mo1_ms="f.modalopt-1.out.solve_ms" \
@@ -5152,7 +5228,7 @@ PYEOF
              mo2_ah="f.modalopt-2.out.a_hi_med" mo2_mm="f.modalopt-2.out.mu_med" \
              mo2_ml="f.modalopt-2.out.mu_lo_med" mo2_mh="f.modalopt-2.out.mu_hi_med" \
              mo2_ge="f.modalopt-2.out.geff_med" mo2_bw="f.modalopt-2.out.bw_med_hz" \
-             mo2_dc="f.modalopt-2.out.dc_uncorr_med" \
+             mo2_dc="f.modalopt-2.out.dc_uncorr_med" mo2_dv="f.modalopt-2.out.dc_viol_cnt" \
              mo2_sn="f.modalopt-2.out.snr_med" mo2_tm="f.modalopt-2.out.tau_med_s" \
              mo2_ol="f.modalopt-2.out.ol_rms" mo2_pr="f.modalopt-2.out.pred_rms" \
              mo2_vr="f.modalopt-2.out.var_red_pct" mo2_ms="f.modalopt-2.out.solve_ms" \
@@ -5168,10 +5244,13 @@ PYEOF
   "g_max": ${MODALOPT_G_MAX},
   "pf_mix_max": ${MODALOPT_PF_MIX_MAX},
   "pf_mix_max2": ${STG2_MODALOPT_PF_MIX_MAX},
+  "dc_uncorr_max": ${MODALOPT_DC_UNCORR_MAX},
+  "rv_gdc_scale": ${MODALOPT_RV_GDC_SCALE},
   "pf_prior_w": ${MODALOPT_PF_PRIOR_W},
   "apply_pfmix": ${MODALOPT_APPLY_PFMIX},
   "stage1": {
     "alpha_max": ${STG1_MODALOPT_ALPHA_MAX},
+    "dc_uncorr_max": ${STG1_MODALOPT_DC_UNCORR_MAX},
     "pf_mix_max": ${STG1_MODALOPT_PF_MIX_MAX},
     "lam_dm": ${STG1_MODALOPT_LAM_DM},
     "n_updates": ${mo1_nu:-0},
@@ -5191,6 +5270,7 @@ PYEOF
     "geff_med": ${mo1_ge:-0},
     "bw_med_hz": ${mo1_bw:-0},
     "dc_uncorr_med": ${mo1_dc:-0},
+    "dc_viol_cnt": ${mo1_dv:-0},
     "snr_med": ${mo1_sn:-0},
     "tau_med_s": ${mo1_tm:-0},
     "ol_rms": ${mo1_ol:-0},
@@ -5200,6 +5280,7 @@ PYEOF
   },
   "stage2": {
     "alpha_max": ${STG2_MODALOPT_ALPHA_MAX},
+    "dc_uncorr_max": ${STG2_MODALOPT_DC_UNCORR_MAX},
     "pf_mix_max": ${STG2_MODALOPT_PF_MIX_MAX},
     "lam_dm": ${STG2_MODALOPT_LAM_DM},
     "n_updates": ${mo2_nu:-0},
@@ -5219,6 +5300,7 @@ PYEOF
     "geff_med": ${mo2_ge:-0},
     "bw_med_hz": ${mo2_bw:-0},
     "dc_uncorr_med": ${mo2_dc:-0},
+    "dc_viol_cnt": ${mo2_dv:-0},
     "snr_med": ${mo2_sn:-0},
     "tau_med_s": ${mo2_tm:-0},
     "ol_rms": ${mo2_ol:-0},
@@ -6221,7 +6303,13 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "pf_blend_mode=${PF_BLEND_MODE}" \
     "modalopt=${MODALOPT}" \
     "modalopt_alpha_min=${MODALOPT_ALPHA_MIN}" \
+    "modalopt_alpha_max=${MODALOPT_ALPHA_MAX}" \
+    "modalopt_dc_uncorr_max=${MODALOPT_DC_UNCORR_MAX}" \
+    "modalopt_dc_uncorr_max1=${STG1_MODALOPT_DC_UNCORR_MAX}" \
+    "modalopt_dc_uncorr_max2=${STG2_MODALOPT_DC_UNCORR_MAX}" \
+    "modalopt_rv_gdc_scale=${MODALOPT_RV_GDC_SCALE}" \
     "modalopt_pf_mix_max=${MODALOPT_PF_MIX_MAX}" \
+    "modalopt_pf_mix_max1=${STG1_MODALOPT_PF_MIX_MAX}" \
     "modalopt_pf_mix_max2=${STG2_MODALOPT_PF_MIX_MAX}" \
     "modalopt_pf_prior_w=${MODALOPT_PF_PRIOR_W}" \
     "modalopt_apply_pfmix=${MODALOPT_APPLY_PFMIX}" \

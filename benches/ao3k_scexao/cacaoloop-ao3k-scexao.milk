@@ -180,6 +180,7 @@ PF_ZOH_RIDGE="${CACAO_PF_ZOH_RIDGE:-}"
 PF_ZOH_DECAY="${CACAO_PF_ZOH_DECAY:-0.60}"
 DM1_OPD_PRESHAPED="${CACAO_DM1_OPD_PRESHAPED:-0}"
 MODALOPT_RV_GDC_SCALE="${CACAO_MODALOPT_RV_GDC_SCALE:-60.0}"
+MODALOPT_DC_UNCORR_MAX="${CACAO_MODALOPT_DC_UNCORR_MAX:-0.0}"
 PF_GRAM_HALFLIFE="${CACAO_PF_GRAM_HALFLIFE:-0}"
 PF_DM_KERNEL="${CACAO_PF_DM_KERNEL:-}"
 PF_WL_LAYERS="${CACAO_PF_WL_LAYERS:-}"
@@ -228,6 +229,7 @@ FFT_BENCH="${CACAO_FFT_BENCH:-}"
 FFT_PUP="${CACAO_FFT_PUP:-}"
 FFT_NTHREADS="${CACAO_FFT_NTHREADS:-6}"
 FFT_BASE_CPU="${CACAO_FFT_BASE_CPU:--1}"
+FFT_OSAMP="${CACAO_FFT_OSAMP:-0}"
 FFT_HOTSTART="${CACAO_FFT_HOTSTART:-2}"
 FFT_REG_MODE="${CACAO_FFT_REG_MODE:-0}"
 FFT_LAM_NULL="${CACAO_FFT_LAM_NULL:-0.35}"
@@ -299,17 +301,20 @@ DMMASK_SPIDER_THR="${CACAO_DMMASK_SPIDER_THR:-0.0}"
 DMMASK_NULL_PETALS="${CACAO_DMMASK_NULL_PETALS:-0}"
 DMMASK_PIN_PETALS="${CACAO_DMMASK_PIN_PETALS:-0}"
 WFSMASK_DILATE="${CACAO_WFSMASK_DILATE:-${DEF_WFSMASK_DILATE}}"
+DEF_LOOPLIMIT="1.0"
+(( N == 2 )) && DEF_LOOPLIMIT="0.35"
+LOOPLIMIT="${CACAO_LOOPLIMIT:-${DEF_LOOPLIMIT}}"
 DEF_LOOPLIMIT_TT=""
 (( N == 1 )) && DEF_LOOPLIMIT_TT="2.5"
 LOOPLIMIT_TT="${CACAO_LOOPLIMIT_TT:-${DEF_LOOPLIMIT_TT}}"
 DEF_DMCLIP_EN=0
 DEF_DMCLIP_MAX="16.0"
-DEF_DMCLIP_START="160"
+DEF_DMCLIP_START="5"
 if (( OWNS_DM )); then
     DEF_DMCLIP_EN=1
     if (( N == 2 )); then
-        DEF_DMCLIP_MAX="3.0"
-        DEF_DMCLIP_START="64"
+        DEF_DMCLIP_MAX="0.80"
+        DEF_DMCLIP_START="0"
     fi
 fi
 DMCLIP_ENABLE="${CACAO_DMCLIP_ENABLE:-${DEF_DMCLIP_EN}}"
@@ -700,7 +705,7 @@ mfilt-${N}.outmval                    = ${PFX}modevalDM
 mfilt-${N}.loopON                     = OFF
 mfilt-${N}.loopgain                   = ${GAIN}
 mfilt-${N}.loopmult                   = ${MULT}
-mfilt-${N}.looplimit                  = 1.0
+mfilt-${N}.looplimit                  = ${LOOPLIMIT}
 mfilt-${N}.comp.OLmodes               = ON
 mfilt-${N}.comp.WFSfact               = ${PSOL_WFSFACT}
 mfilt-${N}.comp.latencyhardwfr        = ${LAT_FR}
@@ -924,6 +929,8 @@ EOF
             "modalopt-${N}.alpha_max_hi=${MODALOPT_ALPHA_MAX_HI}" \
             "modalopt-${N}.lam_dm=${MODALOPT_LAM_DM}" \
             "modalopt-${N}.lam_slew=${MODALOPT_LAM_SLEW}" \
+            "modalopt-${N}.rv_gdc_scale=${MODALOPT_RV_GDC_SCALE}" \
+            "modalopt-${N}.dc_uncorr_max=${MODALOPT_DC_UNCORR_MAX}" \
             "modalopt-${N}.pf_mode=${PF_BLEND_MODE_INT}" \
             "modalopt-${N}.pf_mix_max=${MODALOPT_PF_MIX_MAX}" \
             "modalopt-${N}.pf_prior_w=${MODALOPT_PF_PRIOR_W}" \
@@ -1461,7 +1468,10 @@ if stg == 1:
 else:
     dm, wfs = cfg.get("dm.scexao", {}), cfg.get("pyrwfs.wfs_vis", {})
     lam, diam, ifc, k2, k4 = bf(wfs, "lambda_um", 0.75), bf(dm, "dm_diam", 0.9986413), bf(dm, "if_coupling", 0.15), 0.0, 0.0
-print(f"{lam:.6f} {bf(wfs, 'pup_sep', 0.50):.6f} {bf(wfs, 'fstop_frac', 0.45):.6f} {diam:.7f} {ifc:.6f} {k2:.6f} {k4:.6f}")
+nwf_sim = bf(cfg.get("bench", {}), "nwf", 256.0)
+ncam_wfs = bf(wfs, "ncam", 160.0 if stg == 1 else 120.0)
+fst_eff = min(0.50, bf(wfs, "fstop_frac", 0.45) * (2.0 * nwf_sim / max(ncam_wfs, 1.0)))
+print(f"{lam:.6f} {bf(wfs, 'pup_sep', 0.50):.6f} {fst_eff:.6f} {diam:.7f} {ifc:.6f} {k2:.6f} {k4:.6f}")
 PYEOF
         )
         local _wref_cal="../conf/wfsref_full.fits"
@@ -1483,6 +1493,7 @@ PYEOF
             ".seg_islands=1" \
             ".gain_cal=1" \
             ".null_islands=0" \
+            ".osamp=${FFT_OSAMP}" \
             ".fpsname=pywfsfftcal-${N}"
         milk-fps-rm -f -q --ignore-missing "wfs2cmodeval-${N}" >/dev/null 2>&1 || true
         milk-fps-init -q "wfs2cmodeval-${N}" cacao-fpsexec-pywfsfft >/dev/null
@@ -2697,6 +2708,7 @@ PYNF
         "modalopt-${N}.tau_fast=${MODALOPT_TAU_FAST}" \
         "modalopt-${N}.tau_faint=${MODALOPT_TAU_FAINT}" \
         "modalopt-${N}.rv_gdc_scale=${MODALOPT_RV_GDC_SCALE}" \
+        "modalopt-${N}.dc_uncorr_max=${MODALOPT_DC_UNCORR_MAX}" \
         "modalopt-${N}.apply_gain=ON" \
         "modalopt-${N}.apply_mult=ON" \
         "modalopt-${N}.apply_pfmix=${mopt_apf}" \

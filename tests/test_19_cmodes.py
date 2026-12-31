@@ -949,6 +949,46 @@ def test_trim_spider_mask_multi_island_generic(tmp_path: Path) -> None:
     kept_4_rot = _run_trim("4vane_rot90", np.rot90(pup_4, 1), np.rot90(dmmap_4, 1))
     assert np.array_equal(kept_4_rot, np.rot90(kept_4, 1)), "trim-spider-mask must be 90-deg rotation invariant"
 
+    # Case 2c: Opaque spider-centered actuators are trimmed even when dmmap > spider_thr
+    dmmap_4_hi = np.where(ctrl > 0.5, 1.0, 0.0)
+    dmmap_4_hi[spider_act] = 0.55  # above spider_thr=0.35 (simulates wide DM IF wing bleed)
+    dmmap_4_hi[ew_co_rim] = 0.20
+    kept_4_hi = _run_trim("4vane_opaque_hi", pup_4, dmmap_4_hi)
+    assert int((spider_act & (~kept_4_hi)).sum()) >= int(0.8 * spider_act.sum()), (
+        "Opaque spider-centered bridging actuators must be trimmed even when dmmap > spider_thr"
+    )
+    assert int((ew_co_rim & kept_4_hi).sum()) == int(ew_co_rim.sum()), (
+        "Single-island E/W CO-rim actuators must still be spared"
+    )
+
+    # Case 2d: Completely dark CO-interior actuators (pup_act < 0.06) on multi-island pupil
+    # are trimmed even when single-island, while lit CO-rim actuators remain spared.
+    ctrl_co = ((rr <= 13.5) & (rr >= 3.4)).astype(np.float32)
+    dark_co = (ctrl_co > 0.5) & (rr < 4.2) & (np.abs(dy_a) <= 1.2)
+    cm_p2 = tmp_path / "ctrl_darkco.fits"
+    dm_p2 = tmp_path / "dmmap_darkco.fits"
+    pu_p2 = tmp_path / "pup_darkco.fits"
+    out_p2 = tmp_path / "out_darkco.fits"
+    fits.writeto(cm_p2, ctrl_co, overwrite=True)
+    fits.writeto(dm_p2, np.where(ctrl_co > 0.5, 1.0, 0.0).astype(np.float32), overwrite=True)
+    fits.writeto(pu_p2, pup_4.astype(np.float32), overwrite=True)
+    subprocess.run(
+        [
+            sys.executable, str(helper), "trim-spider-mask",
+            "--ctrl-mask", str(cm_p2), "--dmmap", str(dm_p2),
+            "--spider-thr", "0.35", "--pup", str(pu_p2),
+            "--dm-diam", "0.96", "--out", str(out_p2),
+        ],
+        check=True,
+    )
+    kept_co = np.asarray(fits.getdata(out_p2), dtype=np.float64) > 0.5
+    assert int(dark_co.sum()) > 0 and int((dark_co & kept_co).sum()) == 0, (
+        "Completely dark CO-interior actuators (pup_act < 0.06) must be trimmed"
+    )
+    assert int((ew_co_rim & kept_co).sum()) == int(ew_co_rim.sum()), (
+        "Lit single-island CO-rim actuators must still be spared"
+    )
+
     # Case 3: 3-vane (120-deg) spider pupil -> spider vanes trimmed, single-island CO rim spared
     pup_3 = base_pup.copy()
     spider_3 = np.zeros_like(ctrl, dtype=bool)

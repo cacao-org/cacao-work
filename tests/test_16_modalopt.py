@@ -904,8 +904,13 @@ def _run_pf_lockstep_case(
     loopgain: float = 0.25,
     loopmult: float = 0.985,
     alpha_min: float = 0.85,
+    alpha_max: float = 0.9995,
+    dc_uncorr_max: float = 0.0,
+    rv_gdc_scale: float = 60.0,
     apply_pfmix: bool = True,
     recvar: np.ndarray | None = None,
+    recgain: np.ndarray | None = None,
+    limfrac: np.ndarray | None = None,
     pfmat: np.ndarray | None = None,
     pf_order: int = 8,
     pf_blocksize: int = 16,
@@ -929,14 +934,22 @@ def _run_pf_lockstep_case(
     if pf_enable:
         _create_f32_shm("aol0_modevalPF", n_mode, case_dir, env)
         _create_f32_shm("aol0_outPFstat", n_mode, case_dir, env)
-    if recvar is not None:
-        rv_fits = case_dir / "_rv.fits"
-        fits.writeto(rv_fits, recvar.astype(np.float32).reshape(1, n_mode), overwrite=True)
-        _run(
-            ["milk-FITS2shm", "--no-procinfo", "-n", "ldrv", "exec", str(rv_fits),
-             "@S:aol0_wfsRecVar"],
-            cwd=case_dir, env=env,
-        )
+    for arr, sname, fname, tag in (
+        (recvar, "aol0_wfsRecVar", "_rv.fits", "ldrv"),
+        (recgain, "aol0_wfsRecGain", "_rg.fits", "ldrg"),
+        (limfrac, "aol0_test_limfrac", "_lf.fits", "ldlf"),
+    ):
+        if arr is not None:
+            fp = case_dir / fname
+            fits.writeto(fp, arr.astype(np.float32).reshape(1, n_mode), overwrite=True)
+            _run(
+                ["milk-FITS2shm", "--no-procinfo", "-n", tag, "exec", str(fp), f"@S:{sname}"],
+                cwd=case_dir, env=env,
+            )
+            _run(
+                ["milk-shmimpoke", "--no-procinfo", "-n", f"pk{tag}", "exec", f"@S:{sname}"],
+                cwd=case_dir, env=env,
+            )
     if pfmat is not None:
         pfm_fits = case_dir / "_pfm.fits"
         fits.writeto(pfm_fits, pfmat.astype(np.float32), overwrite=True)
@@ -995,10 +1008,14 @@ def _run_pf_lockstep_case(
             f"modalopt-0.inpfstat={'aol0_outPFstat' if pf_enable else 'none'}",
             f"modalopt-0.inpfmat={'aol0_eofPFmat' if pfmat is not None else 'none'}",
             f"modalopt-0.inrecvar={'aol0_wfsRecVar' if recvar is not None else 'none'}",
+            f"modalopt-0.inrecgain={'aol0_wfsRecGain' if recgain is not None else 'none'}",
+            f"modalopt-0.inlimfrac={'aol0_test_limfrac' if limfrac is not None else 'none'}",
             f"modalopt-0.fs_hz={fs_hz}",
             f"modalopt-0.latency_fr={lat_fr}",
             f"modalopt-0.alpha_min={alpha_min}",
-            "modalopt-0.alpha_max=0.9995",
+            f"modalopt-0.alpha_max={alpha_max}",
+            f"modalopt-0.dc_uncorr_max={dc_uncorr_max}",
+            f"modalopt-0.rv_gdc_scale={rv_gdc_scale}",
             "modalopt-0.g_min=0.005",
             "modalopt-0.g_max=0.80",
             f"modalopt-0.pf_mode={pf_mode}",
@@ -1085,6 +1102,7 @@ def _run_pf_lockstep_case(
         out["geff_med"] = info.get("out.geff_med", 0.0)
         out["bw_med_hz"] = info.get("out.bw_med_hz", 0.0)
         out["dc_uncorr_med"] = info.get("out.dc_uncorr_med", 0.0)
+        out["dc_viol_cnt"] = info.get("out.dc_viol_cnt", 0.0)
         out["ring_cnt"] = info.get("out.ring_cnt", 0.0)
         out["solve_ms"] = info.get("out.solve_ms", 0.0)
 
@@ -1305,4 +1323,154 @@ def test_modalopt_coordinated_pf_parallel_beats_both_and_handles_stale_pf(shm_sa
         f"bw={np.median(coord['mopt_bw'][:8]):.1f}Hz, "
         f"dc={np.median(coord['mopt_dcuncorr'][:8])*100:.2f}%)"
     )
+
+
+def test_modalopt_dc_cap_and_uncontrollable_exceptions(shm_sandbox) -> None:
+    """Test 6: Enforce dc_uncorr_max at 10%, 3%, and 1% with joint (g, alpha, mu)
+    reoptimization, high Stage-2-like PF mixing, and exceptions only for genuinely
+    uncontrollable modes (high-kappa Fisher windup, near-blind recgain, active clipping)."""
+    _, work_dir, env = shm_sandbox
+    exe = _compile_c(MOPT_PF_LOCKSTEP_C, "mopt_pf_lockstep", work_dir, env)
+
+    n_mode = 48
+    tb_sz = 256
+    n_step = 3072
+    fs_hz = 1000.0
+    lat_fr = 2.40
+    phi, noise = _make_mixed_regime_signals(n_step, n_mode, fs_hz, seed=53)
+    rng = np.random.default_rng(77)
+
+    d_i = int(math.floor(lat_fr))
+    d_f = lat_fr - d_i
+    phi_fut = np.zeros_like(phi)
+    for k in range(n_step):
+        k0 = min(n_step - 1, k + d_i)
+        k1 = min(n_step - 1, k + d_i + 1)
+        phi_fut[k] = (1.0 - d_f) * phi[k0] + d_f * phi[k1]
+
+    pf_pred = np.zeros_like(phi)
+    pf_pred[:, :8] = (
+        0.88 * phi_fut[:, :8]
+        + rng.standard_normal((n_step, 8)).astype(np.float32) * 0.02
+    )
+    # Band B (8..23): Stage-2-like band-pass turbulence (near-zero DC) with good EOF
+    pf_pred[:, 8:24] = (
+        0.85 * phi_fut[:, 8:24]
+        + rng.standard_normal((n_step, 16)).astype(np.float32) * 0.03
+    )
+    # Band C (24..47): faint white-noise modes (overfitted PF should be rejected)
+    pf_pred[:, 24:] = rng.standard_normal((n_step, n_mode - 24)).astype(np.float32) * 0.12
+
+    pf_stat = np.ones((n_step, n_mode), dtype=np.float32)
+    mix_ones = np.full(n_step, 0.80, dtype=np.float32)
+
+    pf_ord, pf_blk, pf_dtail = 4, 16, 2
+    pfmat = np.zeros((n_mode, pf_ord * pf_blk + pf_dtail), dtype=np.float32)
+    for m in range(n_mode):
+        jl = m % pf_blk
+        pfmat[m, 0 * pf_blk + jl] = 1.60
+        pfmat[m, 1 * pf_blk + jl] = -0.82
+        pfmat[m, pf_ord * pf_blk + 0] = 0.10
+
+    # Uniform well-conditioned Fisher noise variance across all modes
+    rv_good = np.full(n_mode, 1.0e-4, dtype=np.float32)
+
+    # Part A: Sweep dc_uncorr_max = off, 10%, 3%, 1% on all-controllable modes
+    runs: dict[str, dict] = {}
+    for tag, cap in (("off", 0.0), ("10pct", 0.10), ("3pct", 0.03), ("1pct", 0.01)):
+        runs[tag] = _run_pf_lockstep_case(
+            work_dir / f"dc_{tag}", env, exe, phi, noise, pf_pred, pf_stat, mix_ones,
+            lat_fr=lat_fr, tb_sz=tb_sz, fs_hz=fs_hz, pf_enable=True, pf_mode=1,
+            pf_mixcoeff=1.0, enable_modalopt=True, alpha_min=0.80, alpha_max=0.99998,
+            dc_uncorr_max=cap, rv_gdc_scale=250.0, apply_pfmix=True, recvar=rv_good,
+            pfmat=pfmat, pf_order=pf_ord, pf_blocksize=pf_blk,
+        )
+        dc = runs[tag]["mopt_dcuncorr"]
+        mu = runs[tag]["mopt_pfmix"]
+        g = runs[tag]["mopt_gain"]
+        a = runs[tag]["mopt_mult"]
+        print(
+            f"\n[Test 6A {tag}] mu_B={np.median(mu[8:24]):.3f} "
+            f"g_C={np.median(g[24:]):.4f} a_C={np.median(a[24:]):.5f} "
+            f"dc_C={np.median(dc[24:])*100:.2f}% max_dc={np.max(dc)*100:.2f}% "
+            f"viol={int(runs[tag]['dc_viol_cnt'])}"
+        )
+
+    # Unconstrained faint Band C naturally chooses strong leak (>20% DC uncorrected),
+    # while Stage-2-like Band B retains high PF mixing (>0.65).
+    assert float(np.median(runs["off"]["mopt_pfmix"][8:24])) > 0.65
+    assert float(np.median(runs["off"]["mopt_dcuncorr"][24:])) > 0.20
+
+    # Capped runs strictly enforce dc_uncorr_max across all controllable modes (0 violations)
+    # and preserve high Stage-2-like PF mixing on Band B.
+    for tag, cap in (("10pct", 0.10), ("3pct", 0.03), ("1pct", 0.01)):
+        r = runs[tag]
+        assert int(r["dc_viol_cnt"]) == 0, f"{tag}: unexpected DC violations {r['dc_viol_cnt']}"
+        assert float(np.max(r["mopt_dcuncorr"])) <= cap + 0.0025, (
+            f"{tag}: max |S(0)|={np.max(r['mopt_dcuncorr']):.4f} exceeds cap {cap:.4f}"
+        )
+        assert float(np.median(r["mopt_pfmix"][8:24])) > 0.65, (
+            f"{tag}: Band-B PF mixing collapsed to {np.median(r['mopt_pfmix'][8:24]):.3f}"
+        )
+    # Monotonic DC leak reduction & leak alpha increase on Band C
+    assert (
+        float(np.median(runs["1pct"]["mopt_dcuncorr"][24:]))
+        < float(np.median(runs["3pct"]["mopt_dcuncorr"][24:]))
+        < float(np.median(runs["10pct"]["mopt_dcuncorr"][24:]))
+        < float(np.median(runs["off"]["mopt_dcuncorr"][24:]))
+    )
+    assert (
+        float(np.median(runs["1pct"]["mopt_mult"][24:]))
+        > float(np.median(runs["3pct"]["mopt_mult"][24:]))
+        > float(np.median(runs["10pct"]["mopt_mult"][24:]))
+        > float(np.median(runs["off"]["mopt_mult"][24:]))
+    )
+
+    # Part B: Tight 1% DC cap with three genuinely uncontrollable mode groups injected:
+    #   32..35: ill-conditioned Fisher recvar (25x -> kappa=5 -> gdc_max=12 -> floor 7.7%)
+    #   36..39: near-blind reconstructor transfer (wfsRecGain=0.15 < 0.30)
+    #   40..43: active DM stroke clipping (mlimitcntfrac=0.25 > clip_thresh)
+    rv_bad = rv_good.copy()
+    rv_bad[32:36] = 25.0e-4
+    rg_bad = np.ones(n_mode, dtype=np.float32)
+    rg_bad[36:40] = 0.15
+    lf_bad = np.zeros(n_mode, dtype=np.float32)
+    lf_bad[40:44] = 0.25
+
+    exc = _run_pf_lockstep_case(
+        work_dir / "dc_1pct_exc", env, exe, phi, noise, pf_pred, pf_stat, mix_ones,
+        lat_fr=lat_fr, tb_sz=tb_sz, fs_hz=fs_hz, pf_enable=True, pf_mode=1,
+        pf_mixcoeff=1.0, enable_modalopt=True, alpha_min=0.80, alpha_max=0.99998,
+        dc_uncorr_max=0.01, rv_gdc_scale=60.0, apply_pfmix=True,
+        recvar=rv_bad, recgain=rg_bad, limfrac=lf_bad,
+        pfmat=pfmat, pf_order=pf_ord, pf_blocksize=pf_blk,
+    )
+    dc_e = exc["mopt_dcuncorr"]
+    ctrl_mask = np.ones(n_mode, dtype=bool)
+    ctrl_mask[32:44] = False
+    print(
+        f"\n[Test 6B exc@1%] ctrl_max={np.max(dc_e[ctrl_mask])*100:.2f}% "
+        f"rv_exc={np.median(dc_e[32:36])*100:.2f}% "
+        f"rg_exc={np.median(dc_e[36:40])*100:.2f}% "
+        f"clip_exc={np.median(dc_e[40:44])*100:.2f}% "
+        f"viol={int(exc['dc_viol_cnt'])}"
+    )
+    # Controllable modes must STILL obey the 1% cap
+    assert float(np.max(dc_e[ctrl_mask])) <= 0.0125, (
+        f"Controllable mode broke 1% cap: max={np.max(dc_e[ctrl_mask]):.4f}"
+    )
+    # Genuinely uncontrollable modes are excused to break 1%
+    assert float(np.min(dc_e[32:36])) > 0.05, (
+        f"High-kappa Fisher modes should respect ~7.7% floor, got {dc_e[32:36]}"
+    )
+    assert float(np.median(dc_e[36:40])) > 0.05, (
+        f"Near-blind recgain modes should relax DC cap, got {dc_e[36:40]}"
+    )
+    assert float(np.median(dc_e[40:44])) > 0.05, (
+        f"Actively clipped modes should relax DC cap, got {dc_e[40:44]}"
+    )
+    assert 10 <= int(exc["dc_viol_cnt"]) <= 12, (
+        f"Expected 10..12 excused violations, got {exc['dc_viol_cnt']}"
+    )
+
 

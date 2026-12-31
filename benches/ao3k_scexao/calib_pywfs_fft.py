@@ -208,6 +208,7 @@ def calibrate_stage(
     gain_cal_enable: bool = True,
     null_petals: bool = False,
     opd_preshaped: bool = False,
+    osamp: int = 0,
 ) -> dict[str, object]:
     """Run full Fourier reconstructor calibration for Stage 1 (AO3k) or Stage 2 (SCExAO)."""
     t0 = time.time()
@@ -248,7 +249,11 @@ def calibrate_stage(
         raise ValueError(f"Unsupported stage {stage}; expected 1 or 2")
 
     pup_sep = bfloat(wfs_sec, "pup_sep", 0.50)
-    fstop_frac = bfloat(wfs_sec, "fstop_frac", 0.45)
+    # Physical focal stop lives on the simulator optical FFT grid (2 * nwf), not n_cam;
+    # scale to detector FFT units and clamp at 0.50 (full detector Nyquist band).
+    nwf_sim = bfloat(bench.get("bench", {}), "nwf", 256.0)
+    fstop_sim = bfloat(wfs_sec, "fstop_frac", 0.45)
+    fstop_frac = min(0.50, fstop_sim * (2.0 * nwf_sim / float(n_cam)))
 
     pup256 = np.asarray(fits.getdata(pup_path), dtype=np.float64)
     wfsref_full_p = conf_dir / "wfsref_full.fits"
@@ -277,7 +282,10 @@ def calibrate_stage(
         qid[q_w] = 3
         return qid
 
-    n_f = n_cam
+    if osamp not in (1, 2):
+        osamp = 2 if (pup256.shape[0] >= n_cam and n_cam <= 128) else 1
+
+    n_f = osamp * n_cam
     n_wf_f = n_f // 2
     pad_f = (n_f - n_wf_f) // 2
     pup_f = bin_2d_exact(pup256, n_wf_f)
@@ -292,34 +300,43 @@ def calibrate_stage(
     )
     n_pup_f = int(np.sum(pm_f_act))
 
+    def _ew_to_cam(ew: np.ndarray) -> np.ndarray:
+        i_opt = ew.real**2 + ew.imag**2
+        return i_opt.reshape(n_cam, 2, n_cam, 2).sum(axis=(1, 3)) if osamp == 2 else i_opt
+
     M_f = build_pyramid_mask(n_f, pup_sep=pup_sep, fstop_frac=fstop_frac)
     E0_f = np.zeros((n_f, n_f), dtype=np.complex128)
     E0_f[pad_f : pad_f + n_wf_f, pad_f : pad_f + n_wf_f] = pup_f
     Ew0_f = np.fft.ifft2(np.fft.fft2(E0_f) * M_f)
-    I0_f_raw = Ew0_f.real**2 + Ew0_f.imag**2
-    I0_f_unit = I0_f_raw / max(float(np.sum(I0_f_raw)), 1e-18)
-    # Calibrate flat-field pixel gain pg_f so pg_f * |Ew0_f|^2 == wr_full (unit total flux)
-    ratio_f = np.clip(wr_full / np.maximum(I0_f_unit, 1e-7), 0.5, 2.0)
-    pg_f = ratio_f / max(float(np.sum(I0_f_raw)), 1e-18)
-    pg_f /= max(float(np.sum(pg_f * I0_f_raw)), 1e-18)
-    I0_f_cal = pg_f * I0_f_raw
-    corr_flat_f = float(np.corrcoef(I0_f_cal.ravel(), wr_full.ravel())[0, 1])
+    I0_f_raw = _ew_to_cam(Ew0_f)
+    sum_i0f = max(float(np.sum(I0_f_raw)), 1e-18)
+    I0_f_unit = I0_f_raw / sum_i0f
+    # Regularized multiplicative flat-field pg_f + additive flat-WF diffraction floor i_bg_f
+    n_pup_cam = max(float(n_pup_f) / float(osamp * osamp), 1.0)
+    i0_typ_f = 1.0 / (4.0 * n_pup_cam)
+    reg_f = 0.5 * i0_typ_f
+    ratio_f = np.clip((wr_full + reg_f) / (I0_f_unit + reg_f), 0.5, 1.5)
+    pg_f = ratio_f / sum_i0f
+    I0_f_mult = pg_f * I0_f_raw
+    i_bg_f = wr_full - I0_f_mult
+    I0_f_cal = wr_full.copy()
+    corr_flat_f = float(np.corrcoef(I0_f_mult.ravel(), wr_full.ravel())[0, 1])
 
     # Calibrate 4-fold symmetrized incoherent / super-Nyquist PyWFS halo template I_inc
     # (average intensity of random uniform[-pi, pi] phase screens propagated through M_f)
     rng_inc = np.random.default_rng(202601 + stage)
-    I_inc_f = np.zeros((n_f, n_f), dtype=np.float64)
+    I_inc_f = np.zeros((n_cam, n_cam), dtype=np.float64)
     E_inc = np.zeros((n_f, n_f), dtype=np.complex128)
     for _ in range(64):
         ph_r = rng_inc.uniform(-math.pi, math.pi, (n_wf_f, n_wf_f))
         E_inc.fill(0.0)
         E_inc[pad_f : pad_f + n_wf_f, pad_f : pad_f + n_wf_f] = pup_f * np.exp(1j * ph_r)
         Ew_r = np.fft.ifft2(np.fft.fft2(E_inc) * M_f)
-        I_inc_f += pg_f * (Ew_r.real**2 + Ew_r.imag**2)
+        I_inc_f += pg_f * _ew_to_cam(Ew_r)
     I_inc_f = 0.25 * (I_inc_f + I_inc_f[::-1, :] + I_inc_f[:, ::-1] + I_inc_f[::-1, ::-1])
     I_inc_f /= max(float(np.sum(I_inc_f)), 1e-18)
 
-    # Coarse 2x2 binned operator
+    # Coarse operator (1:1 camera when osamp==2; 2x2 binned camera when osamp==1)
     n_c = n_f // 2
     n_wf_c = n_c // 2
     pad_c = (n_c - n_wf_c) // 2
@@ -332,18 +349,22 @@ def calibrate_stage(
         | (pm_c_int.astype(np.uint8) << 1)
         | ((qid_c & 0x07) << 2)
     )
-    wr_c = wr_full.reshape(n_c, 2, n_c, 2).sum(axis=(1, 3))
+    wr_c = wr_full.copy() if n_c == n_cam else wr_full.reshape(n_c, 2, n_c, 2).sum(axis=(1, 3))
     wr_c /= max(float(np.sum(wr_c)), 1e-18)
     M_c = build_pyramid_mask(n_c, pup_sep=pup_sep, fstop_frac=fstop_frac)
     E0_c = np.zeros((n_c, n_c), dtype=np.complex128)
     E0_c[pad_c : pad_c + n_wf_c, pad_c : pad_c + n_wf_c] = pup_c
     Ew0_c = np.fft.ifft2(np.fft.fft2(E0_c) * M_c)
     I0_c_raw = Ew0_c.real**2 + Ew0_c.imag**2
-    I0_c_unit = I0_c_raw / max(float(np.sum(I0_c_raw)), 1e-18)
-    ratio_c = np.clip(wr_c / np.maximum(I0_c_unit, 1e-7), 0.5, 2.0)
-    pg_c = ratio_c / max(float(np.sum(I0_c_raw)), 1e-18)
-    pg_c /= max(float(np.sum(pg_c * I0_c_raw)), 1e-18)
-    corr_flat_c = float(np.corrcoef((pg_c * I0_c_raw).ravel(), wr_c.ravel())[0, 1])
+    sum_i0c = max(float(np.sum(I0_c_raw)), 1e-18)
+    I0_c_unit = I0_c_raw / sum_i0c
+    i0_typ_c = 1.0 / (4.0 * max(int(np.sum(pm_c_act)), 1))
+    reg_c = 0.5 * i0_typ_c
+    ratio_c = np.clip((wr_c + reg_c) / (I0_c_unit + reg_c), 0.5, 1.5)
+    pg_c = ratio_c / sum_i0c
+    I0_c_mult = pg_c * I0_c_raw
+    i_bg_c = wr_c - I0_c_mult
+    corr_flat_c = float(np.corrcoef(I0_c_mult.ravel(), wr_c.ravel())[0, 1])
 
     # Exact DM-mode -> pupil phase basis B [n_pup_f, n_mode] (rad per +1 um DM mode)
     G, solve_plate = build_dm_to_wf_operator(
@@ -449,7 +470,9 @@ def calibrate_stage(
             dE_buf.fill(0.0)
             dE_buf[pad_f : pad_f + n_wf_f, pad_f : pad_f + n_wf_f] = 1j * pup_f * phi_m
             dEw = np.fft.ifft2(np.fft.fft2(dE_buf) * M_f)
-            dI = 2.0 * pg_f * np.real(np.conj(Ew0_f) * dEw) / max(norm_wm, 1e-18)
+            di_opt = np.real(np.conj(Ew0_f) * dEw)
+            di_cam = di_opt.reshape(n_cam, 2, n_cam, 2).sum(axis=(1, 3)) if osamp == 2 else di_opt
+            dI = 2.0 * pg_f * di_cam / max(norm_wm, 1e-18)
             dI -= float(np.sum(dI * wm)) * (I0_f_cal / max(norm_wm, 1e-18))
             a = (dI * wm).ravel()
             b = (cm_wfs[m] * wm).ravel()
@@ -491,15 +514,19 @@ def calibrate_stage(
     fits.writeto(out_dir / "mfoc_re_f.fits", M_f.real.astype(np.float32), overwrite=True)
     fits.writeto(out_dir / "mfoc_im_f.fits", M_f.imag.astype(np.float32), overwrite=True)
     fits.writeto(out_dir / "pg_f.fits", pg_f.astype(np.float32), overwrite=True)
+    fits.writeto(out_dir / "i_bg_f.fits", i_bg_f.astype(np.float32), overwrite=True)
     fits.writeto(out_dir / "i_inc_f.fits", I_inc_f.astype(np.float32), overwrite=True)
 
-    I_inc_c = I_inc_f.reshape(n_c, 2, n_c, 2).sum(axis=(1, 3))
+    I_inc_c = (
+        I_inc_f.copy() if n_c == n_cam else I_inc_f.reshape(n_c, 2, n_c, 2).sum(axis=(1, 3))
+    )
     I_inc_c /= max(float(np.sum(I_inc_c)), 1e-18)
     fits.writeto(out_dir / "pup_amp_c.fits", pup_c.astype(np.float32), overwrite=True)
     fits.writeto(out_dir / "pup_mask_c.fits", mask_c_u8, overwrite=True)
     fits.writeto(out_dir / "mfoc_re_c.fits", M_c.real.astype(np.float32), overwrite=True)
     fits.writeto(out_dir / "mfoc_im_c.fits", M_c.imag.astype(np.float32), overwrite=True)
     fits.writeto(out_dir / "pg_c.fits", pg_c.astype(np.float32), overwrite=True)
+    fits.writeto(out_dir / "i_bg_c.fits", i_bg_c.astype(np.float32), overwrite=True)
     fits.writeto(out_dir / "i_inc_c.fits", I_inc_c.astype(np.float32), overwrite=True)
 
     # Save P (n_mode, n_pup_f) and B.T (n_mode, n_pup_f) as float32 FITS
@@ -509,6 +536,8 @@ def calibrate_stage(
     dt = time.time() - t0
     meta = {
         "stage": stage,
+        "n_cam": n_cam,
+        "osamp": osamp,
         "n_fft_f": n_f,
         "n_wf_f": n_wf_f,
         "n_pup_f": n_pup_f,
@@ -553,6 +582,7 @@ def main() -> None:
     ap.add_argument("--no-gain-cal", action="store_true")
     ap.add_argument("--null-petals", action="store_true")
     ap.add_argument("--opd-preshaped", action="store_true")
+    ap.add_argument("--osamp", type=int, default=0, choices=(0, 1, 2))
     args = ap.parse_args()
     calibrate_stage(
         stage=args.stage,
@@ -564,6 +594,7 @@ def main() -> None:
         gain_cal_enable=(not args.no_gain_cal),
         null_petals=bool(args.null_petals),
         opd_preshaped=bool(args.opd_preshaped),
+        osamp=int(args.osamp),
     )
 
 
