@@ -4119,6 +4119,11 @@ if (( PREDICTIVE )); then
             PF_LEAK2_EFF="1.0"
             PF_LEAK2_START="0"
         fi
+        _s2_n_prior="${PF_S2_N_PRIOR:-$( (( PF_TRANS )) && echo "${PF_N_PRIOR}" || echo "0.0" )}"
+        _s2_up_bw="${PF_S2_UP_BW_HZ:-$( (( PF_TRANS )) && echo "45.0" || echo "0.0" )}"
+        _s2_up_lat="$(awk -v l="${tol1_lat:-2.5}" -v r="${WFS1_RATE:-1000}" \
+            'BEGIN { printf "%.3f", 1000.0 * l / r }')"
+        _s2_up_shm="${PF_S2_UP_BW_STREAM-$( (( PF_TRANS && MODALOPT )) && echo "aol1_mopt_bw" )}"
         CACAO_LOOPROOTDIR="${STG2_ROOT}" \
         CACAO_PF_MODE="${PF_MODE}" \
         CACAO_PF_BLOCKSIZE="${PF_BLOCKSIZE}" \
@@ -4153,7 +4158,10 @@ if (( PREDICTIVE )); then
         CACAO_PF_PUP_DIAM="7.95" \
         CACAO_PF_DM_DX="0.1656" \
         CACAO_PF_FRATE_HZ="2000.0" \
-        CACAO_PF_N_PRIOR="$( (( PF_TRANS )) && echo "${PF_N_PRIOR}" || echo "0.0" )" \
+        CACAO_PF_N_PRIOR="${_s2_n_prior}" \
+        CACAO_PF_UP_BW_HZ="${_s2_up_bw}" \
+        CACAO_PF_UP_LAT_MS="${_s2_up_lat}" \
+        CACAO_PF_UP_BW_STREAM="${_s2_up_shm}" \
         CACAO_PF_BLEND_MODE="${PF_BLEND_MODE}" \
         CACAO_MODALOPT_ENABLE="${MODALOPT}" \
         CACAO_MODALOPT_APPLY_PFMIX="${MODALOPT_APPLY_PFMIX}" \

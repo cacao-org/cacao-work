@@ -858,3 +858,364 @@ milk-fps-rm -f -q mk_{tag}
     assert vr_bd > 35.0, (
         f"Expected OOS N_prior ladder to protect against wrong wind layers, got {vr_bd:.2f}%"
     )
+
+
+def test_22_6_trans_multirate_velocity_prediction(shm_sandbox):
+    """22.6: trans_mode multi-rate velocity solve + applyEOFPF exactness & zero-DC."""
+    _shm_dir, work_dir, env = shm_sandbox
+    n_modes = 36
+    p_ord = 12
+    k_sp = 24
+    nsl = 128
+
+    mask, dm_cube, m_mat = _make_spider_pupil_and_modes(24, n_modes)
+    fits.writeto(work_dir / "dmmodes.fits", dm_cube, overwrite=True)
+    fits.writeto(work_dir / "dmmask.fits", mask, overwrite=True)
+
+    # Multi-layer moving frozen flow + large static DC offset (+3.0 on every mode)
+    a_l1 = _sim_frozen_flow_modes(mask, m_mat, nsl * 6, 0.20, -0.06, noise_std=0.0, seed=61)
+    a_l2 = _sim_frozen_flow_modes(mask, m_mat, nsl * 6, -0.10, 0.24, noise_std=0.0, seed=62)
+    a_clean = (0.78 * a_l1 + 0.62 * a_l2).astype(np.float64)
+    rng_s = np.random.default_rng(60)
+    a_tot = (a_clean + 3.0 + 0.015 * rng_s.standard_normal(a_clean.shape)).astype(np.float32)
+
+    for i in range(6):
+        sl = a_tot[i * nsl : (i + 1) * nsl]
+        fits.writeto(work_dir / f"v{i}.fits", sl, overwrite=True)
+
+    # Pure static + white noise dataset to verify James-Stein zeroes noise-only velocity
+    rng = np.random.default_rng(63)
+    a_noise = (2.5 + 0.05 * rng.standard_normal((nsl * 5, n_modes))).astype(np.float32)
+    for i in range(5):
+        fits.writeto(work_dir / f"vn{i}.fits", a_noise[i * nsl : (i + 1) * nsl], overwrite=True)
+
+    # Feed 40 test frames through live applyEOFPF with mr_enable=ON
+    test_frames = a_tot[-40:]
+    for idx in range(len(test_frames)):
+        fits.writeto(
+            work_dir / f"tf{idx}.fits",
+            test_frames[idx].reshape(1, n_modes).astype(np.float32),
+            overwrite=True,
+        )
+
+    cmd = f"""
+{_COPY_INPLACE_FN}
+milk-FITS2shm --no-procinfo -n lv0 exec v0.fits @S:ol_v >/dev/null
+milk-fps-init -q mk_v cacao-fpsexec-cacaopc-mkEOFPF
+milk-fps-set -q \\
+    mk_v.inbuff=ol_v \\
+    mk_v.outPF=pf_v \\
+    mk_v.PForder={p_ord} \\
+    mk_v.diagorder={p_ord} \\
+    mk_v.blocksize=16 \\
+    mk_v.PFlatency=2.0 \\
+    mk_v.NBtrain=2048 \\
+    mk_v.diagminsamples=64 \\
+    mk_v.minsamples=128 \\
+    mk_v.updateperiod=1 \\
+    mk_v.reglambda=1e-2 \\
+    mk_v.zoh_ridge=ON \\
+    mk_v.gram_halflife=4096 \\
+    mk_v.dmmodes=dmmodes.fits \\
+    mk_v.trans_dmmask=dmmask.fits \\
+    mk_v.n_prior=0.0 \\
+    mk_v.trans_mode=ON \\
+    mk_v.trans_k={k_sp} \\
+    mk_v.trans_nlo=0 \\
+    mk_v.mr_enable=ON \\
+    mk_v.mr_vel_reg_mult=2.5 \\
+    mk_v.mr_vel_maxnorm2=1.0 \\
+    mk_v.procinfo.triggermode=3 \\
+    mk_v.procinfo.triggersname=ol_v \\
+    mk_v.procinfo.loopcntMax=-1
+milk-fps-runstart -q mk_v
+milk-stream-wait -q -t 20 pf_v_trans && sleep 0.15
+for i in 0 1 2 3 4; do
+    copy_inplace "v${{i}}.fits" "tv_${{i}}" ol_v
+    sleep 0.18
+done
+sleep 0.2
+milk-fps-info mk_v > mk_v.info
+milk-fps-runstop -q mk_v
+milk-fps-wait -q -t 10 mk_v
+milk-fpsexec-iofits-saveFITS --no-procinfo -n sv_p exec pf_v "!pf_v.fits" >/dev/null
+milk-fpsexec-iofits-saveFITS --no-procinfo -n sv_v exec pf_v_vel "!pf_v_vel.fits" >/dev/null
+milk-fpsexec-iofits-saveFITS --no-procinfo -n sv_t exec pf_v_trans "!pf_v_trans.fits" >/dev/null
+milk-fps-rm -f -q mk_v
+
+# Verify live applyEOFPF in trans_mode + mr_enable=ON
+milk-FITS2shm --no-procinfo -n ltf0 exec tf0.fits @S:in_v >/dev/null
+milk-fps-init -q ap_v cacao-fpsexec-cacaopc-applyEOFPF
+milk-fps-set -q \\
+    ap_v.indata=in_v \\
+    ap_v.PFmat=pf_v \\
+    ap_v.outdata=out_v \\
+    ap_v.outPFstat=stat_v \\
+    ap_v.PForder={p_ord} \\
+    ap_v.diagorder={p_ord} \\
+    ap_v.blocksize=16 \\
+    ap_v.trans_mode=ON \\
+    ap_v.mr_enable=ON \\
+    ap_v.nthreads=2 \\
+    ap_v.procinfo.triggermode=3 \\
+    ap_v.procinfo.triggersname=in_v \\
+    ap_v.procinfo.loopcntMax=-1
+milk-fps-runstart -q ap_v
+sleep 0.15
+for idx in $(seq 0 39); do
+    copy_inplace "tf${{idx}}.fits" "tfi_${{idx}}" in_v
+    sleep 0.015
+done
+sleep 0.10
+milk-fpsexec-iofits-saveFITS --no-procinfo -n sv_ov exec out_v_vel "!out_v_vel.fits" >/dev/null
+milk-fps-runstop -q ap_v
+milk-fps-wait -q -t 10 ap_v
+milk-fps-rm -f -q ap_v
+
+# Verify pure white-noise + static offset yields James-Stein shrunken velocity
+milk-FITS2shm --no-procinfo -n lvn0 exec vn0.fits @S:ol_vn >/dev/null
+milk-fps-init -q mk_vn cacao-fpsexec-cacaopc-mkEOFPF
+milk-fps-set -q \\
+    mk_vn.inbuff=ol_vn \\
+    mk_vn.outPF=pf_vn \\
+    mk_vn.PForder={p_ord} \\
+    mk_vn.diagorder={p_ord} \\
+    mk_vn.blocksize=16 \\
+    mk_vn.PFlatency=2.0 \\
+    mk_vn.NBtrain=2048 \\
+    mk_vn.diagminsamples=64 \\
+    mk_vn.minsamples=128 \\
+    mk_vn.updateperiod=1 \\
+    mk_vn.reglambda=1e-2 \\
+    mk_vn.dmmodes=dmmodes.fits \\
+    mk_vn.trans_dmmask=dmmask.fits \\
+    mk_vn.n_prior=0.0 \\
+    mk_vn.oos_guard=OFF \\
+    mk_vn.trans_mode=ON \\
+    mk_vn.trans_k={k_sp} \\
+    mk_vn.trans_nlo=0 \\
+    mk_vn.mr_enable=ON \\
+    mk_vn.procinfo.triggermode=3 \\
+    mk_vn.procinfo.triggersname=ol_vn \\
+    mk_vn.procinfo.loopcntMax=-1
+milk-fps-runstart -q mk_vn
+milk-stream-wait -q -t 20 pf_vn_trans && sleep 0.15
+for i in 0 1 2 3 4; do
+    copy_inplace "vn${{i}}.fits" "tvn_${{i}}" ol_vn
+    sleep 0.18
+done
+sleep 0.2
+milk-fps-runstop -q mk_vn
+milk-fps-wait -q -t 10 mk_vn
+milk-fpsexec-iofits-saveFITS --no-procinfo -n sv_vn exec pf_vn_vel "!pf_vn_vel.fits" >/dev/null
+milk-fps-rm -f -q mk_vn
+"""
+    _run(cmd, env, work_dir, timeout=90)
+
+    info_v = _parse_fps_info((work_dir / "mk_v.info").read_text(encoding="utf-8"))
+    pf_vel = fits.getdata(work_dir / "pf_v_vel.fits")
+    ops = fits.getdata(work_dir / "pf_v_trans.fits")
+    out_vel = fits.getdata(work_dir / "out_v_vel.fits").reshape(-1)
+    pf_vn = fits.getdata(work_dir / "pf_vn_vel.fits")
+
+    assert info_v[".out.trans_active"] == 1.0
+    assert info_v[".out.eof_active"] == 2.0
+    assert info_v[".out.mr_vel_rms"] > 0.0
+    assert pf_vel.shape == (n_modes, 3 * p_ord)
+    assert np.all(np.isfinite(pf_vel))
+    assert float(np.linalg.norm(pf_vel)) > 0.1
+
+    # Exact zero DC gain on all 3 channels (Self, Dx, Dy)
+    dc_s = np.max(np.abs(np.sum(pf_vel[:, :p_ord], axis=1)))
+    dc_x = np.max(np.abs(np.sum(pf_vel[:, p_ord : 2 * p_ord], axis=1)))
+    dc_y = np.max(np.abs(np.sum(pf_vel[:, 2 * p_ord : 3 * p_ord], axis=1)))
+    assert dc_s < 1e-5 and dc_x < 1e-5 and dc_y < 1e-5, (
+        f"Expected exact zero DC on velocity channels, got ({dc_s:.2e}, {dc_x:.2e}, {dc_y:.2e})"
+    )
+
+    # Exact float32 match between applyEOFPF live out_v_vel and Python reference on final frame
+    gx_tf, gy_tf = _apply_sparse_trans_py(ops, test_frames)
+    ref_vel = np.zeros(n_modes, dtype=np.float64)
+    t_last = len(test_frames) - 1
+    for k in range(p_ord):
+        ref_vel += (
+            pf_vel[:, k] * test_frames[t_last - k]
+            + pf_vel[:, p_ord + k] * gx_tf[t_last - k]
+            + pf_vel[:, 2 * p_ord + k] * gy_tf[t_last - k]
+        )
+    max_err = float(np.max(np.abs(out_vel - ref_vel)))
+    assert max_err < 1e-4, f"applyEOFPF trans velocity mismatch: max_err={max_err:.3e}"
+
+    # Verify held-out OOS velocity prediction R^2 against noiseless ground-truth velocity
+    sl_oos = a_tot[5 * nsl : 6 * nsl]
+    sl_clean = a_clean[5 * nsl : 6 * nsl]
+    gx_o, gy_o = _apply_sparse_trans_py(ops, sl_oos)
+    y_true, y_pred = [], []
+    for t in range(p_ord - 1, len(sl_oos) - 4):
+        pred_t = np.zeros(n_modes, dtype=np.float64)
+        for k in range(p_ord):
+            pred_t += (
+                pf_vel[:, k] * sl_oos[t - k]
+                + pf_vel[:, p_ord + k] * gx_o[t - k]
+                + pf_vel[:, 2 * p_ord + k] * gy_o[t - k]
+            )
+        # Centered noiseless derivative target at t + lat (lat = 2.0)
+        true_t = 0.5 * (sl_clean[t + 3] - sl_clean[t + 1])
+        y_true.append(true_t)
+        y_pred.append(pred_t)
+    yt = np.asarray(y_true)
+    yp = np.asarray(y_pred)
+    r2_vel = 1.0 - float(np.sum((yt - yp) ** 2) / np.sum(yt**2))
+    noise_rms = float(np.sqrt(np.mean(pf_vn**2)))
+    sig_rms = float(np.sqrt(np.mean(pf_vel**2)))
+    print(
+        f"\n[22.6 Trans Multi-Rate Vel] OOS vel R^2={100*r2_vel:.1f}% | "
+        f"max_err={max_err:.2e} | dc_max={max(dc_s, dc_x, dc_y):.2e} | "
+        f"noise_w_rms={noise_rms:.4f} vs sig_w_rms={sig_rms:.4f}"
+    )
+    assert r2_vel > 0.80, f"Expected strong OOS velocity R^2 (>80%), got {100*r2_vel:.1f}%"
+    assert noise_rms < 0.05 * sig_rms, (
+        f"Expected James-Stein to suppress noise-only velocity ({noise_rms:.4f} vs {sig_rms:.4f})"
+    )
+
+
+def test_22_7_stage2_residual_psd_phys_prior(shm_sandbox):
+    """22.7: Stage-2 residual-PSD wind-anchored prior (|S_1(f.v)|^2) & live up_bw_stream."""
+    _shm_dir, work_dir, env = shm_sandbox
+    n_modes = 36
+    p_ord = 12
+    k_sp = 24
+    nsl = 128
+    dm_dx = 0.1656
+    frate_hz = 2000.0
+    up_bw = 50.0
+    up_lat_ms = 2.5
+
+    mask, dm_cube, m_mat = _make_spider_pupil_and_modes(24, n_modes)
+    fits.writeto(work_dir / "dmmodes.fits", dm_cube, overwrite=True)
+    fits.writeto(work_dir / "dmmask.fits", mask, overwrite=True)
+
+    # Simulate 2-layer frozen-flow atmosphere at 2 kHz, then pass through a closed-loop
+    # Stage-1 integrator (f_c ~ 50 Hz, delay = 5 frames = 2.5 ms @ 2 kHz) to form Stage-2 PSOL.
+    n_total = nsl * 6 + 64
+    vx1_act, vy1_act = 0.065, -0.025  # ~21.5, -8.3 m/s at 2 kHz, dx=0.1656 m
+    vx2_act, vy2_act = -0.035, 0.055  # ~-11.6, +18.2 m/s
+    a_l1 = _sim_frozen_flow_modes(mask, m_mat, n_total, vx1_act, vy1_act, noise_std=0.0, seed=71)
+    a_l2 = _sim_frozen_flow_modes(mask, m_mat, n_total, vx2_act, vy2_act, noise_std=0.0, seed=72)
+    a_atm = (0.78 * a_l1 + 0.62 * a_l2).astype(np.float64)
+
+    # Stage-1 1 kHz-equivalent leaky integrator with 2.5 ms (5 ticks @ 2 kHz) delay
+    g_s1 = 2.0 * np.pi * up_bw / frate_hz  # ~0.157 per 2 kHz tick -> 50 Hz crossover
+    dm1 = np.zeros((n_total, n_modes), dtype=np.float64)
+    res1 = np.zeros((n_total, n_modes), dtype=np.float64)
+    d_ticks = 5
+    for t in range(n_total):
+        res1[t] = a_atm[t] - (dm1[t - d_ticks] if t >= d_ticks else 0.0)
+        if t + 1 < n_total:
+            dm1[t + 1] = 0.995 * dm1[t] + g_s1 * res1[t]
+
+    rng = np.random.default_rng(73)
+    res_std = float(np.sqrt(np.mean(res1[64:] ** 2)))
+    a_s2 = (res1[64:] + 0.25 * res_std * rng.standard_normal((nsl * 6, n_modes))).astype(np.float32)
+    for i in range(6):
+        fits.writeto(work_dir / f"r{i}.fits", a_s2[i * nsl : (i + 1) * nsl], overwrite=True)
+
+    wl = np.zeros((8, 16), dtype=np.float32)
+    for idx, (vx_a, vy_a, frac) in enumerate(
+        [(vx1_act, vy1_act, 0.61), (vx2_act, vy2_act, 0.39)]
+    ):
+        wl[idx, 0] = float(vx_a * dm_dx * frate_hz)
+        wl[idx, 1] = float(vy_a * dm_dx * frate_hz)
+        wl[idx, 5] = float(frac)
+        wl[idx, 8] = float(frac)
+        wl[idx, 15] = 1.0
+    fits.writeto(work_dir / "wl_s2.fits", wl, overwrite=True)
+
+    # Optional live modalopt bandwidth stream (median = 50.0 Hz)
+    bw_vec = np.full((1, n_modes), up_bw, dtype=np.float32)
+    fits.writeto(work_dir / "up_bw.fits", bw_vec, overwrite=True)
+
+    infos: dict[str, dict[str, float]] = {}
+    for tag, n_prior, bw_hz, bw_shm in (
+        ("noprior", 0.0, 0.0, ""),
+        ("raw_vk", 1024.0, 0.0, ""),
+        ("res_psd", 1024.0, up_bw, ""),
+        ("live_bw", 1024.0, 0.0, "up_bw_shm"),
+    ):
+        bw_load = (
+            f"milk-FITS2shm --no-procinfo -n lbw_{tag} exec up_bw.fits @S:{bw_shm} >/dev/null"
+            if bw_shm
+            else ""
+        )
+        bw_set = f"mk_{tag}.up_bw_stream={bw_shm}" if bw_shm else ""
+        cmd = f"""
+{_COPY_INPLACE_FN}
+{bw_load}
+milk-FITS2shm --no-procinfo -n lwl_{tag} exec wl_s2.fits @S:wl_{tag} >/dev/null
+milk-FITS2shm --no-procinfo -n lol_{tag} exec r0.fits @S:ol_{tag} >/dev/null
+milk-fps-init -q mk_{tag} cacao-fpsexec-cacaopc-mkEOFPF
+milk-fps-set -q \\
+    mk_{tag}.inbuff=ol_{tag} \\
+    mk_{tag}.outPF=pf_{tag} \\
+    mk_{tag}.PForder={p_ord} \\
+    mk_{tag}.diagorder={p_ord} \\
+    mk_{tag}.blocksize=16 \\
+    mk_{tag}.PFlatency=2.1 \\
+    mk_{tag}.NBtrain=2048 \\
+    mk_{tag}.diagminsamples=64 \\
+    mk_{tag}.minsamples=128 \\
+    mk_{tag}.updateperiod=1 \\
+    mk_{tag}.reglambda=2e-2 \\
+    mk_{tag}.zoh_ridge=ON \\
+    mk_{tag}.zoh_decay=0.60 \\
+    mk_{tag}.gram_halflife=4096 \\
+    mk_{tag}.dmmodes=dmmodes.fits \\
+    mk_{tag}.trans_dmmask=dmmask.fits \\
+    mk_{tag}.dm_dx={dm_dx} \\
+    mk_{tag}.frate_hz={frate_hz} \\
+    mk_{tag}.n_prior={n_prior} \\
+    mk_{tag}.up_bw_hz={bw_hz} \\
+    mk_{tag}.up_lat_ms={up_lat_ms} \\
+    mk_{tag}.wl_layers=wl_{tag} \\
+    mk_{tag}.trans_mode=ON \\
+    mk_{tag}.trans_k={k_sp} \\
+    mk_{tag}.trans_nlo=0 \\
+    mk_{tag}.procinfo.triggermode=3 \\
+    mk_{tag}.procinfo.triggersname=ol_{tag} \\
+    mk_{tag}.procinfo.loopcntMax=-1 {bw_set}
+milk-fps-runstart -q mk_{tag}
+milk-stream-wait -q -t 20 pf_{tag}_trans && sleep 0.15
+for i in 0 1 2; do
+    copy_inplace "r${{i}}.fits" "tr_{tag}_${{i}}" "ol_{tag}"
+    sleep 0.25
+done
+sleep 0.25
+milk-fps-info mk_{tag} > mk_{tag}.info
+milk-fps-runstop -q mk_{tag}
+milk-fps-wait -q -t 15 mk_{tag}
+milk-fps-rm -f -q mk_{tag}
+"""
+        _run(cmd, env, work_dir, timeout=90)
+        infos[tag] = _parse_fps_info((work_dir / f"mk_{tag}.info").read_text(encoding="utf-8"))
+
+    vr_no = infos["noprior"][".out.var_red_oos_pct"]
+    vr_vk = infos["raw_vk"][".out.var_red_oos_pct"]
+    vr_rs = infos["res_psd"][".out.var_red_oos_pct"]
+    vr_lb = infos["live_bw"][".out.var_red_oos_pct"]
+    print(
+        f"\n[22.7 Stage-2 Residual-PSD Prior] cold-start N=256: "
+        f"no_prior={vr_no:.2f}% | raw_vK={vr_vk:.2f}% | "
+        f"res_PSD={vr_rs:.2f}% (Np={infos['res_psd']['.out.n_prior_eff']:.0f}) | "
+        f"live_bw_SHM={vr_lb:.2f}% (Np={infos['live_bw']['.out.n_prior_eff']:.0f})"
+    )
+    assert infos["res_psd"][".out.phys_active"] == 1.0
+    assert infos["live_bw"][".out.phys_active"] == 1.0
+    assert abs(vr_rs - vr_lb) < 0.25, (
+        f"Expected live up_bw_stream ({vr_lb:.2f}%) to match explicit up_bw_hz ({vr_rs:.2f}%)"
+    )
+    assert vr_rs > vr_no + 1.0, (
+        f"Expected Stage-2 res-PSD prior ({vr_rs:.2f}%) to beat no_prior ({vr_no:.2f}%)"
+    )
+    assert vr_rs > vr_vk + 1.5, (
+        f"Expected Stage-2 res-PSD prior ({vr_rs:.2f}%) to beat raw von Karman ({vr_vk:.2f}%)"
+    )

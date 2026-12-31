@@ -194,6 +194,9 @@ PF_DM_DX="${CACAO_PF_DM_DX:-0.0}"
 PF_FRATE_HZ="${CACAO_PF_FRATE_HZ:-1000.0}"
 PF_N_PRIOR="${CACAO_PF_N_PRIOR:-1024.0}"
 PF_WL_SWITCH_DECAY="${CACAO_PF_WL_SWITCH_DECAY:-0.20}"
+PF_UP_BW_HZ="${CACAO_PF_UP_BW_HZ:-0.0}"
+PF_UP_LAT_MS="${CACAO_PF_UP_LAT_MS:-2.5}"
+PF_UP_BW_STREAM="${CACAO_PF_UP_BW_STREAM:-}"
 PF_REGIME_KMAX="${CACAO_PF_REGIME_KMAX:-0}"
 PF_REGIME_KAPPA="${CACAO_PF_REGIME_KAPPA:-0.10}"
 PF_REGIME_BW="${CACAO_PF_REGIME_BW:-3.0}"
@@ -2596,7 +2599,12 @@ EOF
             if [[ -f "${ROOTDIR}/conf/dmmask.fits" ]]; then
                 milk-fps-set -q "${PF_MK_UNIT}.trans_dmmask=../conf/dmmask.fits"
             fi
-            milk-fps-set -q "${PF_MK_UNIT}.trans_ops=../conf/pf_trans_ops.fits"
+            milk-fps-set -q "${PF_MK_UNIT}.trans_ops=../conf/pf_trans_ops.fits" \
+                "${PF_MK_UNIT}.up_bw_hz=${PF_UP_BW_HZ}" \
+                "${PF_MK_UNIT}.up_lat_ms=${PF_UP_LAT_MS}"
+            if [[ -n "${PF_UP_BW_STREAM}" ]]; then
+                milk-fps-set -q "${PF_MK_UNIT}.up_bw_stream=${PF_UP_BW_STREAM}"
+            fi
         fi
         if [[ "${PF_MR_ENABLE}" == "ON" ]]; then
             milk-fps-set -q \
@@ -2622,6 +2630,7 @@ EOF
         if (( SELFLEARN_ENABLE )); then
             milk-fps-set -q \
                 "${PF_APP_UNIT}.outdata=${PFX}modevalPF_eof" \
+                "${PF_APP_UNIT}.outdata_vel=${PFX}modevalPF_vel" \
                 "${PF_APP_UNIT}.outPFstat=${PFX}outPFstat_eof"
         fi
         OPENBLAS_NUM_THREADS="${PF_MKTHREADS}" OMP_NUM_THREADS="${PF_MKTHREADS}" \
