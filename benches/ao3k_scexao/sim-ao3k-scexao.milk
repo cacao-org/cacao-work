@@ -100,6 +100,10 @@ PF_REG="0.005"
 PF_REG2=""
 PF_MAXNORM2=""
 PF_DIFF_BASIS="0"
+PF_TRANS="0"
+PF_TRANS_K="64"
+PF_TRANS_NLO="16"
+PF_TRANS_LO_PERP="15.0"
 PF_DIFF_NMODE="0"
 PF_DIFF_ORDER="0"
 PF_DIFF_REG="0.05"
@@ -356,6 +360,11 @@ Options:
   --predictive        Enable PSOL predictive control on Stage 1 (AO3k) & Stage 2 (SCExAO)
   --pf-mode <ar|eof>  Predictive filter type: ar (diag) or eof (block cross-mode, def: ${PF_MODE})
   --pf-blocksize <n>  Cross-mode EOF coupled block size B (default: ${PF_BLOCKSIZE})
+  --pf-trans          Enable block-free [Self,Dx,Dy] translation-basis EOF
+  --no-pf-trans       Disable translation-basis EOF (use block-EOF)
+  --pf-trans-k <n>    Sparse top-K nonzeros per row in (Dx,Dy) (default: ${PF_TRANS_K})
+  --pf-trans-nlo <n>  Coupled low-order core size in trans mode (default: ${PF_TRANS_NLO})
+  --pf-trans-lo-perp <f> Non-translational low-order ridge mult (def: ${PF_TRANS_LO_PERP})
   --pf-mix <float>    Predictive control mixing coefficient (default: ${PF_MIX})
   --pf-mix1 <float>   Stage-1 AO3k predictive mixing coefficient (default: --pf-mix)
   --pf-mix2 <float>   Stage-2 SCExAO predictive mixing coefficient (default: --pf-mix)
@@ -706,6 +715,12 @@ apply_sim_preset() {
                 MGAIN_TT="1.08"
                 PF_MIX="1.0"
                 PF_MIX2="1.0"
+                PF_TRANS="1"
+                PF_TRANS_K="64"
+                PF_TRANS_NLO="16"
+                PF_TRANS_LO_PERP="15.0"
+                PF_REG="0.015"
+                PF_REG2="0.02"
                 PF_MGAIN_EXP="0.70"
                 PF_MGAIN_EXP2="0.44"
                 PF_BLEND_MODE="parallel"
@@ -1095,6 +1110,11 @@ while (( $# > 0 )); do
         --pf-lo-nmode)        PF_LO_NMODE="$2"; shift 2 ;;
         --pf-diff-basis)      PF_DIFF_BASIS="1"; shift ;;
         --no-pf-diff-basis)   PF_DIFF_BASIS="0"; shift ;;
+        --pf-trans)           PF_TRANS="1"; shift ;;
+        --no-pf-trans)        PF_TRANS="0"; shift ;;
+        --pf-trans-k)         PF_TRANS_K="$2"; shift 2 ;;
+        --pf-trans-nlo)       PF_TRANS_NLO="$2"; shift 2 ;;
+        --pf-trans-lo-perp)   PF_TRANS_LO_PERP="$2"; shift 2 ;;
         --pf-diff-nmode)      PF_DIFF_NMODE="$2"; shift 2 ;;
         --pf-diff-order)      PF_DIFF_ORDER="$2"; shift 2 ;;
         --pf-diff-reg)        PF_DIFF_REG="$2"; shift 2 ;;
@@ -1982,8 +2002,14 @@ fi
 
 if (( PREDICTIVE )); then
     if [[ "${PF_MODE}" == "eof" ]]; then
-        echo "   Control Law : PSOL Cross-Mode Block-EOF(B=${PF_BLOCKSIZE}, P=${PF_ORDER})" \
-             "(mix=${PF_MIX}, reg1=${PF_REG}, reg2=${PF_REG2}, warmup=${PF_WARMUP_SEC}s)"
+        if (( PF_TRANS )); then
+            echo "   Control Law : PSOL Translation-Basis EOF([Self,Dx,Dy]," \
+                 "K=${PF_TRANS_K}, Nlo=${PF_TRANS_NLO}, P=${PF_ORDER})" \
+                 "(mix=${PF_MIX}, reg1=${PF_REG}, reg2=${PF_REG2}, warmup=${PF_WARMUP_SEC}s)"
+        else
+            echo "   Control Law : PSOL Cross-Mode Block-EOF(B=${PF_BLOCKSIZE}, P=${PF_ORDER})" \
+                 "(mix=${PF_MIX}, reg1=${PF_REG}, reg2=${PF_REG2}, warmup=${PF_WARMUP_SEC}s)"
+        fi
     else
         echo "   Control Law : PSOL AR(${PF_ORDER}) Predictive Control" \
              "(mix=${PF_MIX}, reg=${PF_REG}, mgain_exp=${PF_MGAIN_EXP}, warmup=${PF_WARMUP_SEC}s)"
@@ -2220,6 +2246,10 @@ CACAO_PF_ORDER="${PF_ORDER}" \
 CACAO_PF_REG="${PF_REG}" \
 CACAO_PF_MAXNORM2="${PF_MAXNORM2}" \
 CACAO_PF_DIFF_BASIS="${PF_DIFF_BASIS}" \
+CACAO_PF_TRANS="${PF_TRANS}" \
+CACAO_PF_TRANS_K="${PF_TRANS_K}" \
+CACAO_PF_TRANS_NLO="${PF_TRANS_NLO}" \
+CACAO_PF_TRANS_LO_PERP="${PF_TRANS_LO_PERP}" \
 CACAO_PF_DIFF_NMODE="${PF_DIFF_NMODE}" \
 CACAO_PF_DIFF_ORDER="${PF_DIFF_ORDER}" \
 CACAO_PF_DIFF_REG="${PF_DIFF_REG}" \
@@ -2322,6 +2352,10 @@ CACAO_PF_MODE="${PF_MODE}" \
 CACAO_PF_BLOCKSIZE="${PF_BLOCKSIZE}" \
 CACAO_PF_ORDER="${PF_ORDER}" \
 CACAO_PF_DIFF_BASIS="${PF_DIFF_BASIS}" \
+CACAO_PF_TRANS="${PF_TRANS}" \
+CACAO_PF_TRANS_K="${PF_TRANS_K}" \
+CACAO_PF_TRANS_NLO="${PF_TRANS_NLO}" \
+CACAO_PF_TRANS_LO_PERP="${PF_TRANS_LO_PERP}" \
 CACAO_PF_REG="${PF_REG2}" \
 CACAO_PF_MAXNORM2="${PF_MAXNORM2}" \
 CACAO_PF_NBTRAIN="${PF_NBTRAIN2}" \
@@ -3968,6 +4002,10 @@ CACAO_LOOPROOTDIR="${STG1_ROOT}" \
     CACAO_PF_MIX_TT="${PF_MIX_TT}" \
     CACAO_PF_LO_NMODE="${PF_LO_NMODE}" \
     CACAO_PF_DIFF_BASIS="${PF_DIFF_BASIS}" \
+    CACAO_PF_TRANS="${PF_TRANS}" \
+    CACAO_PF_TRANS_K="${PF_TRANS_K}" \
+    CACAO_PF_TRANS_NLO="${PF_TRANS_NLO}" \
+    CACAO_PF_TRANS_LO_PERP="${PF_TRANS_LO_PERP}" \
     CACAO_PF_DIFF_NMODE="${PF_DIFF_NMODE}" \
     CACAO_PF_DIFF_ORDER="${PF_DIFF_ORDER}" \
     CACAO_PF_DIFF_REG="${PF_DIFF_REG}" \
@@ -4088,6 +4126,10 @@ if (( PREDICTIVE )); then
         CACAO_PF_REG="${PF_REG2}" \
         CACAO_PF_MAXNORM2="${PF_MAXNORM2}" \
         CACAO_PF_DIFF_BASIS="${PF_DIFF_BASIS}" \
+        CACAO_PF_TRANS="${PF_TRANS}" \
+        CACAO_PF_TRANS_K="${PF_TRANS_K}" \
+        CACAO_PF_TRANS_NLO="${PF_TRANS_NLO}" \
+        CACAO_PF_TRANS_LO_PERP="${PF_TRANS_LO_PERP}" \
         CACAO_PF_LEAK="${PF_LEAK2_EFF}" \
         CACAO_PF_LEAK_START="${PF_LEAK2_START}" \
         CACAO_PF_NBTRAIN="${PF_NBTRAIN2}" \
@@ -4111,7 +4153,7 @@ if (( PREDICTIVE )); then
         CACAO_PF_PUP_DIAM="7.95" \
         CACAO_PF_DM_DX="0.1656" \
         CACAO_PF_FRATE_HZ="2000.0" \
-        CACAO_PF_N_PRIOR="0.0" \
+        CACAO_PF_N_PRIOR="$( (( PF_TRANS )) && echo "${PF_N_PRIOR}" || echo "0.0" )" \
         CACAO_PF_BLEND_MODE="${PF_BLEND_MODE}" \
         CACAO_MODALOPT_ENABLE="${MODALOPT}" \
         CACAO_MODALOPT_APPLY_PFMIX="${MODALOPT_APPLY_PFMIX}" \
@@ -5485,7 +5527,9 @@ fi
 
 if (( PREDICTIVE )); then
     for n in 1 2; do
-        for sfx in arPFmat eofPFmat eofPFmat_regtbl eofPFmat_reghist eofPFmat_xfer modevalPF mPFmix mPFmixfact outPFstat mvalPFresrms; do
+        for sfx in arPFmat eofPFmat eofPFmat_trans eofPFmat_lo eofPFmat_regtbl \
+                   eofPFmat_reghist eofPFmat_xfer modevalPF mPFmix mPFmixfact \
+                   outPFstat mvalPFresrms; do
             if @exists "s.aol${n}_${sfx}"; then
                 fpspipe.savefits "aol${n}_${sfx}" "${OUT_DIR}/aol${n}_${sfx}.fits"
             fi
@@ -5505,10 +5549,10 @@ if (( PREDICTIVE )); then
          pf2_rp="f.${PF_MK_PFX}-2.out.rms_pred" pf2_vr="f.${PF_MK_PFX}-2.out.var_red_pct" \
          pf2_af="f.${PF_APP_PFX}-2.out.active_frames" pf2_to="f.mfilt-2.PF.timeout_cnt"
     if [[ "${PF_MODE}" == "eof" ]]; then
-        pf1_eff=0 pf1_phy=0 pf1_fx=0 pf1_rk=0 pf1_rck=-1 pf1_sw=0
+        pf1_eff=0 pf1_phy=0 pf1_npe=0 pf1_fx=0 pf1_tr=0 pf1_rk=0 pf1_rck=-1 pf1_sw=0
         pf1_rmrg=0 pf1_rebw=0 pf1_rbmr=-1 pf1_rk5=0
         pf1_rzo=0 pf1_rpo=0 pf1_vro=0 pf1_ovr=0 pf1_rhod=0 pf1_tfr=0 pf1_rhr=0
-        pf2_eff=0 pf2_phy=0 pf2_fx=0 pf2_rk=0 pf2_rck=-1 pf2_sw=0
+        pf2_eff=0 pf2_phy=0 pf2_npe=0 pf2_fx=0 pf2_tr=0 pf2_rk=0 pf2_rck=-1 pf2_sw=0
         pf2_rmrg=0 pf2_rebw=0 pf2_rbmr=-1 pf2_rk5=0
         pf2_rzo=0 pf2_rpo=0 pf2_vro=0 pf2_ovr=0 pf2_rhod=0 pf2_tfr=0 pf2_rhr=0
         @get pf1_ea="f.${PF_MK_PFX}-1.out.eof_active" \
@@ -5517,7 +5561,9 @@ if (( PREDICTIVE )); then
              pf1_lam="f.${PF_MK_PFX}-1.out.last_lam" \
              pf1_eff="f.${PF_MK_PFX}-1.out.eff_samples" \
              pf1_phy="f.${PF_MK_PFX}-1.out.phys_active" \
+             pf1_npe="f.${PF_MK_PFX}-1.out.n_prior_eff" \
              pf1_fx="f.${PF_MK_PFX}-1.out.fx_active" \
+             pf1_tr="f.${PF_MK_PFX}-1.out.trans_active" \
              pf1_rk="f.${PF_MK_PFX}-1.out.regime_k" \
              pf1_rck="f.${PF_MK_PFX}-1.out.regime_cur_k" \
              pf1_rmrg="f.${PF_MK_PFX}-1.out.regime_merges" \
@@ -5538,7 +5584,9 @@ if (( PREDICTIVE )); then
              pf2_lam="f.${PF_MK_PFX}-2.out.last_lam" \
              pf2_eff="f.${PF_MK_PFX}-2.out.eff_samples" \
              pf2_phy="f.${PF_MK_PFX}-2.out.phys_active" \
+             pf2_npe="f.${PF_MK_PFX}-2.out.n_prior_eff" \
              pf2_fx="f.${PF_MK_PFX}-2.out.fx_active" \
+             pf2_tr="f.${PF_MK_PFX}-2.out.trans_active" \
              pf2_rk="f.${PF_MK_PFX}-2.out.regime_k" \
              pf2_rck="f.${PF_MK_PFX}-2.out.regime_cur_k" \
              pf2_rmrg="f.${PF_MK_PFX}-2.out.regime_merges" \
@@ -5583,6 +5631,10 @@ if (( PREDICTIVE )); then
   "pf_n_prior": ${PF_N_PRIOR:-0},
   "pf_wl_switch_decay": ${PF_WL_SWITCH_DECAY:-0.20},
   "pf_diff_basis": ${PF_DIFF_BASIS:-0},
+  "pf_trans": ${PF_TRANS:-0},
+  "pf_trans_k": ${PF_TRANS_K:-64},
+  "pf_trans_nlo": ${PF_TRANS_NLO:-16},
+  "pf_trans_lo_perp": ${PF_TRANS_LO_PERP:-15.0},
   "pf_diff_nmode": ${PF_DIFF_NMODE:-0},
   "pf_diff_order": ${PF_DIFF_ORDER:-0},
   "stage1": {
@@ -5600,7 +5652,9 @@ if (( PREDICTIVE )); then
     "science_start_frames": ${PF1_SCI_START_FR:-0},
     "reghist_rows": ${pf1_rhr:-0},
     "phys_active": ${pf1_phy:-0},
+    "n_prior_eff": ${pf1_npe:-0},
     "fx_active": ${pf1_fx:-0},
+    "trans_active": ${pf1_tr:-0},
     "regime_k": ${pf1_rk:-0},
     "regime_cur_k": ${pf1_rck:--1},
     "regime_merges": ${pf1_rmrg:-0},
@@ -5637,7 +5691,9 @@ if (( PREDICTIVE )); then
     "science_start_frames": ${PF2_SCI_START_FR:-0},
     "reghist_rows": ${pf2_rhr:-0},
     "phys_active": ${pf2_phy:-0},
+    "n_prior_eff": ${pf2_npe:-0},
     "fx_active": ${pf2_fx:-0},
+    "trans_active": ${pf2_tr:-0},
     "regime_k": ${pf2_rk:-0},
     "regime_cur_k": ${pf2_rck:--1},
     "regime_merges": ${pf2_rmrg:-0},
@@ -6116,6 +6172,10 @@ export CACAO_SELFLEARN_METRIC_ADAPT="${SELFLEARN_METRIC_ADAPT}"
 CACAO_LOOPROOTDIR="${STG1_ROOT}" \
         CACAO_PF_MODE="${PF_MODE}" \
         CACAO_PF_BLOCKSIZE="${PF_BLOCKSIZE}" \
+        CACAO_PF_TRANS="${PF_TRANS}" \
+        CACAO_PF_TRANS_K="${PF_TRANS_K}" \
+        CACAO_PF_TRANS_NLO="${PF_TRANS_NLO}" \
+        CACAO_PF_TRANS_LO_PERP="${PF_TRANS_LO_PERP}" \
         CACAO_PF_ORDER="${PF_ORDER}" \
         CACAO_PF_REG="${PF_REG}" \
         CACAO_PF_MAXNORM2="${PF_MAXNORM2}" \
@@ -6145,6 +6205,10 @@ CACAO_LOOPROOTDIR="${STG1_ROOT}" \
             CACAO_LOOPROOTDIR="${STG2_ROOT}" \
             CACAO_PF_MODE="${PF_MODE}" \
             CACAO_PF_BLOCKSIZE="${PF_BLOCKSIZE}" \
+            CACAO_PF_TRANS="${PF_TRANS}" \
+            CACAO_PF_TRANS_K="${PF_TRANS_K}" \
+            CACAO_PF_TRANS_NLO="${PF_TRANS_NLO}" \
+            CACAO_PF_TRANS_LO_PERP="${PF_TRANS_LO_PERP}" \
             CACAO_PF_ORDER="${PF_ORDER}" \
             CACAO_PF_REG="${PF_REG2}" \
             CACAO_PF_MAXNORM2="${PF_MAXNORM2}" \
@@ -6288,6 +6352,10 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "pf_reg2=${PF_REG2}" \
     "pf_maxnorm2=${PF_MAXNORM2}" \
     "pf_diff_basis=${PF_DIFF_BASIS}" \
+    "pf_trans=${PF_TRANS}" \
+    "pf_trans_k=${PF_TRANS_K}" \
+    "pf_trans_nlo=${PF_TRANS_NLO}" \
+    "pf_trans_lo_perp=${PF_TRANS_LO_PERP}" \
     "pf_diff_nmode=${PF_DIFF_NMODE}" \
     "pf_diff_order=${PF_DIFF_ORDER}" \
     "pf_diff_reg=${PF_DIFF_REG}" \

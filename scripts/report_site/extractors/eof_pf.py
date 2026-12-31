@@ -107,6 +107,10 @@ def extract_eof_pf_data(
     pc: dict[str, object] = dict(pc_raw) if isinstance(pc_raw, dict) else {}
     if not pc:
         pc = load_json_safe(report_dir / "pf_stats.json")
+    elif "pf_trans" not in pc:
+        pf_st = load_json_safe(report_dir / "pf_stats.json")
+        if pf_st.get("pf_trans"):
+            pc["pf_trans"] = pf_st["pf_trans"]
 
     pf_mode = str(pc.get("pf_mode", "")).lower()
     has_eof_fits = any(
@@ -137,6 +141,65 @@ def extract_eof_pf_data(
         if b_sz > n_modes:
             b_sz = n_modes
         p_ord = max(1, int(st_m.get("tap_order") or cfg_p))
+        is_trans = (
+            bool(pc.get("pf_trans"))
+            or bool(st_m.get("trans_active"))
+            or bool(st_m.get("trans_mode"))
+            or (cfg_b > 3 and stride >= 3 * cfg_p and stride < cfg_p * cfg_b)
+        )
+        if is_trans:
+            p_ord = cfg_p if stride >= 3 * cfg_p else max(1, stride // 3)
+            if stride < 3 * p_ord:
+                continue
+            lag_e = [0.0] * p_ord
+            lag_off = [0.0] * p_ord
+            tot_e = 0.0
+            tot_off = 0.0
+            for m in range(n_modes):
+                row_base = m * stride
+                for lag_k in range(p_ord):
+                    ws = float(arr[row_base + lag_k])
+                    wx = float(arr[row_base + p_ord + lag_k])
+                    wy = float(arr[row_base + 2 * p_ord + lag_k])
+                    e_s = ws * ws
+                    e_o = wx * wx + wy * wy
+                    lag_e[lag_k] += e_s + e_o
+                    lag_off[lag_k] += e_o
+                    tot_e += e_s + e_o
+                    tot_off += e_o
+            tot_e_safe = max(tot_e, 1.0e-30)
+            off_raw = st_m.get("offdiag_frac")
+            off_pct = (
+                round(float(off_raw) * 100.0, 2)
+                if isinstance(off_raw, (int, float))
+                else round(tot_off / tot_e_safe * 100.0, 2)
+            )
+            stages_out.append(
+                {
+                    "stage": stg_idx,
+                    "key": stg_key,
+                    "label": label,
+                    "rate_hz": rate_hz,
+                    "dt_ms": round(1000.0 / rate_hz, 4),
+                    "n_modes": n_modes,
+                    "blocksize": 3,
+                    "order": p_ord,
+                    "n_blocks": 0,
+                    "trans_mode": True,
+                    "pflatency_fr": round(float(st_m.get("pflatency_fr") or 0.0), 3),
+                    "var_red_pct": round(float(st_m.get("var_red_pct") or 0.0), 2),
+                    "offdiag_pct": off_pct,
+                    "lag_energy_pct": [round(e / tot_e_safe * 100.0, 2) for e in lag_e],
+                    "lag_offdiag_pct": [
+                        round(lag_off[k] / max(lag_e[k], 1.0e-30) * 100.0, 2)
+                        for k in range(p_ord)
+                    ],
+                    "block_summary": [],
+                    "blocks": [],
+                }
+            )
+            continue
+
         if stride < p_ord * b_sz:
             p_ord = max(1, stride // b_sz)
         if stride < p_ord * b_sz:

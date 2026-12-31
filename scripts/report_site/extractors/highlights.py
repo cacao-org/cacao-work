@@ -68,6 +68,9 @@ def extract_metrics_highlights(
     pc_on = bool(isinstance(pc, dict) and pc.get("enabled"))
     pf_mode = str(pc.get("pf_mode", "ar")).lower() if isinstance(pc, dict) and pc_on else "ar"
     pf_blocksize = int(pc.get("pf_blocksize", 128)) if isinstance(pc, dict) and pc_on else 1
+    pf_trans = bool(pc.get("pf_trans", 0)) if isinstance(pc, dict) and pc_on else False
+    pf_trans_k = int(pc.get("pf_trans_k", 64)) if isinstance(pc, dict) and pc_on else 64
+    pf_trans_nlo = int(pc.get("pf_trans_nlo", 16)) if isinstance(pc, dict) and pc_on else 16
     pf_order = int(pc.get("pf_order", 8)) if isinstance(pc, dict) and pc_on else 0
     pf_mix = float(pc.get("pf_mix", 0.90)) if isinstance(pc, dict) and pc_on else 0.0
     pf_vr1: float | None = None
@@ -158,7 +161,12 @@ def extract_metrics_highlights(
         if c2d_r2a is not None:
             badges.append(f"R2_A {c2d_r2a:.2f}")
     if pc_on:
-        if pf_mode == "eof":
+        if pf_mode == "eof" and pf_trans:
+            badges.insert(
+                0,
+                f"PSOL TRANS-EOF(K={pf_trans_k}, Nlo={pf_trans_nlo}, P={pf_order})",
+            )
+        elif pf_mode == "eof":
             badges.insert(0, f"PSOL BLOCK-EOF(B={pf_blocksize}, P={pf_order})")
         else:
             badges.insert(0, f"PSOL AR({pf_order}) PREDICTIVE")

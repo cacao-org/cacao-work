@@ -611,12 +611,27 @@ def _build_config_and_core_metrics_table(
         else "&mdash;"
     )
 
+    is_trans_ui = bool(int(_cget("pf_trans", 0) or 0))
+    if is_trans_ui:
+        tk_ui = _cget("pf_trans_k", 64)
+        tnlo_ui = _cget("pf_trans_nlo", 16)
+        tp_ui = _cget("pf_order", "?")
+        basis_lbl = "Translation Basis / Order P"
+        basis_c1 = f"<code>[Self,Dx,Dy] K={tk_ui}, Nlo={tnlo_ui}, P={tp_ui}</code>"
+        basis_c2 = basis_c1 if s2 else "&mdash;"
+        basis_desc = "Block-free RKHS (Dx,Dy) basis + wind-anchored physics Gram"
+    else:
+        basis_lbl = "Block Size B / Order P"
+        basis_c1 = f"<code>B={_cget('pf_blocksize', '?')}, P={_cget('pf_order', '?')}</code>"
+        basis_c2 = basis_c1 if s2 else "&mdash;"
+        basis_desc = "Coupled modes per VAR(P) block"
+
     rows = [
         _row(
-            "Block Size B / Order P",
-            f"<code>B={_cget('pf_blocksize', '?')}, P={_cget('pf_order', '?')}</code>",
-            f"<code>B={_cget('pf_blocksize', '?')}, P={_cget('pf_order', '?')}</code>" if s2 else "&mdash;",
-            "Coupled modes per VAR(P) block",
+            basis_lbl,
+            basis_c1,
+            basis_c2,
+            basis_desc,
         ),
         _row(
             "PSOL Latency / WFSfact",

@@ -169,6 +169,10 @@ MODALOPT_TAU_FAST="${CACAO_MODALOPT_TAU_FAST:-3.0}"
 MODALOPT_TAU_FAINT="${CACAO_MODALOPT_TAU_FAINT:-15.0}"
 MODALOPT_FRATE_HZ="${CACAO_MODALOPT_FRATE_HZ:-}"
 PF_DIFF_BASIS="${CACAO_PF_DIFF_BASIS:-0}"
+PF_TRANS="${CACAO_PF_TRANS:-0}"
+PF_TRANS_K="${CACAO_PF_TRANS_K:-64}"
+PF_TRANS_NLO="${CACAO_PF_TRANS_NLO:-16}"
+PF_TRANS_LO_PERP="${CACAO_PF_TRANS_LO_PERP:-15.0}"
 PF_DIFF_NMODE="${CACAO_PF_DIFF_NMODE:-0}"
 PF_DIFF_ORDER="${CACAO_PF_DIFF_ORDER:-0}"
 PF_DIFF_REG="${CACAO_PF_DIFF_REG:-0.05}"
@@ -832,7 +836,10 @@ EOF
         local eff_diagorder="${PF_DIAGORDER}"
         local diff_basis_str="OFF"
         (( PF_DIFF_BASIS )) && diff_basis_str="ON"
-        if (( (PF_DIFF_NMODE > 0 || PF_DIFF_BASIS > 0) && PF_DIFF_ORDER > eff_diagorder )); then
+        local trans_str="OFF"
+        (( PF_TRANS )) && trans_str="ON"
+        if (( !PF_TRANS && (PF_DIFF_NMODE > 0 || PF_DIFF_BASIS > 0) &&
+              PF_DIFF_ORDER > eff_diagorder )); then
             eff_diagorder="${PF_DIFF_ORDER}"
         fi
         milk-fps-set -q \
@@ -846,8 +853,13 @@ EOF
             "${PF_MK_UNIT}.diff_reg=${PF_DIFF_REG}" \
             "${PF_MK_UNIT}.diff_maxnorm2=${PF_DIFF_MAXNORM2}" \
             "${PF_MK_UNIT}.diff_maxdcgain=${PF_DIFF_MAXDCGAIN}" \
+            "${PF_MK_UNIT}.trans_mode=${trans_str}" \
+            "${PF_MK_UNIT}.trans_k=${PF_TRANS_K}" \
+            "${PF_MK_UNIT}.trans_nlo=${PF_TRANS_NLO}" \
+            "${PF_MK_UNIT}.trans_lo_perp=${PF_TRANS_LO_PERP}" \
             "${PF_APP_UNIT}.blocksize=${PF_BLOCKSIZE}" \
             "${PF_APP_UNIT}.diagorder=${eff_diagorder}" \
+            "${PF_APP_UNIT}.trans_mode=${trans_str}" \
             "${PF_APP_UNIT}.nthreads=${PF_NTHREADS}"
         if [[ -n "${PF_MAXDCGAIN}" ]]; then
             milk-fps-set -q "${PF_MK_UNIT}.maxdcgain=${PF_MAXDCGAIN}"
@@ -906,8 +918,9 @@ EOF
     fi
     if (( MODALOPT_ENABLE )); then
         local mopt_fs="${MODALOPT_FRATE_HZ:-${PF_FRATE_HZ}}"
-        local mopt_apf="OFF"
+        local mopt_apf="OFF" mopt_ptr="OFF"
         (( MODALOPT_APPLY_PFMIX )) && mopt_apf="ON"
+        (( PF_TRANS )) && mopt_ptr="ON"
         milk-fps-set -q \
             "modalopt-${N}.AOloopindex=${N}" \
             "modalopt-${N}.inol=${PFX}modevalOL_buff" \
@@ -936,6 +949,7 @@ EOF
             "modalopt-${N}.pf_prior_w=${MODALOPT_PF_PRIOR_W}" \
             "modalopt-${N}.pf_order=${PF_ORDER}" \
             "modalopt-${N}.pf_blocksize=${PF_BLOCKSIZE}" \
+            "modalopt-${N}.pf_trans=${mopt_ptr}" \
             "modalopt-${N}.pf_leak=${PF_LEAK}" \
             "modalopt-${N}.pf_leak_start=${PF_LEAK_START}" \
             "modalopt-${N}.tau_fast=${MODALOPT_TAU_FAST}" \
@@ -2506,14 +2520,16 @@ EOF
         "${PF_APP_UNIT}.PForder=${PF_ORDER}"
     if [[ "${PF_MODE}" == "eof" ]]; then
         local eff_diagorder="${PF_DIAGORDER}"
-        local diff_basis_str="OFF"
+        local diff_basis_str="OFF" trans_str="OFF"
         (( PF_DIFF_BASIS )) && diff_basis_str="ON"
+        (( PF_TRANS )) && trans_str="ON"
         local reg_act_str="OFF" reg_mrg_str="OFF" reg_met_str="OFF" reg_bwa_str="OFF"
         (( PF_REGIME_ACT_SCALE )) && reg_act_str="ON"
         (( PF_REGIME_MERGE )) && reg_mrg_str="ON"
         (( PF_REGIME_METRIC_ADAPT )) && reg_met_str="ON"
         (( PF_REGIME_BW_ADAPT )) && reg_bwa_str="ON"
-        if (( (PF_DIFF_NMODE > 0 || PF_DIFF_BASIS > 0) && PF_DIFF_ORDER > eff_diagorder )); then
+        if (( !PF_TRANS && (PF_DIFF_NMODE > 0 || PF_DIFF_BASIS > 0) &&
+              PF_DIFF_ORDER > eff_diagorder )); then
             eff_diagorder="${PF_DIFF_ORDER}"
         fi
         milk-fps-set -q \
@@ -2544,8 +2560,13 @@ EOF
             "${PF_MK_UNIT}.diff_reg=${PF_DIFF_REG}" \
             "${PF_MK_UNIT}.diff_maxnorm2=${PF_DIFF_MAXNORM2}" \
             "${PF_MK_UNIT}.diff_maxdcgain=${PF_DIFF_MAXDCGAIN}" \
+            "${PF_MK_UNIT}.trans_mode=${trans_str}" \
+            "${PF_MK_UNIT}.trans_k=${PF_TRANS_K}" \
+            "${PF_MK_UNIT}.trans_nlo=${PF_TRANS_NLO}" \
+            "${PF_MK_UNIT}.trans_lo_perp=${PF_TRANS_LO_PERP}" \
             "${PF_APP_UNIT}.blocksize=${PF_BLOCKSIZE}" \
             "${PF_APP_UNIT}.diagorder=${eff_diagorder}" \
+            "${PF_APP_UNIT}.trans_mode=${trans_str}" \
             "${PF_APP_UNIT}.nthreads=${PF_NTHREADS}"
         if [[ -n "${PF_MAXDCGAIN}" ]]; then
             milk-fps-set -q "${PF_MK_UNIT}.maxdcgain=${PF_MAXDCGAIN}"
@@ -2568,6 +2589,14 @@ EOF
             local d_link="${ROOTDIR}/conf/pf_dmmodes.fits"
             ln -sfn "$(realpath "${PF_DMMODES}")" "${d_link}"
             milk-fps-set -q "${PF_MK_UNIT}.dmmodes=../conf/pf_dmmodes.fits"
+        elif (( PF_TRANS )) && [[ -f "${ROOTDIR}/conf/CMmodesDM.fits" ]]; then
+            milk-fps-set -q "${PF_MK_UNIT}.dmmodes=../conf/CMmodesDM.fits"
+        fi
+        if (( PF_TRANS )); then
+            if [[ -f "${ROOTDIR}/conf/dmmask.fits" ]]; then
+                milk-fps-set -q "${PF_MK_UNIT}.trans_dmmask=../conf/dmmask.fits"
+            fi
+            milk-fps-set -q "${PF_MK_UNIT}.trans_ops=../conf/pf_trans_ops.fits"
         fi
         if [[ "${PF_MR_ENABLE}" == "ON" ]]; then
             milk-fps-set -q \
@@ -2598,9 +2627,9 @@ EOF
         OPENBLAS_NUM_THREADS="${PF_MKTHREADS}" OMP_NUM_THREADS="${PF_MKTHREADS}" \
             milk-fps-runstart -q "${PF_MK_UNIT}"
         if [[ "${PF_MR_ENABLE}" == "ON" ]]; then
-            milk-stream-wait -q -t 15 "${PFX}${PF_MAT_SFX}" "${PFX}${PF_MAT_SFX}_vel"
+            milk-stream-wait -q -t 45 "${PFX}${PF_MAT_SFX}" "${PFX}${PF_MAT_SFX}_vel"
         else
-            milk-stream-wait -q -t 15 "${PFX}${PF_MAT_SFX}"
+            milk-stream-wait -q -t 45 "${PFX}${PF_MAT_SFX}"
         fi
         OMP_NUM_THREADS="${PF_NTHREADS}" milk-fps-runstart -q "${PF_APP_UNIT}"
         if (( SELFLEARN_ENABLE )); then
@@ -2688,6 +2717,8 @@ except Exception:
 PYNF
         )"
     fi
+    local mopt_ptr="OFF"
+    (( PF_TRANS )) && mopt_ptr="ON"
     milk-fps-set -q \
         "modalopt-${N}.fs_hz=${mopt_fs}" \
         "modalopt-${N}.latency_fr=${mlat}" \
@@ -2703,6 +2734,7 @@ PYNF
         "modalopt-${N}.pf_prior_w=${MODALOPT_PF_PRIOR_W}" \
         "modalopt-${N}.pf_order=${PF_ORDER}" \
         "modalopt-${N}.pf_blocksize=${PF_BLOCKSIZE}" \
+        "modalopt-${N}.pf_trans=${mopt_ptr}" \
         "modalopt-${N}.pf_leak=${PF_LEAK}" \
         "modalopt-${N}.pf_leak_start=${PF_LEAK_START}" \
         "modalopt-${N}.tau_fast=${MODALOPT_TAU_FAST}" \
