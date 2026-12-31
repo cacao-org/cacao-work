@@ -604,28 +604,32 @@ cmd_deploy() {
 acquWFS-${N}          cacao-fpsexec-cacaoiot-acquireWFS
 wfs2cmodeval-${N}     milk-fpsexec-linalg-MVMextract
 mfilt-${N}            cacao-fpsexec-mfilt
-${PF_APP_UNIT}        ${PF_APP_EXEC}
 mvalC2dm-${N}         milk-fpsexec-linalg-MVMextract
 mlat-${N}             cacao-fpsexec-cacaopt-mlat
 measlinresp-${N}      cacao-fpsexec-cacaoac-measlinresp
-compstrCM-${N}        cacao-fpsexec-cacaocc-compstrcm
 mctrlstats-${N}       cacao-fpsexec-modalCTRLstats
 EOF
 )"
     if (( USE_ZPO_MVM )); then
         init_manifest+=$'\nzpo-'"${N}"$'             milk-fpsexec-linalg-MVMextract'
     fi
+
+    local rt_pf_manifest="${PF_APP_UNIT}        ${PF_APP_EXEC}"
     if (( SELFLEARN_ENABLE )); then
-        init_manifest+=$'\nselflearn-'"${N}"$'       cacao-fpsexec-cacaopc-selflearn'
+        rt_pf_manifest+=$'\nselflearn-'"${N}"$'       cacao-fpsexec-cacaopc-selflearn'
     fi
     if (( MODALOPT_ENABLE )); then
-        init_manifest+=$'\nmodalopt-'"${N}"$'        cacao-fpsexec-modalopt'
+        rt_pf_manifest+=$'\nmodalopt-'"${N}"$'        cacao-fpsexec-modalopt'
     fi
 
-    fpspipe.init <<EOF
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 fpspipe.init <<EOF
 ${init_manifest}
 EOF
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS="${PF_NTHREADS}" fpspipe.init <<EOF
+${rt_pf_manifest}
+EOF
     OPENBLAS_NUM_THREADS="${PF_MKTHREADS}" OMP_NUM_THREADS="${PF_MKTHREADS}" fpspipe.init <<EOF
+compstrCM-${N}        cacao-fpsexec-cacaocc-compstrcm
 ${PF_MK_UNIT}         ${PF_MK_EXEC}
 EOF
 
@@ -1513,7 +1517,8 @@ PYEOF
             ".osamp=${FFT_OSAMP}" \
             ".fpsname=pywfsfftcal-${N}"
         milk-fps-rm -f -q --ignore-missing "wfs2cmodeval-${N}" >/dev/null 2>&1 || true
-        milk-fps-init -q "wfs2cmodeval-${N}" cacao-fpsexec-pywfsfft >/dev/null
+        OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS="${FFT_NTHREADS}" \
+            milk-fps-init -q "wfs2cmodeval-${N}" cacao-fpsexec-pywfsfft >/dev/null
         local _pub_phi_str="OFF" _fc_str="OFF" _sa_str="OFF"
         (( FFT_PUB_PHI ))       && _pub_phi_str="ON"
         (( FFT_FLUX_CONSERVE )) && _fc_str="ON"
@@ -1526,7 +1531,8 @@ PYEOF
             __fpspipe_track_stream "${PFX}mzpo"
             fpspipe.loadfits dm2mM ../conf/pywfsfft/dm2m .force=1
             milk-fps-rm -f -q --ignore-missing "zpo_m-${N}" >/dev/null 2>&1 || true
-            milk-fps-init -q "zpo_m-${N}" milk-fpsexec-linalg-MVMextract >/dev/null
+            OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+                milk-fps-init -q "zpo_m-${N}" milk-fpsexec-linalg-MVMextract >/dev/null
             milk-fps-set -q \
                 "zpo_m-${N}.GPUindex=99" \
                 "zpo_m-${N}.insname=${PFX}dmzpo" \
@@ -2634,7 +2640,7 @@ EOF
                 "${PF_APP_UNIT}.outPFstat=${PFX}outPFstat_eof"
         fi
         OPENBLAS_NUM_THREADS="${PF_MKTHREADS}" OMP_NUM_THREADS="${PF_MKTHREADS}" \
-            milk-fps-runstart -q "${PF_MK_UNIT}"
+            nice -n 10 milk-fps-runstart -q "${PF_MK_UNIT}"
         if [[ "${PF_MR_ENABLE}" == "ON" ]]; then
             milk-stream-wait -q -t 45 "${PFX}${PF_MAT_SFX}" "${PFX}${PF_MAT_SFX}_vel"
         else
@@ -2676,6 +2682,14 @@ EOF
     else
         milk-stream-wait -q -t 15 "${PFX}modevalPF"
     fi
+    # Wait for the PF chain to emit >= 1 live frame before arming mfilt blocking.
+    local _pf_c0=0 _pf_c1=0 _pf_i=0
+    @get _pf_c0="s.${PFX}modevalPF.cnt0" 2>/dev/null || _pf_c0=0
+    for (( _pf_i = 0; _pf_i < 25; _pf_i++ )); do
+        @get _pf_c1="s.${PFX}modevalPF.cnt0" 2>/dev/null || _pf_c1="${_pf_c0}"
+        (( _pf_c1 > _pf_c0 )) && break
+        sleep 0.02
+    done
     @set "f.mfilt-${N}.PF.enable=ON"
 }
 
@@ -2755,7 +2769,7 @@ PYNF
         "modalopt-${N}.apply_pfmix=${mopt_apf}" \
         "modalopt-${N}.pfmix_ref=1.0"
     OMP_NUM_THREADS="${PF_NTHREADS}" OPENBLAS_NUM_THREADS=1 \
-        milk-fps-runstart -q "modalopt-${N}"
+        nice -n 10 milk-fps-runstart -q "modalopt-${N}"
     milk-stream-wait -q -t 15 "${PFX}mopt_gain" "${PFX}mopt_pfmix" \
         "${PFX}mopt_geff" "${PFX}mopt_bw" "${PFX}mopt_dcuncorr"
 }
@@ -2784,7 +2798,8 @@ cmd_cmodes_on() {
 
     milk-fps-runstop -q "${cm_fps}" >/dev/null 2>&1 || true
     milk-fps-rm -f -q --ignore-missing "${cm_fps}" >/dev/null 2>&1 || true
-    milk-fps-init -q "${cm_fps}" milk-fpsexec-mlt-cmodes >/dev/null
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=4 \
+        milk-fps-init -q "${cm_fps}" milk-fpsexec-mlt-cmodes >/dev/null
     milk-fps-set -q \
         "${cm_fps}.AOloopindex=${N}" \
         "${cm_fps}.inol=${PFX}modevalOL_buff" \
@@ -2811,7 +2826,7 @@ cmd_cmodes_on() {
         "${cm_fps}.procinfo.triggermode=3" \
         "${cm_fps}.procinfo.triggersname=${PFX}modevalOL_buff" \
         "${cm_fps}.procinfo.MeasureTiming=ON"
-    OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 milk-fps-runstart -q "${cm_fps}"
+    OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 nice -n 10 milk-fps-runstart -q "${cm_fps}"
     milk-stream-wait -q -t 15 "${PFX}cmodes_Q" "${PFX}cmodes_params"
     milk-fps-set -q \
         "mfilt-${N}.cmodes.nbnotch=${CMODES_NBNOTCH}" \
