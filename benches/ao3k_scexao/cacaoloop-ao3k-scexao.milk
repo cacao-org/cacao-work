@@ -10,6 +10,10 @@
 
 set -euo pipefail
 
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
+CALIB_THREADS="${CACAO_CALIB_THREADS:-16}"
+
 SCRIPT_NAME="$(basename "$0")"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 CALLER_PWD="${PWD}"
@@ -18,7 +22,7 @@ BIAS_CALIB_BIN="$(command -v cacao-pyrwfs-biascal || true)"
 
 run_maskslave() {
     if [[ -n "${MASK_SLAVE_BIN}" ]]; then
-        OPENBLAS_NUM_THREADS=1 "${MASK_SLAVE_BIN}" "$@"
+        OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 "${MASK_SLAVE_BIN}" "$@"
     else
         "${PYTHON_BIN:-python3}" "${SCRIPT_DIR}/calib_masks_slave.py" "$@"
     fi
@@ -26,7 +30,7 @@ run_maskslave() {
 
 run_maskslave_mt() {
     if [[ -n "${MASK_SLAVE_BIN}" ]]; then
-        "${MASK_SLAVE_BIN}" "$@"
+        OPENBLAS_NUM_THREADS=8 OMP_NUM_THREADS=8 "${MASK_SLAVE_BIN}" "$@"
     else
         "${PYTHON_BIN:-python3}" "${SCRIPT_DIR}/calib_masks_slave.py" "$@"
     fi
@@ -34,7 +38,7 @@ run_maskslave_mt() {
 
 run_biascal() {
     if [[ -n "${BIAS_CALIB_BIN}" ]]; then
-        OPENBLAS_NUM_THREADS=1 "${BIAS_CALIB_BIN}" "$@"
+        OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 "${BIAS_CALIB_BIN}" "$@"
     else
         "${PYTHON_BIN:-python3}" "${SCRIPT_DIR}/calib_wfs_bias.py" "$@"
     fi
@@ -1266,7 +1270,8 @@ EOF
         (( DMMASK_PIN_PETALS && ! DMMASK_NULL_PETALS )) && _pin_pet_str="ON"
         local _mkdm_fps="mkdmmodes-${N}"
         milk-fps-rm -f -q --ignore-missing "${_mkdm_fps}" >/dev/null 2>&1 || true
-        milk-fps-init -q "${_mkdm_fps}" cacao-fpsexec-cacaocc-mkdmmodes >/dev/null
+        OPENBLAS_NUM_THREADS="${CALIB_THREADS}" OMP_NUM_THREADS="${CALIB_THREADS}" \
+            milk-fps-init -q "${_mkdm_fps}" cacao-fpsexec-cacaocc-mkdmmodes >/dev/null
         milk-fps-set -q \
             "${_mkdm_fps}.indmmask=../conf/dmmask.fits" \
             "${_mkdm_fps}.outcmdm=../conf/CMmodesDM_raw.fits" \
@@ -1281,7 +1286,8 @@ EOF
             "${_mkdm_fps}.null_petals=${_null_pet_str}" \
             "${_mkdm_fps}.pin_petals=${_pin_pet_str}" \
             "${_mkdm_fps}.procinfo.loopcntMax=1"
-        OMP_NUM_THREADS=32 OPENBLAS_NUM_THREADS=32 milk-fps-runstart -q "${_mkdm_fps}"
+        OPENBLAS_NUM_THREADS="${CALIB_THREADS}" OMP_NUM_THREADS="${CALIB_THREADS}" \
+            milk-fps-runstart -q "${_mkdm_fps}"
         milk-fps-wait -q -t 180 "${_mkdm_fps}"
         milk-fps-rm -f -q --ignore-missing "${_mkdm_fps}" >/dev/null 2>&1 || true
         if (( DMMASK_COBS_SLAVE )); then
@@ -1297,7 +1303,7 @@ EOF
             cp -f "../conf/dmmask.fits" "../conf/dmmask_act.fits"
         fi
         t1="$(date +%s.%N)"
-        OMP_NUM_THREADS=32 OPENBLAS_NUM_THREADS=32 cacao-cli -q >/dev/null 2>&1 <<EOF
+        OMP_NUM_THREADS="${CALIB_THREADS}" OPENBLAS_NUM_THREADS="${CALIB_THREADS}" cacao-cli -q >/dev/null 2>&1 <<EOF
 iofits.loadfits "../conf/CMmodesDM.fits" CMdm .
 iofits.loadfits "../conf/zrespC.fits" zrespM .
 ${scale_cmds}
@@ -1344,7 +1350,7 @@ EOF
         rm -f "${ts_file}"
         t0="$(date +%s.%N)"
         if (( DMMASK_COBS_SLAVE )); then
-            OMP_NUM_THREADS=32 OPENBLAS_NUM_THREADS=32 cacao-cli -q >/dev/null 2>&1 <<EOF
+            OMP_NUM_THREADS="${CALIB_THREADS}" OPENBLAS_NUM_THREADS="${CALIB_THREADS}" cacao-cli -q >/dev/null 2>&1 <<EOF
 ${zcmd}
 ${fcmd}
 arith.immerge zerc Fmodes syn0 2
@@ -1375,7 +1381,7 @@ EOF
             rm -f "../conf/RMsyn_modesDM_raw.fits"
             cp -f "../conf/dmmaskext.fits" "../conf/dmmask_act.fits"
             date +%s.%N > "${ts_file}"
-            OMP_NUM_THREADS=32 OPENBLAS_NUM_THREADS=32 cacao-cli -q >/dev/null 2>&1 <<EOF
+            OMP_NUM_THREADS="${CALIB_THREADS}" OPENBLAS_NUM_THREADS="${CALIB_THREADS}" cacao-cli -q >/dev/null 2>&1 <<EOF
 iofits.loadfits "../conf/RMsyn_modesDM.fits" RMsynDM .
 iofits.loadfits "../conf/zrespC.fits" zrespM .
 ${scale_cmds}
@@ -1385,7 +1391,7 @@ exit
 EOF
         else
             cp -f "../conf/dmmask_raw.fits" "../conf/dmmask_act.fits"
-            OMP_NUM_THREADS=32 OPENBLAS_NUM_THREADS=32 cacao-cli -q >/dev/null 2>&1 <<EOF
+            OMP_NUM_THREADS="${CALIB_THREADS}" OPENBLAS_NUM_THREADS="${CALIB_THREADS}" cacao-cli -q >/dev/null 2>&1 <<EOF
 ${zcmd}
 ${fcmd}
 arith.immerge zerc Fmodes syn0 2
@@ -2403,7 +2409,7 @@ EOF
     _tc4="$(date +%s.%N)"
     LAST_MEASLINRESP_S="$(elapsed_s "${_tc3}" "${_tc4}")"
 
-    OMP_NUM_THREADS=32 OPENBLAS_NUM_THREADS=32 cacao-cli -q >/dev/null <<EOF
+    OMP_NUM_THREADS="${CALIB_THREADS}" OPENBLAS_NUM_THREADS="${CALIB_THREADS}" cacao-cli -q >/dev/null <<EOF
 iofits.loadfits "../conf/Hpixindex.fits" pixiind .
 iofits.loadfits "../conf/Hmat.fits" Hmat .
 iofits.loadfits "../conf/HpokeC.fits" HpokeC .
