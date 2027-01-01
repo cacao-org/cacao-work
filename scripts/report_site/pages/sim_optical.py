@@ -20,6 +20,7 @@ from ..extractors.common import (
     is_default_bright_simulation_meta,
     is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
+    is_default_faint_simulation_meta,
     is_default_simulation_meta,
     is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
@@ -415,6 +416,7 @@ def build_sim_optical_html(
                 "Overlay DEFAULT-BRIGHT-SLOW",
                 is_default_bright_slow_simulation_meta,
             ),
+            ("default_faint", "Overlay DEFAULT-FAINT", is_default_faint_simulation_meta),
             ("default_f", "Overlay DEFAULT-F", is_default_f_simulation_meta),
             ("stage1", "Overlay STAGE 1", is_stage1_simulation_meta),
         ):

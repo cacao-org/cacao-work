@@ -11,6 +11,7 @@ from ..extractors.common import (
     is_default_bright_simulation_meta,
     is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
+    is_default_faint_simulation_meta,
     is_default_simulation_meta,
     is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
@@ -190,6 +191,10 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
         (m for m in run_metas if isinstance(m, dict) and is_default_bright_slow_simulation_meta(m)),
         None,
     )
+    default_faint_sim = next(
+        (m for m in run_metas if isinstance(m, dict) and is_default_faint_simulation_meta(m)),
+        None,
+    )
     default_f_sim = next(
         (m for m in run_metas if isinstance(m, dict) and is_default_f_simulation_meta(m)),
         None,
@@ -230,6 +235,7 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
             (default_bright_sim, "BRIGHT (m=6)"),
             (default_slow_sim, "SLOW (0.05×)"),
             (default_bright_slow_sim, "BRIGHT-SLOW"),
+            (default_faint_sim, "FAINT (m=10.5)"),
         ):
             if isinstance(psim, dict) and psim.get("slug") and psim.get("slug") != featured_sim.get("slug"):
                 preset_entries.append(
@@ -294,7 +300,13 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
         cmp_links: list[str] = []
         preset_suite = [
             m
-            for m in (default_sim, default_bright_sim, default_slow_sim, default_bright_slow_sim)
+            for m in (
+                default_sim,
+                default_bright_sim,
+                default_slow_sim,
+                default_bright_slow_sim,
+                default_faint_sim,
+            )
             if isinstance(m, dict) and m.get("slug")
         ]
         if is_f_def and len(preset_suite) >= 2:

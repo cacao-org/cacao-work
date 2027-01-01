@@ -10,6 +10,7 @@ import html
 from ..extractors.common import (
     is_default_bright_simulation_meta,
     is_default_bright_slow_simulation_meta,
+    is_default_faint_simulation_meta,
     is_default_simulation_meta,
     is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
@@ -54,6 +55,7 @@ def build_interactive_lab_html(hierarchy: dict[str, object]) -> str:
             or is_default_bright_simulation_meta(m)
             or is_default_slow_simulation_meta(m)
             or is_default_bright_slow_simulation_meta(m)
+            or is_default_faint_simulation_meta(m)
             or is_stage1_simulation_meta(m)
         )
     ]

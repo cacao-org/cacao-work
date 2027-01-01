@@ -11,6 +11,7 @@ from ..constants import (
     DEFAULT_BRIGHT_RUN_COMMAND,
     DEFAULT_BRIGHT_SLOW_RUN_COMMAND,
     DEFAULT_F_RUN_COMMAND,
+    DEFAULT_FAINT_RUN_COMMAND,
     DEFAULT_RUN_COMMAND,
     DEFAULT_SLOW_RUN_COMMAND,
     STAGE1_RUN_COMMAND,
@@ -19,6 +20,7 @@ from ..extractors.common import (
     is_default_bright_simulation_meta,
     is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
+    is_default_faint_simulation_meta,
     is_default_simulation_meta,
     is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
@@ -81,6 +83,7 @@ _PRESET_CLI_MAP: dict[str, str] = {
     "DEFAULT-BRIGHT": DEFAULT_BRIGHT_RUN_COMMAND,
     "DEFAULT-SLOW": DEFAULT_SLOW_RUN_COMMAND,
     "DEFAULT-BRIGHT-SLOW": DEFAULT_BRIGHT_SLOW_RUN_COMMAND,
+    "DEFAULT-FAINT": DEFAULT_FAINT_RUN_COMMAND,
     "DEFAULT-F": DEFAULT_F_RUN_COMMAND,
     "STAGE1": STAGE1_RUN_COMMAND,
 }
@@ -100,6 +103,8 @@ def _preferred_run_command(meta: dict[str, object], fallback: str) -> str:
         return DEFAULT_SLOW_RUN_COMMAND
     if is_default_bright_slow_simulation_meta(meta):
         return DEFAULT_BRIGHT_SLOW_RUN_COMMAND
+    if is_default_faint_simulation_meta(meta):
+        return DEFAULT_FAINT_RUN_COMMAND
     if is_default_f_simulation_meta(meta):
         return DEFAULT_F_RUN_COMMAND
     if is_stage1_simulation_meta(meta):

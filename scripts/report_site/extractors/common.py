@@ -14,6 +14,7 @@ from ..constants import (
     DEFAULT_BRIGHT_SIMULATION_SLUG,
     DEFAULT_BRIGHT_SLOW_SIMULATION_SLUG,
     DEFAULT_F_SIMULATION_SLUG,
+    DEFAULT_FAINT_SIMULATION_SLUG,
     DEFAULT_SIMULATION_SLUG,
     DEFAULT_SLOW_SIMULATION_SLUG,
     STAGE1_SIMULATION_SLUG,
@@ -123,6 +124,21 @@ def is_default_bright_slow_simulation_meta(meta: dict[str, object]) -> bool:
     return str(meta.get("slug", "")) == DEFAULT_BRIGHT_SLOW_SIMULATION_SLUG
 
 
+def is_default_faint_simulation_meta(meta: dict[str, object]) -> bool:
+    """Return True when a simulation report is the DEFAULT-FAINT (m=10.5, 250 Hz) preset."""
+    if is_tech_report_meta(meta) or is_default_simulation_meta(meta):
+        return False
+    if (
+        is_default_bright_simulation_meta(meta)
+        or is_default_slow_simulation_meta(meta)
+        or is_default_bright_slow_simulation_meta(meta)
+    ):
+        return False
+    if bool(meta.get("is_default_faint")):
+        return True
+    return str(meta.get("slug", "")) == DEFAULT_FAINT_SIMULATION_SLUG
+
+
 def is_default_f_simulation_meta(meta: dict[str, object]) -> bool:
     """Return True when a simulation report is designated as the DEFAULT-F Fourier standard."""
     if is_tech_report_meta(meta):
@@ -132,6 +148,7 @@ def is_default_f_simulation_meta(meta: dict[str, object]) -> bool:
         or is_default_bright_simulation_meta(meta)
         or is_default_slow_simulation_meta(meta)
         or is_default_bright_slow_simulation_meta(meta)
+        or is_default_faint_simulation_meta(meta)
     ):
         return False
     if bool(meta.get("is_default_f")):
@@ -148,6 +165,7 @@ def is_stage1_simulation_meta(meta: dict[str, object]) -> bool:
         or is_default_bright_simulation_meta(meta)
         or is_default_slow_simulation_meta(meta)
         or is_default_bright_slow_simulation_meta(meta)
+        or is_default_faint_simulation_meta(meta)
         or is_default_f_simulation_meta(meta)
     ):
         return False
@@ -163,6 +181,7 @@ def is_standard_simulation_meta(meta: dict[str, object]) -> bool:
         or is_default_bright_simulation_meta(meta)
         or is_default_slow_simulation_meta(meta)
         or is_default_bright_slow_simulation_meta(meta)
+        or is_default_faint_simulation_meta(meta)
         or is_default_f_simulation_meta(meta)
         or is_stage1_simulation_meta(meta)
     )
@@ -178,6 +197,8 @@ def standard_simulation_role(meta: dict[str, object]) -> str:
         return "DEFAULT-SLOW"
     if is_default_bright_slow_simulation_meta(meta):
         return "DEFAULT-BRIGHT-SLOW"
+    if is_default_faint_simulation_meta(meta):
+        return "DEFAULT-FAINT"
     if is_default_f_simulation_meta(meta):
         return "DEFAULT-F"
     if is_stage1_simulation_meta(meta):
@@ -295,17 +316,19 @@ def simulation_sort_epoch(meta: dict[str, object]) -> float:
 
 
 def baseline_sort_key(meta: dict[str, object]) -> tuple[int, int, str]:
-    """Deterministic key: DEFAULT* suite (#1..#4), DEFAULT-F, STAGE1, then complexity tier."""
+    """Deterministic key: DEFAULT* suite (#1..#5), DEFAULT-F, STAGE1, then complexity tier."""
     slug = str(meta.get("slug", ""))
     if is_tech_report_meta(meta):
-        return (-7, 0, slug)
+        return (-8, 0, slug)
     if is_default_simulation_meta(meta):
-        return (-6, 0, slug)
+        return (-7, 0, slug)
     if is_default_bright_simulation_meta(meta):
-        return (-5, 0, slug)
+        return (-6, 0, slug)
     if is_default_slow_simulation_meta(meta):
-        return (-4, 0, slug)
+        return (-5, 0, slug)
     if is_default_bright_slow_simulation_meta(meta):
+        return (-4, 0, slug)
+    if is_default_faint_simulation_meta(meta):
         return (-3, 0, slug)
     if is_default_f_simulation_meta(meta):
         return (-2, 0, slug)
@@ -337,9 +360,9 @@ def baseline_sort_key(meta: dict[str, object]) -> tuple[int, int, str]:
 
 
 def meta_sort_key(meta: dict[str, object]) -> tuple[int, float, int, int, str]:
-    """Ordering: tech reports, DEFAULT* suite (#1..#4), DEFAULT-F, STAGE1, then newest-first."""
+    """Ordering: tech reports, DEFAULT* suite (#1..#5), DEFAULT-F, STAGE1, then newest-first."""
     if is_tech_report_meta(meta):
-        return (-7, 0.0, 0, 0, str(meta.get("slug", "")))
+        return (-8, 0.0, 0, 0, str(meta.get("slug", "")))
     tier, sub_ord, slug = baseline_sort_key(meta)
     epoch = simulation_sort_epoch(meta)
     if tier < 0:

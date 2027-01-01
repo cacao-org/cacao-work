@@ -497,6 +497,7 @@ def test_schema_validates_all_staged_default_presets() -> None:
         "default-bright",
         "default-slow",
         "default-bright-slow",
+        "default-faint",
     ):
         ropts_p = work / slug / "run_options.json"
         if not ropts_p.is_file():

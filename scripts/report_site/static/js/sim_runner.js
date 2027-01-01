@@ -194,6 +194,7 @@
     "DEFAULT-BRIGHT": true,
     "DEFAULT-SLOW": true,
     "DEFAULT-BRIGHT-SLOW": true,
+    "DEFAULT-FAINT": true,
     "DEFAULT-MVM": true,
     "DEFAULT-F": true,
     "DEFAULT-F-NULL": true,
@@ -204,6 +205,7 @@
     "DEFAULT-BRIGHT": true,
     "DEFAULT-SLOW": true,
     "DEFAULT-BRIGHT-SLOW": true,
+    "DEFAULT-FAINT": true,
     "DEFAULT-F": true,
     "DEFAULT-F-NULL": true,
   };
@@ -272,6 +274,10 @@
     default_bright_slow: {
       label: "DEFAULT-BRIGHT-SLOW (m=6, 0.05x wind, 30s)",
       params: { preset: "DEFAULT-BRIGHT-SLOW", phys_time: 30.0, pf_warmup_sec: 30.0 },
+    },
+    default_faint: {
+      label: "DEFAULT-FAINT (m=10.5, 250 Hz both stages + MR-DM1, 30s)",
+      params: { preset: "DEFAULT-FAINT", phys_time: 30.0, pf_warmup_sec: 30.0 },
     },
     default_mvm: {
       label: "DEFAULT-MVM Linear SVD Baseline (30s)",

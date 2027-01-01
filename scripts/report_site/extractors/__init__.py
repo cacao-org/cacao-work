@@ -28,6 +28,7 @@ from .common import (
     find_metrics_path,
     human_bytes,
     is_default_f_simulation_meta,
+    is_default_faint_simulation_meta,
     is_default_simulation_meta,
     is_stage1_simulation_meta,
     is_standard_simulation_meta,

@@ -15,6 +15,7 @@ from .extractors.common import (
     is_default_bright_simulation_meta,
     is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
+    is_default_faint_simulation_meta,
     is_default_simulation_meta,
     is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
@@ -353,6 +354,7 @@ def write_search_index_js(
         is_db = is_default_bright_simulation_meta(rm)
         is_ds = is_default_slow_simulation_meta(rm)
         is_dbs = is_default_bright_slow_simulation_meta(rm)
+        is_df = is_default_faint_simulation_meta(rm)
         is_deff = is_default_f_simulation_meta(rm)
         is_s1 = is_stage1_simulation_meta(rm)
         did = str(domain_by_slug.get(slug, ""))
@@ -376,6 +378,10 @@ def write_search_index_js(
             std_tag = "DEFAULT-BRIGHT-SLOW Standard Preset (m=6, 0.05x wind)"
             title_s = f"{slug} (DEFAULT-BRIGHT-SLOW)"
             kind_s = "DEFAULT-BRIGHT-SLOW Simulation"
+        elif is_df:
+            std_tag = "DEFAULT-FAINT Standard Preset (m=10.5, 250 Hz both stages)"
+            title_s = f"{slug} (DEFAULT-FAINT)"
+            kind_s = "DEFAULT-FAINT Simulation"
         elif is_deff:
             std_tag = "DEFAULT-F Standard Simulation (Nonlinear Fourier PyWFS)"
             title_s = f"{slug} (DEFAULT-F)"
@@ -583,6 +589,8 @@ def write_baseline_refs_js(
             targets.append(("default_slow", "DEFAULT-SLOW", m))
         elif is_default_bright_slow_simulation_meta(m):
             targets.append(("default_bright_slow", "DEFAULT-BRIGHT-SLOW", m))
+        elif is_default_faint_simulation_meta(m):
+            targets.append(("default_faint", "DEFAULT-FAINT", m))
         elif is_default_f_simulation_meta(m):
             targets.append(("default_f", "DEFAULT-F", m))
         elif is_stage1_simulation_meta(m):

@@ -194,6 +194,15 @@ def _build_presets(public_dir: Path, hierarchy: dict[str, object]) -> list[dict[
             "params": {"preset": "DEFAULT-BRIGHT-SLOW", "phys_time": 30.0, "pf_warmup_sec": 30.0},
         },
         {
+            "id": "DEFAULT-FAINT",
+            "title": (
+                "DEFAULT-FAINT — Faint Star m=10.5 250 Hz Both Stages + MR-DM1 + "
+                "Cal-FFT-GN R_null + dm-fourier + ModalOpt + CMODES (30 s)"
+            ),
+            "badge": "DEFAULT",
+            "params": {"preset": "DEFAULT-FAINT", "phys_time": 30.0, "pf_warmup_sec": 30.0},
+        },
+        {
             "id": "DEFAULT-MVM",
             "title": (
                 "DEFAULT-MVM — Linear SVD wfs-orth MVM 2-Stage Baseline "
@@ -405,9 +414,10 @@ def build_sim_runner_html(
       <div>
         <h2>1. Simulation Configuration</h2>
         <p class="muted">Start from <code>DEFAULT</code>, <code>DEFAULT-BRIGHT</code>,
-        <code>DEFAULT-SLOW</code>, <code>DEFAULT-MVM</code>, <code>STAGE1</code>, or any published
-        catalog run. All parameters are validated server-side against
-        <a href="../reference/index.html">Options Reference</a>; filesystem flags are locked.</p>
+        <code>DEFAULT-SLOW</code>, <code>DEFAULT-FAINT</code>, <code>DEFAULT-MVM</code>,
+        <code>STAGE1</code>, or any published catalog run. All parameters are validated
+        server-side against <a href="../reference/index.html">Options Reference</a>;
+        filesystem flags are locked.</p>
       </div>
       <div class="run-preset-controls">
         <label for="run-preset-select" class="muted">Load Preset:</label>
@@ -433,6 +443,10 @@ def build_sim_runner_html(
       <button type="button" class="run-scenario-card" data-scenario="default_bright_slow">
         <strong>&#9733; DEFAULT-BRIGHT-SLOW</strong>
         <span>m=6 &middot; 0.05x wind &middot; photon-rich quasi-static floor benchmark</span>
+      </button>
+      <button type="button" class="run-scenario-card" data-scenario="default_faint">
+        <strong>&#9733; DEFAULT-FAINT (m=10.5)</strong>
+        <span>m=10.5 &middot; 250 Hz both stages &middot; MR-DM1 + Cal-FFT-GN R_null</span>
       </button>
       <button type="button" class="run-scenario-card" data-scenario="default_mvm">
         <strong>Linear MVM (DEFAULT-MVM)</strong>

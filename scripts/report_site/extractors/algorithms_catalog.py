@@ -1660,7 +1660,7 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "sources": [
             ("cacao", "pyramidWFStools/pyWFSpetal.c"),
             ("cacao", "pyramidWFStools/pyWFSpetalcal.c"),
-            ("cacao", "pyramidWFStools/pywfs_petal_core.c"),
+            ("cacao", "pyramidWFStools/pywfs_petal_graph.c"),
             ("cacao-work", "benches/ao3k_scexao/sim-ao3k-scexao.milk"),
         ],
         "tests": ["AO3k+SCExAO DEFAULT & STAGE1 live thermal petaling injection (3:1@3.0)"],

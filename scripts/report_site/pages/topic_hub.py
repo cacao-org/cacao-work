@@ -11,6 +11,7 @@ from ..extractors.common import (
     is_default_bright_simulation_meta,
     is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
+    is_default_faint_simulation_meta,
     is_default_simulation_meta,
     is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
@@ -181,6 +182,7 @@ def build_topic_hub_html(
             is_db = is_default_bright_simulation_meta(rm)
             is_ds = is_default_slow_simulation_meta(rm)
             is_dbs = is_default_bright_slow_simulation_meta(rm)
+            is_df = is_default_faint_simulation_meta(rm)
             is_deff = is_default_f_simulation_meta(rm)
             is_s1 = is_stage1_simulation_meta(rm)
             std_b = render_standard_sim_badge(rm, compact=True)
@@ -193,7 +195,7 @@ def build_topic_hub_html(
                     if (is_deff or is_db or is_dbs)
                     else (
                         ' class="sim-row-stage1" data-pinned-top="1"'
-                        if (is_s1 or is_ds)
+                        if (is_s1 or is_ds or is_df)
                         else ""
                     )
                 )

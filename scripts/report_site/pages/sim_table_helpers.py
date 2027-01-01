@@ -12,6 +12,7 @@ from ..extractors.common import (
     is_default_bright_simulation_meta,
     is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
+    is_default_faint_simulation_meta,
     is_default_simulation_meta,
     is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
@@ -190,6 +191,7 @@ def _render_param_cell(
     is_default_bright_sim: bool = False,
     is_default_slow_sim: bool = False,
     is_default_bright_slow_sim: bool = False,
+    is_default_faint_sim: bool = False,
     is_default_f_sim: bool = False,
     is_stage1_sim: bool = False,
     has_default_sim: bool = False,
@@ -208,6 +210,8 @@ def _render_param_cell(
             return (
                 '<span class="param-pill param-pill-default-f">&#9733; DEFAULT-BRIGHT-SLOW</span>'
             )
+        if is_default_faint_sim:
+            return '<span class="param-pill param-pill-stage1">&#9733; DEFAULT-FAINT</span>'
         if is_default_f_sim:
             return '<span class="param-pill param-pill-default-f">&#9733; DEFAULT-F Fourier</span>'
         if is_stage1_sim:
@@ -289,6 +293,7 @@ def build_sim_table_row(
     is_db = is_default_bright_simulation_meta(m)
     is_ds = is_default_slow_simulation_meta(m)
     is_dbs = is_default_bright_slow_simulation_meta(m)
+    is_df = is_default_faint_simulation_meta(m)
     is_deff = is_default_f_simulation_meta(m)
     is_s1 = is_stage1_simulation_meta(m)
     c = m.get("comparison") if isinstance(m.get("comparison"), dict) else {}
@@ -341,6 +346,8 @@ def build_sim_table_row(
         cmp_payload["is_default_slow"] = True
     elif is_dbs:
         cmp_payload["is_default_bright_slow"] = True
+    elif is_df:
+        cmp_payload["is_default_faint"] = True
     elif is_deff:
         cmp_payload["is_default_f"] = True
     elif is_s1:
@@ -404,6 +411,7 @@ def build_sim_table_row(
         is_default_bright_sim=is_db,
         is_default_slow_sim=is_ds,
         is_default_bright_slow_sim=is_dbs,
+        is_default_faint_sim=is_df,
         is_default_f_sim=is_deff,
         is_stage1_sim=is_s1,
         has_default_sim=has_default_sim,
@@ -515,31 +523,24 @@ def build_sim_table_row(
         else '<span class="muted">&mdash;</span>'
     )
     row_cells.append(f'<td class="param-cell">{t_cell}</td>')
-    def_attrs = (
-        ' class="sim-row-default" data-pinned-top="1" data-default-sim="1"'
-        if is_def
-        else (
-            ' class="sim-row-default-f" data-pinned-top="1" data-default-bright-sim="1"'
-            if is_db
-            else (
-                ' class="sim-row-stage1" data-pinned-top="1" data-default-slow-sim="1"'
-                if is_ds
-                else (
-                    ' class="sim-row-default-f" data-pinned-top="1" data-default-bright-slow-sim="1"'
-                    if is_dbs
-                    else (
-                        ' class="sim-row-default-f" data-pinned-top="1" data-default-f-sim="1"'
-                        if is_deff
-                        else (
-                            ' class="sim-row-stage1" data-pinned-top="1" data-stage1-sim="1"'
-                            if is_s1
-                            else ""
-                        )
-                    )
-                )
-            )
+    if is_def:
+        def_attrs = ' class="sim-row-default" data-pinned-top="1" data-default-sim="1"'
+    elif is_db:
+        def_attrs = ' class="sim-row-default-f" data-pinned-top="1" data-default-bright-sim="1"'
+    elif is_ds:
+        def_attrs = ' class="sim-row-stage1" data-pinned-top="1" data-default-slow-sim="1"'
+    elif is_dbs:
+        def_attrs = (
+            ' class="sim-row-default-f" data-pinned-top="1" data-default-bright-slow-sim="1"'
         )
-    )
+    elif is_df:
+        def_attrs = ' class="sim-row-stage1" data-pinned-top="1" data-default-faint-sim="1"'
+    elif is_deff:
+        def_attrs = ' class="sim-row-default-f" data-pinned-top="1" data-default-f-sim="1"'
+    elif is_s1:
+        def_attrs = ' class="sim-row-stage1" data-pinned-top="1" data-stage1-sim="1"'
+    else:
+        def_attrs = ""
     tr_html = (
         f'<tr{def_attrs} data-slug="{mslug_esc}" data-domain="{html.escape(rdom, quote=True)}" '
         f'data-ctrl="{f_attrs["ctrl"]}" '

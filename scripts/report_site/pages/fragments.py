@@ -23,6 +23,7 @@ from ..extractors.common import (
     is_default_bright_simulation_meta,
     is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
+    is_default_faint_simulation_meta,
     is_default_simulation_meta,
     is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
@@ -147,6 +148,25 @@ def render_default_bright_slow_sim_badge(
     return f'<span class="{cls}" title="{html.escape(title, quote=True)}">{lbl}</span>'
 
 
+def render_default_faint_sim_badge(
+    *,
+    compact: bool = False,
+    tiny: bool = False,
+    title: str = (
+        "DEFAULT-FAINT standard preset (m=10.5 faint star, 250 Hz both stages, "
+        "Cal-FFT-GN + MR-DM1)"
+    ),
+) -> str:
+    """Render a high-visibility DEFAULT-FAINT badge for the faint-star standard preset."""
+    cls = "stage1-sim-badge default-faint-sim-badge"
+    if tiny:
+        cls += " stage1-sim-badge-xs"
+    elif compact:
+        cls += " stage1-sim-badge-sm"
+    lbl = "DEFAULT-FAINT" if tiny else "&#9733; DEFAULT-FAINT"
+    return f'<span class="{cls}" title="{html.escape(title, quote=True)}">{lbl}</span>'
+
+
 def render_default_f_sim_badge(
     *,
     compact: bool = False,
@@ -190,6 +210,12 @@ def format_sim_display_name(meta: dict[str, object], *, compact: bool = False) -
         return "SLOW (0.05×)" if compact else "SLOW · Quasi-Static Wind (m=8, 0.05×)"
     if is_default_bright_slow_simulation_meta(meta):
         return "BRIGHT-SLOW" if compact else "BRIGHT-SLOW · Optical Limit (m=6, 0.05×)"
+    if is_default_faint_simulation_meta(meta):
+        return (
+            "FAINT (m=10.5)"
+            if compact
+            else "FAINT · 250 Hz Multi-Rate Cal-FFT-GN (m=10.5, 1×)"
+        )
     if is_default_f_simulation_meta(meta):
         return "DEFAULT-F" if compact else "DEFAULT-F · Fourier PyWFS Milestone"
     if is_stage1_simulation_meta(meta):
@@ -250,6 +276,8 @@ def render_standard_sim_badge(
         return render_default_slow_sim_badge(compact=compact, tiny=tiny)
     if is_default_bright_slow_simulation_meta(meta):
         return render_default_bright_slow_sim_badge(compact=compact, tiny=tiny)
+    if is_default_faint_simulation_meta(meta):
+        return render_default_faint_sim_badge(compact=compact, tiny=tiny)
     if is_default_f_simulation_meta(meta):
         return render_default_f_sim_badge(compact=compact, tiny=tiny)
     if is_stage1_simulation_meta(meta):

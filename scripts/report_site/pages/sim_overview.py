@@ -12,6 +12,7 @@ from ..extractors.common import (
     is_default_bright_simulation_meta,
     is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
+    is_default_faint_simulation_meta,
     is_default_simulation_meta,
     is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
@@ -25,6 +26,7 @@ from .fragments import (
     render_default_bright_sim_badge,
     render_default_bright_slow_sim_badge,
     render_default_f_sim_badge,
+    render_default_faint_sim_badge,
     render_default_sim_badge,
     render_default_slow_sim_badge,
     render_domain_badge,
@@ -74,14 +76,25 @@ def _dynamic_sim_mermaid(
     mf1_lbl = "mfilt-1" + (f"<br/>{' + '.join(mf1_extra_parts)}" if mf1_extra_parts else "")
     mf2_extra_parts = [p for p, on in (("ModalOpt", mopt_on), ("CMODES", cm2_on)) if on]
     mf2_lbl = "mfilt-2" + (f"<br/>{' + '.join(mf2_extra_parts)}" if mf2_extra_parts else "")
-    dm1_lbl = "DM1 64x64<br/>+ dmpreshaper" if preshaper_on else "DM1 64x64"
+    w1_hz_s = str(params.get("wfs1_rate") or "").strip()
+    w1_rate_lbl = "1 kHz" if (not w1_hz_s or w1_hz_s in ("1000 Hz", "1000.0 Hz")) else w1_hz_s
+    w2_hz_s = str(params.get("wfs2_rate") or "").strip()
+    w2_rate_lbl = "2 kHz" if (not w2_hz_s or w2_hz_s in ("2000 Hz", "2000.0 Hz")) else w2_hz_s
+    mr1_on = params.get("mr_dm1") == "ON"
+    dm1_parts = ["DM1 64x64"]
+    if mr1_on:
+        dm1_parts.append("+ MR-DM1 1 kHz")
+    if preshaper_on:
+        dm1_parts.append("+ dmpreshaper")
+    dm1_lbl = "<br/>".join(dm1_parts)
     petal_block = (
         '    W1 -.-> PETAL["petal-1<br/>dm01disp06"]:::cat_loop_operation --> DM1\n'
         if petal_on
         else ""
     )
     s2_flow = (
-        f'    SIM --> W2["Stage 2 SCExAO<br/>2 kHz Vis-PyWFS{w2_recon}"]:::cat_loop_operation\n'
+        f'    SIM --> W2["Stage 2 SCExAO<br/>{html.escape(w2_rate_lbl, quote=False)} '
+        f'Vis-PyWFS{w2_recon}"]:::cat_loop_operation\n'
         f'    W2 --> MF2["{mf2_lbl}"]:::cat_loop_operation --> '
         'DM2["DM2 50x50"]:::cat_loop_operation --> SIM\n'
         if stg2_closed
@@ -109,7 +122,8 @@ def _dynamic_sim_mermaid(
         "flowchart LR\n"
         '    ATM["milkatmturb<br/>7-layer 5-λ Rytov"]:::cat_simulation --> '
         f'SIM["cacaosim GPU Bench<br/>{bmode} + AO188 ADC"]:::cat_simulation\n'
-        f'    SIM --> W1["Stage 1 AO3k<br/>1 kHz J-PyWFS{w1_recon}"]:::cat_loop_operation\n'
+        f'    SIM --> W1["Stage 1 AO3k<br/>{html.escape(w1_rate_lbl, quote=False)} '
+        f'J-PyWFS{w1_recon}"]:::cat_loop_operation\n'
         f'    W1 --> MF1["{mf1_lbl}"]:::cat_loop_operation --> '
         f'DM1["{dm1_lbl}"]:::cat_loop_operation --> SIM\n'
         f"{petal_block}"
@@ -157,6 +171,7 @@ def build_sim_overview_html(
     is_db = is_default_bright_simulation_meta(cur_meta)
     is_ds = is_default_slow_simulation_meta(cur_meta)
     is_dbs = is_default_bright_slow_simulation_meta(cur_meta)
+    is_df = is_default_faint_simulation_meta(cur_meta)
     is_deff = is_default_f_simulation_meta(cur_meta)
     is_s1 = is_stage1_simulation_meta(cur_meta)
     std_badge = render_standard_sim_badge(cur_meta)
@@ -228,6 +243,19 @@ def build_sim_overview_html(
             "Re-run directly via "
             "<code>./scripts/run-ao3k-scexao.sh --preset DEFAULT-BRIGHT-SLOW</code>.</p>"
             "</blockquote>"
+        )
+    elif is_df:
+        default_callout = (
+            '<blockquote class="callout stage1-sim-callout"><p>'
+            f"{render_default_faint_sim_badge(compact=True)} "
+            "<strong>Maintained Standard Preset (Faint Guide Star, m=10.5, 250 Hz):</strong> "
+            "Runs the 2-stage <strong>DEFAULT</strong> Cal-FFT-GN <code>R_null</code> + "
+            "<code>dm-fourier</code> + translation-EOF + <code>ModalOpt</code> + "
+            "<code>CMODES</code> + <code>petal-1</code> stack at <code>mV=mH=10.5</code> with "
+            "both WFS stages slowed to <code>250 Hz</code>, Stage-1 multi-rate <code>1 kHz</code> "
+            "DM pacing (<code>MR-DM1</code>), and faint-tuned Laplacian/leak priors. "
+            "Re-run directly via <code>./scripts/run-ao3k-scexao.sh --preset DEFAULT-FAINT</code>."
+            "</p></blockquote>"
         )
     elif is_deff:
         default_callout = (

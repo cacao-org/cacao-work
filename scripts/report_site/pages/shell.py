@@ -13,6 +13,7 @@ from ..extractors.common import (
     is_default_bright_simulation_meta,
     is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
+    is_default_faint_simulation_meta,
     is_default_simulation_meta,
     is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
@@ -110,6 +111,7 @@ def render_nav_inner(
             is_db = is_default_bright_simulation_meta(rm)
             is_ds = is_default_slow_simulation_meta(rm)
             is_dbs = is_default_bright_slow_simulation_meta(rm)
+            is_df = is_default_faint_simulation_meta(rm)
             is_deff = is_default_f_simulation_meta(rm)
             item_cls = (
                 "drop-item drop-item-default"
@@ -119,7 +121,7 @@ def render_nav_inner(
                     if (is_deff or is_db or is_dbs)
                     else (
                         "drop-item drop-item-stage1"
-                        if (is_ds or is_stage1_simulation_meta(rm))
+                        if (is_ds or is_df or is_stage1_simulation_meta(rm))
                         else "drop-item"
                     )
                 )

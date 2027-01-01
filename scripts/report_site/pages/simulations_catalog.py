@@ -11,6 +11,7 @@ from ..extractors.common import (
     is_default_bright_simulation_meta,
     is_default_bright_slow_simulation_meta,
     is_default_f_simulation_meta,
+    is_default_faint_simulation_meta,
     is_default_simulation_meta,
     is_default_slow_simulation_meta,
     is_stage1_simulation_meta,
@@ -22,6 +23,7 @@ from .fragments import (
     render_default_bright_sim_badge,
     render_default_bright_slow_sim_badge,
     render_default_f_sim_badge,
+    render_default_faint_sim_badge,
     render_default_sim_badge,
     render_default_slow_sim_badge,
     render_stage1_sim_badge,
@@ -59,6 +61,7 @@ def build_simulations_catalog_html(hierarchy: dict[str, object]) -> str:
     default_bright_sim = _find(is_default_bright_simulation_meta)
     default_slow_sim = _find(is_default_slow_simulation_meta)
     default_bright_slow_sim = _find(is_default_bright_slow_simulation_meta)
+    default_faint_sim = _find(is_default_faint_simulation_meta)
     default_f_sim = _find(is_default_f_simulation_meta)
     stage1_sim = _find(is_stage1_simulation_meta)
 
@@ -66,6 +69,7 @@ def build_simulations_catalog_html(hierarchy: dict[str, object]) -> str:
     db_slug = str(default_bright_sim.get("slug", "")) if default_bright_sim else ""
     ds_slug = str(default_slow_sim.get("slug", "")) if default_slow_sim else ""
     dbs_slug = str(default_bright_slow_sim.get("slug", "")) if default_bright_slow_sim else ""
+    df_slug = str(default_faint_sim.get("slug", "")) if default_faint_sim else ""
     default_f_slug = str(default_f_sim.get("slug", "")) if default_f_sim else ""
     stage1_slug = str(stage1_sim.get("slug", "")) if stage1_sim else ""
 
@@ -96,6 +100,12 @@ def build_simulations_catalog_html(hierarchy: dict[str, object]) -> str:
         action_btns.append(
             f'<a class="btn btn-default-f" href="../{html.escape(dbs_slug, quote=True)}/index.html">'
             f'&#9733; DEFAULT-BRIGHT-SLOW (<code>{html.escape(dbs_slug, quote=False)}</code>) '
+            "&rarr;</a>"
+        )
+    if df_slug:
+        action_btns.append(
+            f'<a class="btn btn-stage1" href="../{html.escape(df_slug, quote=True)}/index.html">'
+            f'&#9733; DEFAULT-FAINT (<code>{html.escape(df_slug, quote=False)}</code>) '
             "&rarr;</a>"
         )
     if default_f_slug:
@@ -137,6 +147,7 @@ def build_simulations_catalog_html(hierarchy: dict[str, object]) -> str:
         ("DEFAULT-BRIGHT", db_slug, "m=6 bright star, 1x wind"),
         ("DEFAULT-SLOW", ds_slug, "m=8 star, 0.05x slow wind"),
         ("DEFAULT-BRIGHT-SLOW", dbs_slug, "m=6 bright star, 0.05x wind"),
+        ("DEFAULT-FAINT", df_slug, "m=10.5 faint star, 250 Hz both stages"),
         ("DEFAULT-F Standard", default_f_slug, "2-stage Fourier Cal-FFT-GN"),
         ("STAGE 1 Standard", stage1_slug, "Stage 1 AO3k only"),
     ):
@@ -170,6 +181,11 @@ def build_simulations_catalog_html(hierarchy: dict[str, object]) -> str:
         std_parts.append(
             f"{render_default_bright_slow_sim_badge(compact=True)} "
             f'(<code>{html.escape(dbs_slug, quote=False)}</code>, m=6, 0.05x wind)'
+        )
+    if df_slug:
+        std_parts.append(
+            f"{render_default_faint_sim_badge(compact=True)} "
+            f'(<code>{html.escape(df_slug, quote=False)}</code>, m=10.5, 250 Hz)'
         )
     if default_f_slug:
         std_parts.append(

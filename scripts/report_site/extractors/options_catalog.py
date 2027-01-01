@@ -102,13 +102,17 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
     {
         "flag": "--preset",
         "key": "preset",
-        "arg": "<DEFAULT|DEFAULT-BRIGHT|DEFAULT-SLOW|DEFAULT-BRIGHT-SLOW|DEFAULT-MVM|DEFAULT-F|DEFAULT-F-NULL|STAGE1>",
+        "arg": (
+            "<DEFAULT|DEFAULT-BRIGHT|DEFAULT-SLOW|DEFAULT-BRIGHT-SLOW|"
+            "DEFAULT-FAINT|DEFAULT-MVM|DEFAULT-F|DEFAULT-F-NULL|STAGE1>"
+        ),
         "type": "choice",
         "choices": [
             "DEFAULT",
             "DEFAULT-BRIGHT",
             "DEFAULT-SLOW",
             "DEFAULT-BRIGHT-SLOW",
+            "DEFAULT-FAINT",
             "DEFAULT-MVM",
             "DEFAULT-F",
             "DEFAULT-F-NULL",
@@ -124,6 +128,7 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
             "DEFAULT-BRIGHT (m=6, 1x wind), "
             "DEFAULT-SLOW (m=8, 0.05x / 20x slower disturbances), "
             "DEFAULT-BRIGHT-SLOW (m=6, 0.05x / 20x slower disturbances), "
+            "DEFAULT-FAINT (m=10.5, 250 Hz both stages, 2-stage Cal-FFT-GN + MR-DM1), "
             "DEFAULT-MVM (linear SVD wfs-orth MVM baseline), "
             "DEFAULT-F (legacy pixel-Laplacian Cal-FFT-GN), "
             "DEFAULT-F-NULL (Cal-FFT-GN R_null without modalopt/CMODES), "
@@ -261,7 +266,24 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "group": "Optical Bench",
         "tier": "advanced",
         "label": "Stg1 WFS Rate [Hz]",
-        "description": "Stage-1 NIR PyWFS frame rate [Hz], integer divisor of 2000 (e.g. 250/500/1000)",
+        "description": (
+            "Stage-1 NIR PyWFS frame rate [Hz], integer divisor of 2000 "
+            "(e.g. 250/500/1000)"
+        ),
+    },
+    {
+        "flag": "--wfs2-rate",
+        "key": "wfs2_rate",
+        "arg": "<hz>",
+        "type": "float",
+        "default": "2000",
+        "group": "Optical Bench",
+        "tier": "advanced",
+        "label": "Stg2 WFS Rate [Hz]",
+        "description": (
+            "Stage-2 Vis PyWFS frame rate [Hz], integer divisor of 2000 "
+            "(e.g. 250/500/1000/2000)"
+        ),
     },
     {
         "flag": "--mr-dm1",
@@ -272,7 +294,21 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "group": "Loop Control",
         "tier": "core",
         "label": "Stg1 Multi-Rate DM",
-        "description": "Enable Stage-1 multi-rate 1 kHz DM command pacing (mvalpacer-1 + EOF velocity)",
+        "description": (
+            "Enable Stage-1 multi-rate 1 kHz DM command pacing "
+            "(mvalpacer-1 + EOF velocity)"
+        ),
+    },
+    {
+        "flag": "--no-mr-dm1",
+        "key": "no_mr_dm1",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Loop Control",
+        "tier": "advanced",
+        "label": "Disable Stg1 Multi-Rate DM",
+        "description": "Disable Stage-1 multi-rate DM pacing (override preset default)",
     },
     {
         "flag": "--mr-substeps",
@@ -305,7 +341,69 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "group": "Loop Control",
         "tier": "advanced",
         "label": "MR Vel Reg Mult",
-        "description": "Stage-1 multi-rate zero-DC temporal-difference velocity ridge multiplier",
+        "description": (
+            "Stage-1 multi-rate zero-DC temporal-difference velocity ridge multiplier"
+        ),
+    },
+    {
+        "flag": "--mr-dm2",
+        "key": "mr_dm2",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Loop Control",
+        "tier": "advanced",
+        "label": "Stg2 Multi-Rate DM",
+        "description": (
+            "Enable Stage-2 multi-rate 2 kHz DM command pacing "
+            "(mvalpacer-2 + EOF velocity)"
+        ),
+    },
+    {
+        "flag": "--no-mr-dm2",
+        "key": "no_mr_dm2",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Loop Control",
+        "tier": "advanced",
+        "label": "Disable Stg2 Multi-Rate DM",
+        "description": "Disable Stage-2 multi-rate DM pacing (hold ZOH at WFS2 rate)",
+    },
+    {
+        "flag": "--mr2-substeps",
+        "key": "mr2_substeps",
+        "arg": "<int>",
+        "type": "int",
+        "default": "2000 / wfs2-rate",
+        "group": "Loop Control",
+        "tier": "advanced",
+        "label": "Stg2 MR Substeps K_sub",
+        "description": "Override Stage-2 DM sub-steps K_sub per WFS2 exposure frame",
+    },
+    {
+        "flag": "--mr2-vel-gain",
+        "key": "mr2_vel_gain",
+        "arg": "<float>",
+        "type": "float",
+        "default": "1.0",
+        "group": "Loop Control",
+        "tier": "advanced",
+        "label": "Stg2 MR Velocity Gain",
+        "description": "Stage-2 multi-rate centered linear-ramp velocity gain multiplier",
+    },
+    {
+        "flag": "--mr2-vel-reg-mult",
+        "key": "mr2_vel_reg_mult",
+        "arg": "<float>",
+        "type": "float",
+        "default": "3.5",
+        "group": "Loop Control",
+        "tier": "advanced",
+        "label": "Stg2 MR Vel Reg Mult",
+        "description": (
+            "Stage-2 multi-rate zero-DC temporal-difference velocity ridge multiplier"
+        ),
     },
     {
         "flag": "--no-stage2",
@@ -604,10 +702,10 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
     },
     {
         "flag": "--no-pf-trans",
-        "key": "pf_trans",
+        "key": "no_pf_trans",
         "arg": "",
-        "type": "bool_off",
-        "default": "",
+        "type": "bool",
+        "default": "OFF",
         "group": "Predictive Control",
         "tier": "core",
         "label": "Disable Translation-Basis EOF",
@@ -2742,7 +2840,24 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
         "group": "Loop Operation",
         "tier": "advanced",
         "label": "Drive Petal from FFT Residual",
-        "description": "Drive Stage-1 petal-unwrap from the Stage-1 pyWFSfft monochromatic WFS residual stream (aol1_fft_res)",
+        "description": (
+            "Drive Stage-1 petal-unwrap from the Stage-1 pyWFSfft monochromatic "
+            "WFS residual stream (aol1_fft_res)"
+        ),
+    },
+    {
+        "flag": "--no-petal-use-fftres",
+        "key": "no_petal_use_fftres",
+        "arg": "",
+        "type": "bool",
+        "default": "OFF",
+        "group": "Loop Operation",
+        "tier": "advanced",
+        "label": "Disable Petal FFT Residual",
+        "description": (
+            "Drive Stage-1 petal-unwrap from raw broadband imWFS2 instead of "
+            "aol1_fft_res"
+        ),
     },
     {
         "flag": "--petal-fftres-fresh",
@@ -4077,6 +4192,8 @@ CACAOLOOP_ENV_VARS: list[dict[str, str]] = [
      "description": "Enable unthrottled lockstep step-and-shoot RM via csim_htsim (0/1)"},
     {"name": "CACAO_CALIB_TRIG", "default": "dm<DM>disp", "group": "Calibration",
      "description": "DM SHM stream triggering lockstep csim_htsim.calib_fast steps (e.g., dm01shaped with DM pre-shaper)"},
+    {"name": "CACAO_CALIB_THREADS", "default": "16", "group": "Calibration",
+     "description": "OpenMP/BLAS worker threads used during RM/CM/selfRM calibration"},
     {"name": "CACAO_HTSIM_UNIT", "default": "csim_htsim", "group": "Runtime & GPU",
      "description": "Fused cacaosim htsim FPS unit name targeted by fast calibration"},
 ]

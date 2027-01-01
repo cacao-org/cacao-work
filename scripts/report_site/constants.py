@@ -386,6 +386,7 @@ DEFAULT_SIMULATION_SLUG = "ao3k_scexao_2stage_fourier_rnull_mopt"
 DEFAULT_BRIGHT_SIMULATION_SLUG = "default-bright"
 DEFAULT_SLOW_SIMULATION_SLUG = "default-slow"
 DEFAULT_BRIGHT_SLOW_SIMULATION_SLUG = "default-bright-slow"
+DEFAULT_FAINT_SIMULATION_SLUG = "default-faint"
 DEFAULT_F_SIMULATION_SLUG = "ao3k_scexao_2stage_fourier"
 STAGE1_SIMULATION_SLUG = "ao3k_stage1"
 
@@ -395,6 +396,7 @@ DEFAULT_SLOW_RUN_COMMAND = "./scripts/run-ao3k-scexao.sh --preset DEFAULT-SLOW"
 DEFAULT_BRIGHT_SLOW_RUN_COMMAND = (
     "./scripts/run-ao3k-scexao.sh --preset DEFAULT-BRIGHT-SLOW"
 )
+DEFAULT_FAINT_RUN_COMMAND = "./scripts/run-ao3k-scexao.sh --preset DEFAULT-FAINT"
 DEFAULT_F_RUN_COMMAND = "./scripts/run-ao3k-scexao.sh --preset DEFAULT-F"
 STAGE1_RUN_COMMAND = "./scripts/run-ao3k-scexao.sh --preset STAGE1"
 

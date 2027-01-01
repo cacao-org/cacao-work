@@ -847,6 +847,9 @@
           presetName = "DEFAULT-BRIGHT-SLOW";
           starMag = 6.0;
           disturbSpeed = 0.05;
+        } else if (activePreset === "default-faint") {
+          presetName = "DEFAULT-FAINT";
+          starMag = 10.5;
         } else if (hasSlow) {
           starMag = 10.0;
         }
@@ -869,6 +872,7 @@
         if (hasSlGlob || hasSlClust) rp.selflearn = true;
         if (hasMr) rp.mr_dm1 = true;
         if (hasSlow) rp.wfs1_rate = 250;
+        if (activePreset === "default-faint") rp.wfs2_rate = 250;
         if (isStg1Only) {
           rp.no_stage2 = true;
           rp.no_lowfs = true;
