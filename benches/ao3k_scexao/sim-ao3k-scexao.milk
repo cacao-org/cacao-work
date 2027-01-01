@@ -10,6 +10,11 @@
 
 set -euo pipefail
 
+# Default safe OpenBLAS/OpenMP caps so direct milk-script invocations never spawn
+# 128-thread pools inside cacaosim.deploy, milk-cli, or RT FPS units (parity with run-ao3k-scexao.sh).
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-2}"
+
 SIM_PRESET=""
 SEEING="0.8"
 STAR_MAG=""
@@ -73,7 +78,7 @@ FFT_DICT_NGUSTS="2000"
 PETAL_GOPT1=""
 PETAL_GOPT2=""
 USER_PETAL_GOPT1_SET="0"
-PETAL_USE_FFTRES="0"
+PETAL_USE_FFTRES="1"
 PETAL_FFTRES_FRESH="0"
 PETAL_FFTRES_GSCALE="0.80"
 WFSTAT_VALIDATE="0"
@@ -112,6 +117,7 @@ PF_MIX2="0.90"
 PF_MIX_TT=""
 PF_LO_NMODE="2"
 PF_ORDER="8"
+USER_PF_ORDER_SET="0"
 PF_REG="0.005"
 PF_REG2=""
 PF_MAXNORM2=""
@@ -126,8 +132,10 @@ PF_DIFF_REG="0.05"
 PF_DIFF_MAXNORM2="4.0"
 PF_DIFF_MAXDCGAIN="0.9995"
 PF_NBTRAIN1=""
+USER_PF_NBTRAIN1_SET="0"
 PF_NBTRAIN2=""
 PF_MINSAMPLES1=""
+USER_PF_MINSAMPLES1_SET="0"
 PF_MINSAMPLES2=""
 PF_WARMUP_SEC="0"
 PF_MGAIN_EXP="0.50"
@@ -212,6 +220,7 @@ WINDLAYERS1="0"
 PF_ZOH_RIDGE=""
 PF_ZOH_RIDGE2=""
 PF_GRAM_HALFLIFE="0"
+USER_PF_GRAM_HALFLIFE_SET="0"
 PF_GRAM_HALFLIFE2=""
 PF_REGIME_KMAX="0"
 PF_REGIME_KAPPA="0.03"
@@ -255,10 +264,12 @@ SELFLEARN_METRIC_ADAPT="0"
 PYRWFS_TLM="1"
 PYRWFS_STRIDE=""
 PETAL_CTRL="0"
-PETAL_ENGINE="legacy"
+PETAL_ENGINE="c"
 PETAL_USE_SIGN="auto"
 PETAL_ALPHA="0.0018"
+USER_PETAL_ALPHA_SET="0"
 PETAL_WARMUP="900"
+USER_PETAL_WARMUP_SET="0"
 PETAL_TH_EVEN="0.62"
 PETAL_TH_SIGN="0.65"
 PETAL_FAST_ALPHA="0.0"
@@ -268,15 +279,20 @@ PETAL_FAST_TH_SIGN="0.75"
 PETAL_FAST_TH_CON="1.15"
 PETAL_FAST_DWELL="20"
 PETAL_ABORT_WIN="250"
+USER_PETAL_ABORT_SET="0"
 PETAL_VERIFY_WIN="500"
+USER_PETAL_VERIFY_SET="0"
 PETAL_BASE_ALPHA="0.0008"
+USER_PETAL_BASE_ALPHA_SET="0"
 PETAL_VERNIER="1"
 PETAL_V2_ALPHA="0.025"
 PETAL_V2_TH="0.52"
 PETAL_V2_EV_TH="0.38"
 PETAL_V2_DWELL="25"
+USER_PETAL_V2_DWELL_SET="0"
 PETAL_LWE_OFFLOAD="0"
 PETAL_OFF_GAIN="0.0025"
+USER_PETAL_OFF_GAIN_SET="0"
 PETAL_ENABLE_AT="warmup"
 PETAL_TEST_INJECT=""
 ZENITH_DEG="30.0"
@@ -557,7 +573,7 @@ Options:
   --pyrwfs-stride <n> Override Stage-1 PyWFS telemetry frame decimation stride (default: auto ~200 Hz)
   --petal-ctrl        Enable Stage-1 passive petal-unwrap controller (petal-1 -> dm01disp06)
   --no-petal-ctrl     Disable Stage-1 passive petal-unwrap controller (overrides presets)
-  --petal-engine <e>  Petal engine: legacy (Python+milk.calc) or c (generic pure-C pyWFSpetalcal+pyWFSpetal)
+  --petal-engine <e>  Petal engine: c (default, generic pure-C pyWFSpetalcal+pyWFSpetal) or legacy (Python+milk.calc)
   --petal-c           Enable generic pure-C petal engine (--petal-ctrl --petal-engine c)
   --petal-use-sign <m> Petal sign mode: auto (from chrom_sep), 1 (fused-silica), 0 (achrom trial)
   --petal-alpha <f>   Petal EMA smoothing factor per WFS1 frame (default: ${PETAL_ALPHA})
@@ -583,7 +599,8 @@ Options:
   --petal-off-gain <f> Slow continuous-DM LWE offload gain per 1 kHz frame (default: ${PETAL_OFF_GAIN})
   --petal-enable-at <p> When to enable petal jumps: warmup (default) or science (t_phys=0)
   --petal-test-inject <s> Optional test petal step (petal:waves@t_sec) injected into LWE entrance-pupil input
-  --petal-use-fftres  Drive petal_unwrap.calc from Stage-1 pyWFSfft monochromatic residual (aol1_fft_res)
+  --petal-use-fftres  Drive petal-1 from Stage-1 pyWFSfft monochromatic residual aol1_fft_res (default: ON when WFS1_RECON=fft)
+  --no-petal-use-fftres Drive petal-1 from raw aol1_imWFS2 instead of aol1_fft_res
   --petal-fftres-fresh Recompute exact post-solve forward FFT for aol1_fft_res (default: OFF, 0 extra FFTs)
   --petal-gopt1 <f>   Override Stage-1 petal matched-filter optical-gain scale g_opt
   --zenith-deg <f>    Target zenith distance [deg] for atmospheric dispersion (default: ${ZENITH_DEG})
@@ -721,6 +738,7 @@ apply_sim_preset() {
             PETAL_USE_SIGN="1"
             PETAL_ALPHA="0.0018"
             PETAL_WARMUP="900"
+            USER_PETAL_WARMUP_SET="0"
             PETAL_TH_EVEN="0.72"
             PETAL_TH_SIGN="0.65"
             PETAL_BASE_ALPHA="0.0008"
@@ -1039,13 +1057,13 @@ while (( $# > 0 )); do
         --pf-mix)          PF_MIX="$2"; PF_MIX2="$2"; shift 2 ;;
         --pf-mix1)         PF_MIX="$2"; shift 2 ;;
         --pf-mix2)         PF_MIX2="$2"; shift 2 ;;
-        --pf-order)        PF_ORDER="$2"; shift 2 ;;
+        --pf-order)        PF_ORDER="$2"; USER_PF_ORDER_SET="1"; shift 2 ;;
         --pf-reg)          PF_REG="$2"; shift 2 ;;
         --pf-reg2)         PF_REG2="$2"; shift 2 ;;
         --pf-maxnorm2)     PF_MAXNORM2="$2"; shift 2 ;;
-        --pf-nbtrain1)     PF_NBTRAIN1="$2"; shift 2 ;;
+        --pf-nbtrain1)     PF_NBTRAIN1="$2"; USER_PF_NBTRAIN1_SET="1"; shift 2 ;;
         --pf-nbtrain2)     PF_NBTRAIN2="$2"; shift 2 ;;
-        --pf-minsamples1)  PF_MINSAMPLES1="$2"; shift 2 ;;
+        --pf-minsamples1)  PF_MINSAMPLES1="$2"; USER_PF_MINSAMPLES1_SET="1"; shift 2 ;;
         --pf-minsamples2)  PF_MINSAMPLES2="$2"; shift 2 ;;
         --pf-warmup-sec)   PF_WARMUP_SEC="$2"; shift 2 ;;
         --pf-mgain-exp)    PF_MGAIN_EXP="$2"; shift 2 ;;
@@ -1168,7 +1186,8 @@ while (( $# > 0 )); do
         --pf-diff-reg)        PF_DIFF_REG="$2"; shift 2 ;;
         --pf-diff-maxnorm2)   PF_DIFF_MAXNORM2="$2"; shift 2 ;;
         --pf-diff-maxdcgain)  PF_DIFF_MAXDCGAIN="$2"; shift 2 ;;
-        --pf-gram-halflife)   PF_GRAM_HALFLIFE="$2"; shift 2 ;;
+        --pf-gram-halflife)
+            PF_GRAM_HALFLIFE="$2"; USER_PF_GRAM_HALFLIFE_SET="1"; shift 2 ;;
         --pf-gram-halflife2)  PF_GRAM_HALFLIFE2="$2"; shift 2 ;;
         --pf-regime-kmax)     PF_REGIME_KMAX="$2"; shift 2 ;;
         --pf-regime-kappa)    PF_REGIME_KAPPA="$2"; shift 2 ;;
@@ -1223,8 +1242,9 @@ while (( $# > 0 )); do
         --petal-engine)       PETAL_ENGINE="$2"; shift 2 ;;
         --petal-c)            PETAL_CTRL="1"; PETAL_ENGINE="c"; shift ;;
         --petal-use-sign)     PETAL_USE_SIGN="$2"; shift 2 ;;
-        --petal-alpha)        PETAL_ALPHA="$2"; shift 2 ;;
-        --petal-warmup)       PETAL_WARMUP="$2"; shift 2 ;;
+        --petal-alpha)
+            PETAL_ALPHA="$2"; USER_PETAL_ALPHA_SET="1"; shift 2 ;;
+        --petal-warmup)       PETAL_WARMUP="$2"; USER_PETAL_WARMUP_SET="1"; shift 2 ;;
         --petal-th-even)      PETAL_TH_EVEN="$2"; shift 2 ;;
         --petal-th-sign)      PETAL_TH_SIGN="$2"; shift 2 ;;
         --petal-fast-alpha)   PETAL_FAST_ALPHA="$2"; shift 2 ;;
@@ -1233,20 +1253,26 @@ while (( $# > 0 )); do
         --petal-fast-th-sign) PETAL_FAST_TH_SIGN="$2"; shift 2 ;;
         --petal-fast-th-con)  PETAL_FAST_TH_CON="$2"; shift 2 ;;
         --petal-fast-dwell)   PETAL_FAST_DWELL="$2"; shift 2 ;;
-        --petal-abort-win)    PETAL_ABORT_WIN="$2"; shift 2 ;;
-        --petal-verify-win)   PETAL_VERIFY_WIN="$2"; shift 2 ;;
-        --petal-base-alpha)   PETAL_BASE_ALPHA="$2"; shift 2 ;;
+        --petal-abort-win)
+            PETAL_ABORT_WIN="$2"; USER_PETAL_ABORT_SET="1"; shift 2 ;;
+        --petal-verify-win)
+            PETAL_VERIFY_WIN="$2"; USER_PETAL_VERIFY_SET="1"; shift 2 ;;
+        --petal-base-alpha)
+            PETAL_BASE_ALPHA="$2"; USER_PETAL_BASE_ALPHA_SET="1"; shift 2 ;;
         --petal-vernier)      PETAL_VERNIER="1"; shift ;;
         --no-petal-vernier)   PETAL_VERNIER="0"; shift ;;
         --petal-v2-th)        PETAL_V2_TH="$2"; shift 2 ;;
         --petal-v2-ev-th)     PETAL_V2_EV_TH="$2"; shift 2 ;;
-        --petal-v2-dwell)     PETAL_V2_DWELL="$2"; shift 2 ;;
+        --petal-v2-dwell)
+            PETAL_V2_DWELL="$2"; USER_PETAL_V2_DWELL_SET="1"; shift 2 ;;
         --petal-lwe-offload)  PETAL_LWE_OFFLOAD="1"; shift ;;
         --no-petal-lwe-offload) PETAL_LWE_OFFLOAD="0"; shift ;;
-        --petal-off-gain)     PETAL_OFF_GAIN="$2"; shift 2 ;;
+        --petal-off-gain)
+            PETAL_OFF_GAIN="$2"; USER_PETAL_OFF_GAIN_SET="1"; shift 2 ;;
         --petal-enable-at)    PETAL_ENABLE_AT="$2"; shift 2 ;;
         --petal-test-inject)  PETAL_TEST_INJECT="$2"; shift 2 ;;
         --petal-use-fftres)   PETAL_USE_FFTRES="1"; shift ;;
+        --no-petal-use-fftres) PETAL_USE_FFTRES="0"; shift ;;
         --petal-fftres-fresh) PETAL_FFTRES_FRESH="1"; shift ;;
         --petal-gopt1)        PETAL_GOPT1="$2"; USER_PETAL_GOPT1_SET="1"; shift 2 ;;
         --zenith-deg)         ZENITH_DEG="$2"; shift 2 ;;
@@ -1446,6 +1472,7 @@ if (( ! USER_PETAL_TAU_SET )) && \
     PETAL_TAU_S="$(awk -v t="${PETAL_TAU_S}" -v s="${DISTURB_SPEED}" \
         'BEGIN { printf "%.4g", t / s }')"
 fi
+PF_GRAM_HALFLIFE1_EFF="${PF_GRAM_HALFLIFE}"
 if [[ -n "${PF_GRAM_HALFLIFE2}" ]]; then
     PF_GRAM_HALFLIFE2_EFF="${PF_GRAM_HALFLIFE2}"
 elif awk -v h="${PF_GRAM_HALFLIFE}" 'BEGIN { exit !(h > 0) }'; then
@@ -1453,6 +1480,41 @@ elif awk -v h="${PF_GRAM_HALFLIFE}" 'BEGIN { exit !(h > 0) }'; then
         'BEGIN { printf "%d", int(h * 2000.0 / r + 0.5) }')"
 else
     PF_GRAM_HALFLIFE2_EFF="0"
+fi
+if (( WFS1_RATE < 1000 && ! USER_PF_GRAM_HALFLIFE_SET )) && \
+   awk -v h="${PF_GRAM_HALFLIFE1_EFF}" 'BEGIN { exit !(h > 0) }'; then
+    PF_GRAM_HALFLIFE1_EFF="$(awk -v h="${PF_GRAM_HALFLIFE1_EFF}" -v r="${WFS1_RATE}" \
+        'BEGIN { v = int(h * r / 1000.0 + 0.5); if (v < 1000) v = 1000; printf "%d", v }')"
+fi
+if (( WFS1_RATE < 1000 )); then
+    if (( ! USER_PETAL_WARMUP_SET )); then
+        PETAL_WARMUP=$(( PETAL_WARMUP * WFS1_RATE / 1000 ))
+        (( PETAL_WARMUP < 150 )) && PETAL_WARMUP=150
+    fi
+    if (( ! USER_PETAL_ALPHA_SET )); then
+        PETAL_ALPHA="$(awk -v a="${PETAL_ALPHA}" -v r="${WFS1_RATE}" \
+            'BEGIN { v = a * 1000.0 / r; if (v > 0.05) v = 0.05; printf "%.6g", v }')"
+    fi
+    if (( ! USER_PETAL_BASE_ALPHA_SET )); then
+        PETAL_BASE_ALPHA="$(awk -v a="${PETAL_BASE_ALPHA}" -v r="${WFS1_RATE}" \
+            'BEGIN { v = a * 1000.0 / r; if (v > 0.02) v = 0.02; printf "%.6g", v }')"
+    fi
+    if (( ! USER_PETAL_OFF_GAIN_SET )); then
+        PETAL_OFF_GAIN="$(awk -v g="${PETAL_OFF_GAIN}" -v r="${WFS1_RATE}" \
+            'BEGIN { v = g * 1000.0 / r; if (v > 0.04) v = 0.04; printf "%.6g", v }')"
+    fi
+    if (( ! USER_PETAL_V2_DWELL_SET )); then
+        PETAL_V2_DWELL=$(( PETAL_V2_DWELL * WFS1_RATE / 1000 ))
+        (( PETAL_V2_DWELL < 4 )) && PETAL_V2_DWELL=4
+    fi
+    if (( ! USER_PETAL_ABORT_SET )); then
+        PETAL_ABORT_WIN=$(( PETAL_ABORT_WIN * WFS1_RATE / 1000 ))
+        (( PETAL_ABORT_WIN < 40 )) && PETAL_ABORT_WIN=40
+    fi
+    if (( ! USER_PETAL_VERIFY_SET )); then
+        PETAL_VERIFY_WIN=$(( PETAL_VERIFY_WIN * WFS1_RATE / 1000 ))
+        (( PETAL_VERIFY_WIN < 80 )) && PETAL_VERIFY_WIN=80
+    fi
 fi
 
 # Matched 3-regime atmospheric macro-envelope (R0 nominal, R1 fast/rotated/degraded, R2 slow/counter-rotated/good)
@@ -1968,7 +2030,8 @@ start_tlm_loggers() {
         (( csz < 32 )) && csz=32
         mfc=$(( (exp_n + csz - 1) / csz + 8 ))
         milk-fps-rm -f -q --ignore-missing "${u}" >/dev/null 2>&1 || true
-        milk-fps-init -q "${u}" milk-fpsexec-mem-streamFITSlog >/dev/null
+        OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+            milk-fps-init -q "${u}" milk-fpsexec-mem-streamFITSlog >/dev/null
         milk-fps-set -q \
             "${u}.sname=${sname}" \
             "${u}.dirname=${TLM_LINK}" \
@@ -2067,10 +2130,26 @@ elif (( WFS1_RATE <= 500 )); then
     STG1_PF_UPD=4
     STG1_PF_DIAGMIN=192
 fi
+PF_ORDER1_EFF="${PF_ORDER}"
 if [[ "${PF_MODE}" == "eof" ]]; then
     PF_MK_PFX="mkEOFPF"
     PF_APP_PFX="applyEOFPF"
     PF_MAT_SFX="eofPFmat"
+    if (( WFS1_RATE < 1000 )); then
+        if (( ! USER_PF_ORDER_SET )); then
+            PF_ORDER1_EFF="$(awk -v p="${PF_ORDER}" -v r="${WFS1_RATE}" \
+                'BEGIN { v = int(p * sqrt(r / 1000.0) + 0.5);
+                         if (v < 8) v = 8; if (v > p) v = p; printf "%d", v }')"
+        fi
+        if (( ! USER_PF_NBTRAIN1_SET )) && [[ -n "${PF_NBTRAIN1}" ]]; then
+            PF_NBTRAIN1=$(( PF_NBTRAIN1 * WFS1_RATE / 1000 ))
+            (( PF_NBTRAIN1 < 1024 )) && PF_NBTRAIN1=1024
+        fi
+        if (( ! USER_PF_MINSAMPLES1_SET )) && [[ -n "${PF_MINSAMPLES1}" ]]; then
+            PF_MINSAMPLES1=$(( PF_MINSAMPLES1 * WFS1_RATE / 1000 ))
+            (( PF_MINSAMPLES1 < 512 )) && PF_MINSAMPLES1=512
+        fi
+    fi
     DEF_NBT1=$(( 16384 * WFS1_RATE / 1000 ))
     DEF_MIN1=$(( 12000 * WFS1_RATE / 1000 ))
     (( DEF_NBT1 < 1024 )) && DEF_NBT1=1024
@@ -2091,12 +2170,14 @@ fi
 
 if (( PREDICTIVE )); then
     if [[ "${PF_MODE}" == "eof" ]]; then
+        _pf_p_lbl="${PF_ORDER1_EFF}"
+        [[ "${PF_ORDER1_EFF}" != "${PF_ORDER}" ]] && _pf_p_lbl="${PF_ORDER1_EFF}/${PF_ORDER}"
         if (( PF_TRANS )); then
             echo "   Control Law : PSOL Translation-Basis EOF([Self,Dx,Dy]," \
-                 "K=${PF_TRANS_K}, Nlo=${PF_TRANS_NLO}, P=${PF_ORDER})" \
+                 "K=${PF_TRANS_K}, Nlo=${PF_TRANS_NLO}, P=${_pf_p_lbl})" \
                  "(mix=${PF_MIX}, reg1=${PF_REG}, reg2=${PF_REG2}, warmup=${PF_WARMUP_SEC}s)"
         else
-            echo "   Control Law : PSOL Cross-Mode Block-EOF(B=${PF_BLOCKSIZE}, P=${PF_ORDER})" \
+            echo "   Control Law : PSOL Cross-Mode Block-EOF(B=${PF_BLOCKSIZE}, P=${_pf_p_lbl})" \
                  "(mix=${PF_MIX}, reg1=${PF_REG}, reg2=${PF_REG2}, warmup=${PF_WARMUP_SEC}s)"
         fi
     else
@@ -2335,7 +2416,7 @@ CACAO_WFSMASK_DILATE="${WFSMASK_DILATE}" \
 CACAO_PF_LO_NMODE="${PF_LO_NMODE}" \
 CACAO_PF_MODE="${PF_MODE}" \
 CACAO_PF_BLOCKSIZE="${PF_BLOCKSIZE}" \
-CACAO_PF_ORDER="${PF_ORDER}" \
+CACAO_PF_ORDER="${PF_ORDER1_EFF}" \
 CACAO_PF_REG="${PF_REG}" \
 CACAO_PF_MAXNORM2="${PF_MAXNORM2}" \
 CACAO_PF_DIFF_BASIS="${PF_DIFF_BASIS}" \
@@ -2380,7 +2461,8 @@ CACAO_CMODES_MAX_NOTCH="${CMODES_MAX_NOTCH}" \
 if [[ -n "${DM1_PRESHAPER}" && -f "${DM1_PRESHAPER}" ]]; then
     ln -sfn "$(realpath "${DM1_PRESHAPER}")" "/tmp/.p15_ps_${$}.fits"
     milk-fps-rm -f -q --ignore-missing dmpreshaper-01 >/dev/null 2>&1 || true
-    milk-fps-init -q dmpreshaper-01 cacao-fpsexec-dmpreshaper >/dev/null
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+        milk-fps-init -q dmpreshaper-01 cacao-fpsexec-dmpreshaper >/dev/null
     declare -a _ps_extra=()
     if (( DM1_HAS_SSTAT )); then
         _ps_extra=(
@@ -2851,7 +2933,7 @@ if (( PETAL_CTRL )); then
             PETAL_C_ARGS+=(--dm2 "${STG2_ROOT}/conf/CMmodesDM.fits")
         fi
         (( DM1_HAS_SSTAT )) && PETAL_C_ARGS+=(--opd-preshaped)
-        cacao-pyrwfs-petalcal "${PETAL_C_ARGS[@]}"
+        OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 cacao-pyrwfs-petalcal "${PETAL_C_ARGS[@]}"
         _pcal_t1="$(date +%s.%N)"
         if [[ "${PETAL_USE_SIGN}" == "auto" ]]; then
             PETAL_USE_SIGN_EFF="$(awk '/"use_sign_recommended"/{gsub(/[^0-9]/,"",$0); print $0; exit}' "${PETAL_CAL_DIR}/petal_meta.json" 2>/dev/null || echo 1)"
@@ -2868,7 +2950,7 @@ if (( PETAL_CTRL )); then
         echo "[ao3k-scexao]      Generic pure-C petal calibration done in $(awk -v a="${_pcal_t0}" -v b="${_pcal_t1}" 'BEGIN{printf "%.2f", b-a}') s (use_sign=${PETAL_USE_SIGN_EFF})"
     else
         if [[ "${PETAL_ENGINE}" == "c" ]]; then
-            echo "[ao3k-scexao]   WARN: --petal-engine c requested but ${STG1_ROOT}/conf/pywfsfft or cacao-pyrwfs-petalcal missing; falling back to legacy" >&2
+            echo "[ao3k-scexao]   NOTE: pure-C petal engine requires pywfsfft caldir (WFS1_RECON=${WFS1_RECON}); using legacy petal calibrator"
             PETAL_ENGINE="legacy"
         fi
         echo "[ao3k-scexao]   -> Calibrating Stage-1 passive petal-unwrap filter (calib_petal_ctrl.py)..."
@@ -2999,17 +3081,18 @@ if (( MR_DM1 )); then
         "mfilt-1.PF.mr_pacer_out=ON" \
         "mfilt-1.PF.mr_enable=ON"
     milk-fps-rm -f -q --ignore-missing mvalpacer-1 >/dev/null 2>&1 || true
-    milk-fps-init -q mvalpacer-1 cacao-fpsexec-mvalpacer >/dev/null
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+        milk-fps-init -q mvalpacer-1 cacao-fpsexec-mvalpacer >/dev/null
     milk-fps-set -q \
         "mvalpacer-1.streamin=aol1_modevalDM_traj" \
         "mvalpacer-1.streamout=aol1_modevalDM" \
         "mvalpacer-1.trigstream=csim_wfs_vis" \
         "mvalpacer-1.trig_decim=${MR_TRIG_DECIM}" \
         "mvalpacer-1.k_sub=${MR_SUBSTEPS}" \
-        "mvalpacer-1.vel_gain=${MR_VEL_GAIN}" \
+        "mvalpacer-1.vel_gain=1.0" \
         "mvalpacer-1.enable=ON" \
         "mvalpacer-1.procinfo.loopcntMax=-1"
-    milk-fps-runstart -q mvalpacer-1
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 milk-fps-runstart -q mvalpacer-1
     sleep 0.12
     echo "[ao3k-scexao]   -> Stage-1 Multi-Rate Modal Pacer ON" \
          "(WFS1=${WFS1_RATE} Hz -> DM1=${MR_DM1_HZ} Hz, K_sub=${MR_SUBSTEPS}, vel_gain=${MR_VEL_GAIN})"
@@ -3492,12 +3575,12 @@ if (( WFS_BIAS && WFS1_IS_UNMOD )) && [[ -f "${STG1_ROOT}/conf/wfsbias_out.fits"
     echo "[ao3k-scexao]   -> Stage-1 dynamic unmodulated-PyWFS bias comp ON (gain=${WFS_BIAS_GAIN}, ema=${WFS_BIAS_EMA1})"
 fi
 CACAO_LOOPROOTDIR="${STG1_ROOT}" "${LOOP_CTRL}" --stage 1 close "${GAIN1}"
-milk-stream-wait -q -t 30 "csim_wfs_vis+80"
+milk-stream-wait -q -t 60 "csim_wfs_nir+40"
 for _tg in 0.25 0.40 0.55 0.70 0.85 1.0; do
     @set "f.${MASTER_UNIT}.turb_gain=${_tg}"
-    milk-stream-wait -q -t 30 "csim_wfs_vis+120"
+    milk-stream-wait -q -t 60 "csim_wfs_nir+60"
 done
-milk-stream-wait -q -t 30 "csim_wfs_vis+200"
+milk-stream-wait -q -t 60 "csim_wfs_nir+100"
 if [[ -n "${PSOL_OG1}" ]]; then
     echo "[ao3k-scexao]   -> Scaling Stage-1 PSOL WFSfact for on-sky optical gain g_opt=${PSOL_OG1}"
     CACAO_LOOPROOTDIR="${STG1_ROOT}" "${LOOP_CTRL}" --stage 1 setog "${PSOL_OG1}"
@@ -3757,7 +3840,8 @@ if [[ "${VIS_TTM_MODE}" != "off" ]] && @exists "s.dm_vis_pyrwfs_tt"; then
         mkdir -p "${VISTT_LOG_DIR}"
         ln -sfn "${VISTT_LOG_DIR}" "${VISTT_LOG_LINK}"
         milk-fps-rm -f -q --ignore-missing vistt_log >/dev/null 2>&1 || true
-        milk-fps-init -q vistt_log milk-fpsexec-mem-streamFITSlog >/dev/null
+        OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+            milk-fps-init -q vistt_log milk-fpsexec-mem-streamFITSlog >/dev/null
         milk-fps-set -q \
             "vistt_log.sname=aol2_vistt_step" \
             "vistt_log.dirname=${VISTT_LOG_LINK}" \
@@ -3774,8 +3858,10 @@ if [[ "${VIS_TTM_MODE}" != "off" ]] && @exists "s.dm_vis_pyrwfs_tt"; then
         VIS_TTM_LOG_ACTIVE="1"
         VISTT_PARAMS="enable:int=1 gain:float=${VIS_TTM_GAIN_EFF} slew_max:float=0.25 max_stroke:float=4.8 mas_per_um:float=103.7805 period_fr:int=${VIS_TTM_PERIOD_FR} settle_fr:int=${VIS_TTM_SETTLE_FR} win_cnt:int=0 acc_x:float=0 acc_y:float=0 acc_n:int=0 cmd_x:float=${VIS_TTM_FF_X} cmd_y:float=${VIS_TTM_FF_Y} err_x_mas:float=0 err_y_mas:float=0 mean_x_mas:float=0 mean_y_mas:float=0 cmd_x_mas:float=0 cmd_y_mas:float=0 n_steps:int=0"
         milk-fps-rm -f -q --ignore-missing vis_tt-2 >/dev/null 2>&1 || true
-        milk-fpsexec-milk-calc -n vis_tt-2 -t aol2_dmC -p "${VISTT_PARAMS}" -f "${VISTT_CALC_LINK}" fpsinit >/dev/null
-        milk-fpsexec-milk-calc -n vis_tt-2 runstart >/dev/null
+        OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+            milk-fpsexec-milk-calc -n vis_tt-2 -t aol2_dmC -p "${VISTT_PARAMS}" -f "${VISTT_CALC_LINK}" fpsinit >/dev/null
+        OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+            milk-fpsexec-milk-calc -n vis_tt-2 runstart >/dev/null
         VIS_TTM_ACTIVE="1"
         echo "[ao3k-scexao]   -> SCExAO Vis PyWFS TTM slow Stage-2 offload ACTIVE (vis_tt-2: aol2_dmC -> dm_vis_pyrwfs_tt, mode=${VIS_TTM_MODE}, g=${VIS_TTM_GAIN_EFF}, dt=${VIS_TTM_PERIOD}s / ${VIS_TTM_PERIOD_FR} fr)"
         if [[ "${VIS_TTM_MODE}" != "ff+stage2" ]]; then
@@ -3796,8 +3882,10 @@ if [[ "${VIS_TTM_MODE}" != "off" ]] && @exists "s.dm_vis_pyrwfs_tt"; then
         ln -sfn "${CACAO_WORK_ROOT}/benches/ao3k_scexao/vis_pyrwfs_tt.calc" "${VISTT_CALC_LINK}"
         VISTT_PARAMS="enable:int=1 gain:float=${VIS_TTM_GAIN_EFF} slew_max:float=0.015 max_stroke:float=4.8 mas_per_um:float=103.7805 cmd_x:float=${VIS_TTM_FF_X} cmd_y:float=${VIS_TTM_FF_Y} err_x_mas:float=0 err_y_mas:float=0 cmd_x_mas:float=0 cmd_y_mas:float=0 n_steps:int=0"
         milk-fps-rm -f -q --ignore-missing vis_tt-2 >/dev/null 2>&1 || true
-        milk-fpsexec-milk-calc -n vis_tt-2 -t aol3_modevalDM -p "${VISTT_PARAMS}" -f "${VISTT_CALC_LINK}" fpsinit >/dev/null
-        milk-fpsexec-milk-calc -n vis_tt-2 runstart >/dev/null
+        OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+            milk-fpsexec-milk-calc -n vis_tt-2 -t aol3_modevalDM -p "${VISTT_PARAMS}" -f "${VISTT_CALC_LINK}" fpsinit >/dev/null
+        OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+            milk-fpsexec-milk-calc -n vis_tt-2 runstart >/dev/null
         VIS_TTM_ACTIVE="1"
         echo "[ao3k-scexao]   -> SCExAO Vis PyWFS TTM offload ACTIVE (vis_tt-2: aol3_modevalDM -> dm_vis_pyrwfs_tt, mode=${VIS_TTM_MODE}, g=${VIS_TTM_GAIN_EFF})"
         # Allow differential TT offload (~0.25 s time constant) to converge before science integration
@@ -3882,9 +3970,11 @@ if (( PETAL_CTRL )) && [[ "${PETAL_ENGINE}" == "c" ]] && \
     [[ -n "${_v2_stream}" ]] && _pc_fps+=(".inv2=${_v2_stream}")
 
     milk-fps-rm -f -q --ignore-missing petal-1 >/dev/null 2>&1 || true
-    cacao-fpsexec-pywfspetal -n petal-1 -loops fpsinit "${_pc_fps[@]}" >/dev/null
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+        cacao-fpsexec-pywfspetal -n petal-1 -loops fpsinit "${_pc_fps[@]}" >/dev/null
     milk-fps-set -q "petal-1.procinfo.triggermode=3" "petal-1.procinfo.triggersname=${PETAL_IN_WFS}" >/dev/null
-    cacao-fpsexec-pywfspetal -n petal-1 runstart >/dev/null
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+        cacao-fpsexec-pywfspetal -n petal-1 runstart >/dev/null
     milk-stream-wait -q -t 10 "aol1_petal_cmd+1" >/dev/null 2>&1 || true
     PETAL_CTRL_ACTIVE="1"
     echo "[ao3k-scexao]   -> Stage-1 Generic Pure-C Petal Unwrapper ARMED (cacao-fpsexec-pywfspetal petal-1 <- ${PETAL_IN_WFS} -> dm01disp06/07," \
@@ -3939,8 +4029,10 @@ elif (( PETAL_CTRL )) && @exists "s.aol1_petalM" && @exists "s.aol1_petalDM" && 
     fi
     PETAL_PARAMS="enable:int=${PETAL_INIT_EN} use_sign:int=${PETAL_USE_SIGN_EFF} alpha:float=${PETAL_ALPHA} min_warmup:int=${PETAL_WARMUP} settle_fr:int=20 th_even:float=${PETAL_TH_EVEN} th_adj:float=1.15 th_waf:float=1.45 th_sign:float=${PETAL_TH_SIGN} alpha_fast:float=${PETAL_FAST_ALPHA} fast_warmup:int=${PETAL_FAST_WARMUP} fast_th_even:float=${PETAL_FAST_TH_EVEN} fast_th_sign:float=${PETAL_FAST_TH_SIGN} fast_th_con:float=${PETAL_FAST_TH_CON} fast_dwell:int=${PETAL_FAST_DWELL} th_abort:float=2.90 abort_win:int=${PETAL_ABORT_WIN} verify_win:int=${PETAL_VERIFY_WIN} max_waves:int=4 step_scale:float=1.0 age_fr:int=0 n_jumps:int=0 n_aborts:int=0 n_rollbacks:int=0 last_petal:int=-1 last_dir:int=0 trial_p:int=-1 trial_dir:int=0 trial_ev0:float=0 fast_cand:int=-1 fast_streak:int=0 ev_sn:float=0 ev_ew:float=0 ev_adj:float=0 sg_e:float=0 sg_n:float=0 sg_w:float=0 sg_s:float=0 fev_sn:float=0 fev_ew:float=0 fsg_e:float=0 fsg_n:float=0 fsg_w:float=0 fsg_s:float=0 w_e:float=0 w_n:float=0 w_w:float=0 w_s:float=0 base_alpha:float=${PETAL_BASE_ALPHA} base_n:int=0 ev_base_sn:float=0 ev_base_ew:float=0 use_v2:int=${PETAL_V2_EFF} v2_th:float=${PETAL_V2_TH} v2_ev_th:float=${PETAL_V2_EV_TH} v2_dwell:int=${PETAL_V2_DWELL} v2_cand:int=-1 v2_streak:int=0 n_v2_jumps:int=0 n_fast_jumps:int=0 off_gain:float=${PETAL_OFF_GAIN_EFF}"
     milk-fps-rm -f -q --ignore-missing petal-1 >/dev/null 2>&1 || true
-    milk-fpsexec-milk-calc -n petal-1 -t "${PETAL_IN_WFS}" -p "${PETAL_PARAMS}" -f "${PETAL_CALC_LINK}" fpsinit >/dev/null
-    milk-fpsexec-milk-calc -n petal-1 runstart >/dev/null
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+        milk-fpsexec-milk-calc -n petal-1 -t "${PETAL_IN_WFS}" -p "${PETAL_PARAMS}" -f "${PETAL_CALC_LINK}" fpsinit >/dev/null
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+        milk-fpsexec-milk-calc -n petal-1 runstart >/dev/null
     PETAL_CTRL_ACTIVE="1"
     echo "[ao3k-scexao]   -> Stage-1 Petal Unwrapper ARMED (petal-1 <- ${PETAL_IN_WFS} -> dm01disp06/07," \
          "en=${PETAL_INIT_EN}, wait_eof=${PETAL_WAIT_EOF}, sign=${PETAL_USE_SIGN_EFF}, base_a=${PETAL_BASE_ALPHA}, fast_a=${PETAL_FAST_ALPHA}, v2=${PETAL_V2_EFF}(th=${PETAL_V2_TH}/${PETAL_V2_EV_TH}), off=${PETAL_OFF_GAIN_EFF})"
@@ -3976,7 +4068,8 @@ if (( ONLINE_OG1 )); then
         "mfilt-1.comp.ogprobe.hold=${OG1_HOLD}" \
         "mfilt-1.comp.ogprobe.enable=ON"
     milk-fps-rm -f -q --ignore-missing modalog-1 >/dev/null 2>&1 || true
-    milk-fps-init -q modalog-1 cacao-fpsexec-modalog >/dev/null
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+        milk-fps-init -q modalog-1 cacao-fpsexec-modalog >/dev/null
     OG1_KERN_ARG=""
     if [[ -n "${DYNPSOL1_EFF}" && -f "${DYNPSOL1_EFF}" ]]; then
         ln -sfn "$(realpath "${DYNPSOL1_EFF}")" "/tmp/.p15_ogk_${$}.fits"
@@ -4076,8 +4169,11 @@ if (( WINDLAYERS1 )); then
         }
     ' "${ACTIVE_BENCH}")
     fi
+    WL1_TBIN=2
+    (( WFS1_RATE <= 500 )) && WL1_TBIN=1
     milk-fps-rm -f -q --ignore-missing wl-1 >/dev/null 2>&1 || true
-    milk-fps-init -q wl-1 milk-fpsexec-mlt-windlayers >/dev/null
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+        milk-fps-init -q wl-1 milk-fpsexec-mlt-windlayers >/dev/null
     milk-fps-set -q \
         "wl-1.wfs=${WL1_WFS_STREAM}" \
         "wl-1.pha=aol1_dmC" \
@@ -4087,7 +4183,7 @@ if (( WINDLAYERS1 )); then
         "wl-1.outname=wl1" \
         "wl-1.wfsmode=${WL1_WFSMODE}" \
         "wl-1.frate=${WFS1_RATE}.0" \
-        "wl-1.tbin=2" \
+        "wl-1.tbin=${WL1_TBIN}" \
         "wl-1.diam=7.95" \
         "wl-1.diampix=${WL1_DIAMPX}" \
         "wl-1.phapitch=0.1325" \
@@ -4222,7 +4318,7 @@ fi
 if (( PREDICTIVE )); then
     sysmon.mark "pf_warmup" "Train & ramp PSOL predictive filters (${PF_MODE}, Stage 1 & Stage 2)"
     echo "[ao3k-scexao]   -> Enabling Stage-1 PSOL ${PF_MODE} predictive control" \
-         "(order=${PF_ORDER}, B=${PF_BLOCKSIZE}, mix1=${PF_MIX})..."
+         "(order=${PF_ORDER1_EFF}, B=${PF_BLOCKSIZE}, mix1=${PF_MIX})..."
     PF1_DMM="${PF_DMMODES1}"
     if [[ -z "${PF1_DMM}" && -n "${WL1_STREAM}" && -f "${STG1_ROOT}/conf/CMmodesDM.fits" ]]; then
         PF1_DMM="${STG1_ROOT}/conf/CMmodesDM.fits"
@@ -4259,7 +4355,7 @@ CACAO_LOOPROOTDIR="${STG1_ROOT}" \
     CACAO_MMULT_ALPHA="${MMULT_ALPHA}" \
     CACAO_PF_MODE="${PF_MODE}" \
     CACAO_PF_BLOCKSIZE="${PF_BLOCKSIZE}" \
-    CACAO_PF_ORDER="${PF_ORDER}" \
+    CACAO_PF_ORDER="${PF_ORDER1_EFF}" \
     CACAO_PF_REG="${PF_REG}" \
     CACAO_PF_MAXNORM2="${PF_MAXNORM2}" \
     CACAO_PF_MIX_TT="${PF_MIX_TT}" \
@@ -4280,7 +4376,7 @@ CACAO_LOOPROOTDIR="${STG1_ROOT}" \
     CACAO_PF_UPDATEPERIOD="${STG1_PF_UPD}" \
     CACAO_PF_MGAIN_EXP="${PF_MGAIN_EXP}" \
     CACAO_PF_ZOH_RIDGE="${PF_ZOH_RIDGE}" \
-    CACAO_PF_GRAM_HALFLIFE="${PF_GRAM_HALFLIFE}" \
+    CACAO_PF_GRAM_HALFLIFE="${PF_GRAM_HALFLIFE1_EFF}" \
     CACAO_PF_REGIME_KMAX="${PF_REGIME_KMAX}" \
     CACAO_PF_REGIME_KAPPA="${PF_REGIME_KAPPA}" \
     CACAO_PF_REGIME_BW="${PF_REGIME_BW}" \
@@ -4327,7 +4423,8 @@ if (( LIVE_2WFS_TICKS > 0 )) && command -v milk-mlt-calib2wfs1dm >/dev/null 2>&1
                  "l2_d:aol2_modevalDM:${l2_n2}"; do
         IFS=':' read -r _u _s _n <<< "${_pair}"
         milk-fps-rm -f -q --ignore-missing "${_u}" >/dev/null 2>&1 || true
-        milk-fps-init -q "${_u}" milk-fpsexec-mem-streamFITSlog >/dev/null
+        OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+            milk-fps-init -q "${_u}" milk-fpsexec-mem-streamFITSlog >/dev/null
         milk-fps-set -q "${_u}.sname=${_s}" "${_u}.dirname=/tmp/.l2tlm_$$" \
             "${_u}.cubesize=${_n}" "${_u}.maxframecnt=${_n}" "${_u}.maxfilecnt=4" \
             "${_u}.zslice=-1" "${_u}.saveON=ON" "${_u}.procinfo.loopcntMax=-1" \
@@ -4516,7 +4613,9 @@ if (( PREDICTIVE )); then
             fi
             if (( PETAL_CTRL_ACTIVE )) && (( PETAL_WAIT_EOF )); then
                 _ns1_int="${ns1%.*}"
-                if [[ "${PF_MODE}" != "eof" ]] || { [[ "${ea1}" == "2" ]] && (( ${_ns1_int:-0} >= 3000 || w_done >= 8000 )); }; then
+                _pet_arm_n=$(( 3 * WFS1_RATE ))
+                if [[ "${PF_MODE}" != "eof" ]] || \
+                   { [[ "${ea1}" == "2" ]] && (( ${_ns1_int:-0} >= _pet_arm_n || w_done >= 8000 )); }; then
                     petal_arm_now
                     PETAL_WAIT_EOF="0"
                     echo "[ao3k-scexao]      -> Stage-1 Passive Petal Unwrapper ENABLED (EOF converged N=${ns1}, warmup t=${w_sec}/${PF_WARMUP_SEC}s)"
@@ -4620,7 +4719,8 @@ if (( CPU_WFSTAT )); then
     rm -f "${WFSTAT_CPU_DIR}/wf_stats.json"
     ln -sfn "${WFSTAT_CPU_DIR}" "${WFSTAT_CPU_LINK}"
     milk-fps-rm -f -q --ignore-missing csim_wfstat >/dev/null 2>&1 || true
-    milk-fps-init -q csim_wfstat milk-fpsexec-cacaosim-wfstat >/dev/null
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+        milk-fps-init -q csim_wfstat milk-fpsexec-cacaosim-wfstat >/dev/null
     milk-fps-set -q \
         "csim_wfstat.trig_beam=b_post_stg2" \
         "csim_wfstat.beam_raw=b_pup" \
@@ -4658,7 +4758,8 @@ if (( PYRWFS_TLM )) && command -v cacao-fpsexec-pyrwfstlm >/dev/null 2>&1 && \
     PYR_BIAS_ADU="${WFS_DARK_ADU:-100.0}"
 
     milk-fps-rm -f -q --ignore-missing pyrwfstlm-1 pyrwfstlm-2 >/dev/null 2>&1 || true
-    milk-fps-init -q pyrwfstlm-1 cacao-fpsexec-pyrwfstlm >/dev/null
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+        milk-fps-init -q pyrwfstlm-1 cacao-fpsexec-pyrwfstlm >/dev/null
     milk-fps-set -q \
         "pyrwfstlm-1.AOloopindex=1" \
         "pyrwfstlm-1.inwfs=csim_wfs_nir" \
@@ -4679,7 +4780,8 @@ if (( PYRWFS_TLM )) && command -v cacao-fpsexec-pyrwfstlm >/dev/null 2>&1 && \
         "pyrwfstlm-1.procinfo.triggertimeout=0.5" \
         "pyrwfstlm-1.procinfo.loopcntMax=-1"
 
-    milk-fps-init -q pyrwfstlm-2 cacao-fpsexec-pyrwfstlm >/dev/null
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+        milk-fps-init -q pyrwfstlm-2 cacao-fpsexec-pyrwfstlm >/dev/null
     milk-fps-set -q \
         "pyrwfstlm-2.AOloopindex=2" \
         "pyrwfstlm-2.inwfs=csim_wfs_vis" \
@@ -5131,10 +5233,15 @@ if (( PETAL_CTRL_ACTIVE )); then
                 2>/dev/null || true
         fi
         if @exists "s.aol1_petal_ema"; then
-            _pk_ev=2
-            @get _pk_ev="f.petal-1.out.k_ev" 2>/dev/null || true
+            _pk_ev=0
+            _ema_sz=6
+            @get _pk_ev="f.petal-1.out.k_ev" _ema_sz="s.aol1_petal_ema.size0" 2>/dev/null || true
+            if (( _pk_ev <= 0 )); then
+                _pk_ev=$(( _ema_sz - 4 ))
+                (( _pk_ev < 1 )) && _pk_ev=2
+            fi
             @calc -v p_evsn,p_evew,p_sge,p_sgn,p_sgw,p_sgs \
-                "aol1_petal_ema[0,0]; (s.aol1_petal_ema.size0 > ${_pk_ev} ? aol1_petal_ema[1,0] : 0.0); aol1_petal_ema[${_pk_ev},0]; aol1_petal_ema[${_pk_ev}+1,0]; aol1_petal_ema[${_pk_ev}+2,0]; aol1_petal_ema[${_pk_ev}+3,0]" \
+                "aol1_petal_ema[0,0]; (${_pk_ev} > 1 ? aol1_petal_ema[1,0] : 0.0); aol1_petal_ema[${_pk_ev},0]; aol1_petal_ema[${_pk_ev}+1,0]; aol1_petal_ema[${_pk_ev}+2,0]; aol1_petal_ema[${_pk_ev}+3,0]" \
                 2>/dev/null || true
         fi
     else
@@ -6337,15 +6444,18 @@ import glob, os, sys
 import numpy as np
 from astropy.io import fits
 tdir, stg, out_w, out_d = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
-wf = sorted(glob.glob(os.path.join(tdir, f"aol{stg}_modevalWFS_*.fits")))
-df = sorted(glob.glob(os.path.join(tdir, f"aol{stg}_modevalDM_*.fits")))
+wf = sorted(glob.glob(os.path.join(tdir, f"aol{stg}_modevalWFS_[0-9]*.fits")))
+tf = sorted(glob.glob(os.path.join(tdir, f"aol{stg}_modevalDM_traj_[0-9]*.fits")))
+df = sorted(glob.glob(os.path.join(tdir, f"aol{stg}_modevalDM_[0-9]*.fits")))
 if not wf:
     print("0"); raise SystemExit(0)
-def load_cat(paths):
+def load_cat(paths, row0_only=False):
     cs = []
     for p in paths:
         a = np.asarray(fits.getdata(p), dtype=np.float32)
-        if a.ndim == 3:
+        if row0_only and a.ndim == 3 and a.shape[1] >= 1:
+            a = a[:, 0, :]
+        elif a.ndim == 3:
             a = a.reshape(a.shape[0], -1)
         if a.ndim == 2 and a.shape[0] > 0:
             cs.append(a)
@@ -6356,7 +6466,7 @@ if wc is None or wc.shape[0] < 64:
 n_fr = min(int(wc.shape[0]), 4096)
 n_m = min(int(wc.shape[1]), 256)
 fits.writeto(out_w, np.ascontiguousarray(wc[-n_fr:, :n_m], dtype=np.float32), overwrite=True)
-dc = load_cat(df) if df else None
+dc = load_cat(tf, row0_only=True) if tf else (load_cat(df) if df else None)
 if dc is not None and dc.shape[0] >= n_fr:
     fits.writeto(out_d, np.ascontiguousarray(dc[-n_fr:, :n_m], dtype=np.float32), overwrite=True)
 print(n_fr)
@@ -6382,7 +6492,8 @@ PY
             _dm_arg="${_dm}"
         fi
         milk-fps-rm -f -q --ignore-missing "${_unit}" >/dev/null 2>&1 || true
-        milk-fps-init -q "${_unit}" cacao-fpsexec-modalwhite >/dev/null
+        OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 \
+            milk-fps-init -q "${_unit}" cacao-fpsexec-modalwhite >/dev/null
         milk-fps-set -q \
             "${_unit}.AOloopindex=${_stg}" \
             "${_unit}.inWFSbuff=${_wfs}" \
