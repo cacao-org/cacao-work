@@ -13,10 +13,32 @@ set -euo pipefail
 SCRIPT_NAME="$(basename "$0")"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 CALLER_PWD="${PWD}"
-PYTHON_BIN="${PYTHON_BIN:-python3}"
-MASK_SLAVE_HELPER="${SCRIPT_DIR}/calib_masks_slave.py"
-BIAS_CALIB_HELPER="${SCRIPT_DIR}/calib_wfs_bias.py"
-FFT_CALIB_HELPER="${SCRIPT_DIR}/calib_pywfs_fft.py"
+MASK_SLAVE_BIN="$(command -v cacao-calib-maskslave || true)"
+BIAS_CALIB_BIN="$(command -v cacao-pyrwfs-biascal || true)"
+
+run_maskslave() {
+    if [[ -n "${MASK_SLAVE_BIN}" ]]; then
+        OPENBLAS_NUM_THREADS=1 "${MASK_SLAVE_BIN}" "$@"
+    else
+        "${PYTHON_BIN:-python3}" "${SCRIPT_DIR}/calib_masks_slave.py" "$@"
+    fi
+}
+
+run_maskslave_mt() {
+    if [[ -n "${MASK_SLAVE_BIN}" ]]; then
+        "${MASK_SLAVE_BIN}" "$@"
+    else
+        "${PYTHON_BIN:-python3}" "${SCRIPT_DIR}/calib_masks_slave.py" "$@"
+    fi
+}
+
+run_biascal() {
+    if [[ -n "${BIAS_CALIB_BIN}" ]]; then
+        OPENBLAS_NUM_THREADS=1 "${BIAS_CALIB_BIN}" "$@"
+    else
+        "${PYTHON_BIN:-python3}" "${SCRIPT_DIR}/calib_wfs_bias.py" "$@"
+    fi
+}
 
 STAGE="1"
 if [[ "${1:-}" == "--stage" ]]; then
@@ -1211,21 +1233,16 @@ EOF
         local _sp_pup_args=()
         if [[ -n "${FFT_PUP:-}" && -f "${FFT_PUP}" ]]; then
             if [[ -n "${FFT_BENCH:-}" && -f "${FFT_BENCH}" ]]; then
-                _mkdm_dmdiam="$("${PYTHON_BIN}" - "${FFT_BENCH}" "${N}" <<'PYDMD'
-import sys
-from pathlib import Path
-sec, cfg = "", {}
-for raw in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
-    line = raw.split("#", 1)[0].strip()
-    if not line: continue
-    if line.startswith("[") and line.endswith("]"):
-        sec = line[1:-1].strip(); cfg.setdefault(sec, {}); continue
-    if "=" in line and sec:
-        k, v = line.split("=", 1); cfg[sec][k.strip()] = v.strip().strip('"').strip("'")
-s = cfg.get("dm.ao3k" if int(sys.argv[2]) == 1 else "dm.scexao", {})
-print(f"{float(s.get('dm_diam', 0.0)):.7f}")
-PYDMD
-                )"
+                _mkdm_dmdiam="$(awk -v stg="${N}" '
+                    { sub(/#.*/, ""); gsub(/^[ \t]+|[ \t]+$/, "") }
+                    /^\[.*\]$/ { sec = substr($0, 2, length($0)-2); next }
+                    sec == (stg == 1 ? "dm.ao3k" : "dm.scexao") && index($0, "=") > 0 {
+                        k = substr($0, 1, index($0, "=") - 1); v = substr($0, index($0, "=") + 1)
+                        gsub(/^[ \t]+|[ \t]+$/, "", k); gsub(/^[ \t"'"'"']+|[ \t"'"'"']+$/, "", v)
+                        if (k == "dm_diam") d = v + 0.0
+                    }
+                    END { printf "%.7f\n", d + 0.0 }
+                ' "${FFT_BENCH}")"
             fi
             cp -f "${FFT_PUP}" "../conf/inpup.fits"
             _mkdm_pup_args=(
@@ -1236,7 +1253,7 @@ PYDMD
         fi
         if (( DMMASK_COBS_SLAVE )) && awk -v t="${DMMASK_SPIDER_THR:-0}" 'BEGIN { exit !(t + 0 > 1e-6) }' && \
            [[ -f "../conf/dmmap.fits" ]]; then
-            "${PYTHON_BIN}" "${MASK_SLAVE_HELPER}" trim-spider-mask \
+            run_maskslave trim-spider-mask \
                 --ctrl-mask "../conf/dmmask.fits" \
                 --dmmap "../conf/dmmap.fits" \
                 --spider-thr "${DMMASK_SPIDER_THR}" \
@@ -1268,7 +1285,7 @@ PYDMD
         milk-fps-wait -q -t 180 "${_mkdm_fps}"
         milk-fps-rm -f -q --ignore-missing "${_mkdm_fps}" >/dev/null 2>&1 || true
         if (( DMMASK_COBS_SLAVE )); then
-            "${PYTHON_BIN}" "${MASK_SLAVE_HELPER}" harmonic-slave-dm \
+            run_maskslave_mt harmonic-slave-dm \
                 --modes "../conf/CMmodesDM_raw.fits" \
                 --ctrl-mask "../conf/dmmask.fits" \
                 --act-mask "../conf/dmmaskext.fits" \
@@ -1349,7 +1366,7 @@ EOF
             if awk -v t="${DMMASK_SPIDER_THR:-0}" 'BEGIN { exit !(t + 0 > 1e-6) }' && [[ -f "../conf/dmmap.fits" ]]; then
                 slv_extra+=(--dmmap "../conf/dmmap.fits" --spider-thr "${DMMASK_SPIDER_THR}" --out-ctrl-mask "../conf/dmmask.fits")
             fi
-            "${PYTHON_BIN}" "${MASK_SLAVE_HELPER}" harmonic-slave-dm \
+            run_maskslave_mt harmonic-slave-dm \
                 --modes "../conf/RMsyn_modesDM_raw.fits" \
                 --ctrl-mask "../conf/dmmask.fits" \
                 --act-mask "../conf/dmmaskext.fits" \
@@ -1468,42 +1485,46 @@ EOF
         # so null_islands=0 keeps Stage-2 Vernier (v2) response exact.
         local _f_lam _f_sep _f_fst _f_diam _f_ifc _f_k2 _f_k4
         read -r _f_lam _f_sep _f_fst _f_diam _f_ifc _f_k2 _f_k4 < <(
-            "${PYTHON_BIN}" - "${FFT_BENCH}" "${N}" "${DM1_OPD_PRESHAPED}" <<'PYEOF'
-import math, sys
-from pathlib import Path
-cfg, sec = {}, ""
-for raw in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
-    line = raw.split("#", 1)[0].strip()
-    if not line: continue
-    if line.startswith("[") and line.endswith("]"):
-        sec = line[1:-1].strip(); cfg.setdefault(sec, {}); continue
-    if "=" in line and sec:
-        k, v = line.split("=", 1); cfg[sec][k.strip()] = v.strip().strip('"').strip("'")
-bf = lambda s, k, d: float(s[k]) if k in s else float(d)
-stg = int(sys.argv[2])
-opd_pre = int(sys.argv[3]) if len(sys.argv) > 3 else 0
-if stg == 1:
-    dm, wfs = cfg.get("dm.ao3k", {}), cfg.get("pyrwfs.wfs_nir", {})
-    lam, diam, ifc = bf(wfs, "lambda_um", 1.22), bf(dm, "dm_diam", 0.984375), bf(dm, "if_coupling", 0.08)
-    if dm.get("dyn_mode", "plate") in ("plate", "3") and dm.get("plate_drive", "force") in ("force", "1"):
-        ifc = 0.0  # Catmull-Rom bicubic render matching cacaosim_dm_engine.c
-        if opd_pre:
-            k2, k4 = 0.0, 0.0
-        else:
-            p = bf(dm, "act_pitch_mm", 1.5) * 1e-3
-            w0 = 2.0 * math.pi * bf(dm, "f0_hz", 1355.0)
-            k2 = (bf(dm, "wave_c", 7.9) / (p * w0)) ** 2
-            k4 = (bf(dm, "bend_beta", 0.0132) / (p * p * w0)) ** 2
-    else:
-        k2, k4 = 0.0, 0.0
-else:
-    dm, wfs = cfg.get("dm.scexao", {}), cfg.get("pyrwfs.wfs_vis", {})
-    lam, diam, ifc, k2, k4 = bf(wfs, "lambda_um", 0.75), bf(dm, "dm_diam", 0.9986413), bf(dm, "if_coupling", 0.15), 0.0, 0.0
-nwf_sim = bf(cfg.get("bench", {}), "nwf", 256.0)
-ncam_wfs = bf(wfs, "ncam", 160.0 if stg == 1 else 120.0)
-fst_eff = min(0.50, bf(wfs, "fstop_frac", 0.45) * (2.0 * nwf_sim / max(ncam_wfs, 1.0)))
-print(f"{lam:.6f} {bf(wfs, 'pup_sep', 0.50):.6f} {fst_eff:.6f} {diam:.7f} {ifc:.6f} {k2:.6f} {k4:.6f}")
-PYEOF
+            awk -v stg="${N}" -v opd_pre="${DM1_OPD_PRESHAPED}" '
+                { sub(/#.*/, ""); gsub(/^[ \t]+|[ \t]+$/, "") }
+                /^\[.*\]$/ { sec = substr($0, 2, length($0)-2); next }
+                sec != "" && index($0, "=") > 0 {
+                    k = substr($0, 1, index($0, "=") - 1); v = substr($0, index($0, "=") + 1)
+                    gsub(/^[ \t]+|[ \t]+$/, "", k); gsub(/^[ \t"'"'"']+|[ \t"'"'"']+$/, "", v)
+                    cfg[sec ":" k] = v
+                }
+                function bf(s, k, d) { return ((s ":" k) in cfg) ? (cfg[s ":" k] + 0.0) : (d + 0.0) }
+                function bs(s, k, d) { return ((s ":" k) in cfg) ? cfg[s ":" k] : d }
+                END {
+                    pi = 3.14159265358979323846
+                    if (stg == 1) {
+                        dm = "dm.ao3k"; wfs = "pyrwfs.wfs_nir"
+                        lam = bf(wfs, "lambda_um", 1.22); diam = bf(dm, "dm_diam", 0.984375); ifc = bf(dm, "if_coupling", 0.08)
+                        dyn = bs(dm, "dyn_mode", "plate"); drv = bs(dm, "plate_drive", "force")
+                        if ((dyn == "plate" || dyn == "3") && (drv == "force" || drv == "1")) {
+                            ifc = 0.0
+                            if (opd_pre + 0 != 0) {
+                                k2 = 0.0; k4 = 0.0
+                            } else {
+                                p = bf(dm, "act_pitch_mm", 1.5) * 1e-3
+                                w0 = 2.0 * pi * bf(dm, "f0_hz", 1355.0)
+                                k2 = (bf(dm, "wave_c", 7.9) / (p * w0)) ^ 2
+                                k4 = (bf(dm, "bend_beta", 0.0132) / (p * p * w0)) ^ 2
+                            }
+                        } else { k2 = 0.0; k4 = 0.0 }
+                    } else {
+                        dm = "dm.scexao"; wfs = "pyrwfs.wfs_vis"
+                        lam = bf(wfs, "lambda_um", 0.75); diam = bf(dm, "dm_diam", 0.9986413); ifc = bf(dm, "if_coupling", 0.15)
+                        k2 = 0.0; k4 = 0.0
+                    }
+                    nwf_sim = bf("bench", "nwf", 256.0)
+                    ncam_wfs = bf(wfs, "ncam", (stg == 1 ? 160.0 : 120.0))
+                    if (ncam_wfs < 1.0) ncam_wfs = 1.0
+                    fst_eff = bf(wfs, "fstop_frac", 0.45) * (2.0 * nwf_sim / ncam_wfs)
+                    if (fst_eff > 0.50) fst_eff = 0.50
+                    printf "%.6f %.6f %.6f %.7f %.6f %.6f %.6f\n", lam, bf(wfs, "pup_sep", 0.50), fst_eff, diam, ifc, k2, k4
+                }
+            ' "${FFT_BENCH}"
         )
         local _wref_cal="../conf/wfsref_full.fits"
         [[ -f "${_wref_cal}" ]] || _wref_cal="../conf/wfsref.fits"
@@ -1712,26 +1733,13 @@ PYEOF
         local _zresp_src="../conf/zrespC"
         if awk -v r="${ZPO_TT_SCALE}" 'BEGIN { exit !(r + 0 > 0.0 && r + 0 < 0.999) }' && \
            [[ -f ../conf/CMmodesDM.fits && -f ../conf/CMmodesWFS.fits && -f ../conf/wfsmask.fits ]]; then
-            "${PYTHON_BIN}" - "../conf/zrespC.fits" "../conf/CMmodesDM.fits" \
-                "../conf/CMmodesWFS.fits" "../conf/wfsmask.fits" \
-                "../conf/zrespM_zpo.fits" "${ZPO_TT_SCALE}" <<'PYZPO'
-import sys, numpy as np
-from astropy.io import fits
-zr_p, cmd_p, cmw_p, wm_p, out_p, r_tt = sys.argv[1:7]
-r_tt = float(r_tt)
-zr = np.asarray(fits.getdata(zr_p), dtype=np.float64)
-cmd = np.asarray(fits.getdata(cmd_p), dtype=np.float64)
-cmw = np.asarray(fits.getdata(cmw_p), dtype=np.float64)
-wm = np.asarray(fits.getdata(wm_p), dtype=np.float64).ravel() > 0.5
-n_act, ny, nx = zr.shape
-Z = zr.reshape(n_act, ny * nx)
-W = cmw[:2].reshape(2, ny * nx)[:, wm]
-W_norm = W / np.maximum(np.sum(W ** 2, axis=1, keepdims=True), 1e-20)
-p01 = W_norm @ Z[:, wm].T
-r01 = cmd[:2].reshape(2, n_act) @ Z
-Z_zpo = (Z - (1.0 - r_tt) * (p01.T @ r01)).reshape(n_act, ny, nx).astype(np.float32)
-fits.writeto(out_p, Z_zpo, overwrite=True)
-PYZPO
+            run_maskslave_mt scale-zpo-tt \
+                --zresp "../conf/zrespC.fits" \
+                --cm-dm "../conf/CMmodesDM.fits" \
+                --cm-wfs "../conf/CMmodesWFS.fits" \
+                --wfsmask "../conf/wfsmask.fits" \
+                --scale "${ZPO_TT_SCALE}" \
+                --out "../conf/zrespM_zpo.fits"
             _zresp_src="../conf/zrespM_zpo"
         fi
         fpspipe.loadfits zrespM "${_zresp_src}" .force=1
@@ -1901,12 +1909,22 @@ EOF
         if [[ ! -f "../conf/wfsmask_raw.fits" ]]; then
             cp -f "../conf/wfsmask.fits" "../conf/wfsmask_raw.fits"
         fi
-        "${PYTHON_BIN}" "${MASK_SLAVE_HELPER}" dilate-wfsmask \
-            --in "../conf/wfsmask_raw.fits" \
-            --out "../conf/wfsmask.fits" \
-            --radius "${WFSMASK_DILATE}"
-        local wmask_changed=0
-        wmask_changed="$("${PYTHON_BIN}" -c "import numpy as np; from astropy.io import fits; a=fits.getdata('../conf/wfsmask_loaded.fits')>0.5; b=fits.getdata('../conf/wfsmask.fits')>0.5; print(0 if np.array_equal(a,b) else 1)")"
+        local _dil_out wmask_changed=0
+        if [[ -n "${MASK_SLAVE_BIN}" ]]; then
+            _dil_out="$(run_maskslave dilate-wfsmask \
+                --in "../conf/wfsmask_raw.fits" \
+                --out "../conf/wfsmask.fits" \
+                --radius "${WFSMASK_DILATE}" \
+                --compare "../conf/wfsmask_loaded.fits")"
+            echo "${_dil_out}"
+            [[ "${_dil_out}" == *"changed=1"* ]] && wmask_changed=1
+        else
+            "${PYTHON_BIN:-python3}" "${SCRIPT_DIR}/calib_masks_slave.py" dilate-wfsmask \
+                --in "../conf/wfsmask_raw.fits" \
+                --out "../conf/wfsmask.fits" \
+                --radius "${WFSMASK_DILATE}"
+            wmask_changed="$("${PYTHON_BIN:-python3}" -c "import numpy as np; from astropy.io import fits; a=fits.getdata('../conf/wfsmask_loaded.fits')>0.5; b=fits.getdata('../conf/wfsmask.fits')>0.5; print(0 if np.array_equal(a,b) else 1)")"
+        fi
         if (( wmask_changed )); then
             local flux_pre=0.0 flux_post=0.0
             fpspipe.loadfits wfsmask ../conf/wfsmask_loaded .force=1
@@ -2018,7 +2036,7 @@ cmd_calib_bias() {
     @calc "s.${PFX}dmRM = s.${PFX}dmRM * 0.0"
 
     local poke_info n_pokes a_cal eff_sig peak_um
-    poke_info="$("${PYTHON_BIN}" "${BIAS_CALIB_HELPER}" make-pokes \
+    poke_info="$(run_biascal make-pokes \
         --cm-dm ../conf/CMmodesDM.fits \
         --pup-diam-act "${PUP_DIAM_ACT}" \
         --lam-um "${lam_um}" \
@@ -2113,7 +2131,7 @@ cmd_calib_bias() {
     [[ -f ../conf/CMmodesWFS.fits ]] && cm_args+=(--cm-wfs ../conf/CMmodesWFS.fits)
     [[ -f ../conf/CMmodesDM.fits ]]  && cm_args+=(--cm-dm  ../conf/CMmodesDM.fits)
     local diag_line
-    diag_line="$("${PYTHON_BIN}" "${BIAS_CALIB_HELPER}" compute-templates \
+    diag_line="$(run_biascal compute-templates \
         --i0 ../conf/bias_i0.fits \
         --ical ../conf/bias_ical.fits \
         --wfsmask ../conf/wfsmask.fits \
@@ -2407,7 +2425,7 @@ EOF
     cp -f "../conf/dmmask.fits" "../conf/dmmask_raw.fits"
     cp -f "../conf/wfsmask.fits" "../conf/wfsmask_raw.fits"
     if awk -v r="${WFSMASK_DILATE}" 'BEGIN { exit !(r > 0.0) }'; then
-        "${PYTHON_BIN}" "${MASK_SLAVE_HELPER}" dilate-wfsmask \
+        run_maskslave dilate-wfsmask \
             --in "../conf/wfsmask_raw.fits" \
             --out "../conf/wfsmask.fits" \
             --radius "${WFSMASK_DILATE}"
@@ -2819,18 +2837,14 @@ cmd_mopt_on() {
     fi
     local mopt_n_free=8
     if [[ -f "../conf/CMmodesDM.fits" ]]; then
-        mopt_n_free="$("${PYTHON_BIN}" - "../conf/CMmodesDM.fits" <<'PYNF'
-import sys
-from astropy.io import fits
-try:
-    h = fits.getheader(sys.argv[1])
-    n_tt = 2 if int(h.get("PIN_TT", 1)) else 0
-    n_pet = int(h.get("NPETPIN", 0))
-    print(max(8, n_tt + n_pet))
-except Exception:
-    print(8)
-PYNF
-        )"
+        local _pin_tt=1 _n_pet=0
+        if [[ -n "${MASK_SLAVE_BIN}" ]]; then
+            _pin_tt="$(run_maskslave fits-key --in "../conf/CMmodesDM.fits" --key PIN_TT --default 1)"
+            _n_pet="$(run_maskslave fits-key --in "../conf/CMmodesDM.fits" --key NPETPIN --default 0)"
+        fi
+        local _n_tt=$(( ${_pin_tt:-1} ? 2 : 0 ))
+        mopt_n_free=$(( _n_tt + ${_n_pet:-0} ))
+        (( mopt_n_free < 8 )) && mopt_n_free=8
     fi
     local mopt_ptr="OFF"
     (( PF_TRANS )) && mopt_ptr="ON"

@@ -339,6 +339,7 @@ milk-fps-set -q \\
     mk_{tag}.updateperiod=1 \\
     mk_{tag}.reg_damping=1e-4 \\
     mk_{tag}.maxnorm2=8.0 \\
+    mk_{tag}.spec_off_ratio=0 \\
     mk_{tag}.loopgain=1.0 \\
     {extra_set} \\
     mk_{tag}.procinfo.triggermode=3 \\
@@ -519,6 +520,7 @@ milk-fps-set -q \\
     mk_{tag}.updateperiod=1 \\
     mk_{tag}.reg_damping=1e-4 \\
     mk_{tag}.cov_halflife=4096 \\
+    mk_{tag}.spec_off_ratio=0 \\
     mk_{tag}.loopgain=1.0 \\
     {phys_args} \\
     mk_{tag}.procinfo.triggermode=3 \\
@@ -633,6 +635,7 @@ milk-fps-set -q \\
     mk_{tag}.updateperiod=1 \\
     mk_{tag}.reg_damping=1e-4 \\
     mk_{tag}.maxnorm2=8.0 \\
+    mk_{tag}.spec_off_ratio=0 \\
     mk_{tag}.loopgain=1.0 \\
     {k_set} \\
     mk_{tag}.procinfo.triggermode=3 \\
@@ -1006,6 +1009,7 @@ milk-fps-set -q \\
     mk57_{tag}.updateperiod=1 \\
     mk57_{tag}.reg_damping=1e-4 \\
     mk57_{tag}.maxnorm2=4.0 \\
+    mk57_{tag}.spec_off_ratio=0 \\
     mk57_{tag}.zoh_prior=ON \\
     mk57_{tag}.pup_diam=8.0 \\
     mk57_{tag}.dm_dx={8.0 / nx:.6f} \\
@@ -1178,6 +1182,7 @@ milk-fps-set -q \\
     mk58_{tag}.frate_hz={frate} \\
     mk58_{tag}.n_prior=8192 \\
     mk58_{tag}.wl_switch_decay=0.05 \\
+    mk58_{tag}.spec_off_ratio=0 \\
     mk58_{tag}.loopgain=1.0 \\
     mk58_{tag}.heldout_guard={guard_str} \\
     mk58_{tag}.procinfo.triggermode=3 \\

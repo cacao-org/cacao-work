@@ -2259,10 +2259,14 @@ export CACAO_SELFLEARN_METRIC_ADAPT="${SELFLEARN_METRIC_ADAPT}"
 
 DM1_HAS_SSTAT=0
 if [[ -n "${DM1_PRESHAPER}" && -f "${DM1_PRESHAPER}" ]]; then
-    DM1_HAS_SSTAT="$("${PYTHON_BIN:-python3}" -c \
-        "import sys; from astropy.io import fits; \
+    if command -v cacao-calib-maskslave >/dev/null 2>&1; then
+        DM1_HAS_SSTAT="$(OPENBLAS_NUM_THREADS=1 cacao-calib-maskslave fits-key --in "${DM1_PRESHAPER}" --key SSTATON --default 0 2>/dev/null || echo 0)"
+    else
+        DM1_HAS_SSTAT="$("${PYTHON_BIN:-python3}" -c \
+            "import sys; from astropy.io import fits; \
 print(int(fits.getheader(sys.argv[1]).get('SSTATON', 0)))" \
-        "${DM1_PRESHAPER}" 2>/dev/null || echo 0)"
+            "${DM1_PRESHAPER}" 2>/dev/null || echo 0)"
+    fi
 fi
 _def_amax_hi="0.88"
 if [[ "${CM1_BASIS_EFF}" == "dm-fourier" || "${CM1_BASIS_EFF}" == "dm-kl" ]]; then
@@ -2922,11 +2926,19 @@ if (( PETAL_CTRL )); then
         echo "[ao3k-scexao]      Petal filter loaded to SHM (aol1_petalM, aol1_petalDM, aol2_petalV2M, aol1_petalOffM; use_sign=${PETAL_USE_SIGN_EFF})"
     fi
     if (( WFS_BIAS && WFS1_IS_UNMOD )) && [[ -f "${STG1_ROOT}/conf/wfsbias_in.fits" ]]; then
-        _orth_info="$("${PYTHON_BIN:-python3}" "${CACAO_WORK_ROOT}/benches/ao3k_scexao/calib_wfs_bias.py" orth-template \
-            --bias-in "${STG1_ROOT}/conf/wfsbias_in.fits" \
-            --wfsmask "${STG1_ROOT}/conf/wfsmask.fits" \
-            --basis "${PETAL_CAL_DIR}/petal_wfs_M.fits" \
-            --out "${STG1_ROOT}/conf/wfsbias_in_orth.fits")"
+        if command -v cacao-pyrwfs-biascal >/dev/null 2>&1; then
+            _orth_info="$(OPENBLAS_NUM_THREADS=1 cacao-pyrwfs-biascal orth-template \
+                --bias-in "${STG1_ROOT}/conf/wfsbias_in.fits" \
+                --wfsmask "${STG1_ROOT}/conf/wfsmask.fits" \
+                --basis "${PETAL_CAL_DIR}/petal_wfs_M.fits" \
+                --out "${STG1_ROOT}/conf/wfsbias_in_orth.fits")"
+        else
+            _orth_info="$("${PYTHON_BIN:-python3}" "${CACAO_WORK_ROOT}/benches/ao3k_scexao/calib_wfs_bias.py" orth-template \
+                --bias-in "${STG1_ROOT}/conf/wfsbias_in.fits" \
+                --wfsmask "${STG1_ROOT}/conf/wfsmask.fits" \
+                --basis "${PETAL_CAL_DIR}/petal_wfs_M.fits" \
+                --out "${STG1_ROOT}/conf/wfsbias_in_orth.fits")"
+        fi
         fpspipe.loadfits aol1_wfsbias_in "${STG1_ROOT}/conf/wfsbias_in_orth.fits" .force=1
         echo "[ao3k-scexao]      Stage-1 wfsbias_in orthogonalized against petal_wfs_M (${_orth_info})"
     fi
@@ -3222,6 +3234,11 @@ PF_FX1_EFF="${PF_FX1}"
 PF_FX2_EFF="${PF_FX2}"
 align_dm_kernel() {
     local src="$1" target_lat="$2" dst="$3" label="$4"
+    if command -v cacao-calib-maskslave >/dev/null 2>&1; then
+        OPENBLAS_NUM_THREADS=1 cacao-calib-maskslave align-kernel \
+            --in "${src}" --target-lat "${target_lat}" --out "${dst}" --label "${label}"
+        return $?
+    fi
     "${PYTHON_BIN:-python3}" - "${src}" "${target_lat}" "${dst}" "${label}" <<'PY'
 import sys
 import numpy as np
@@ -5145,18 +5162,23 @@ if (( PETAL_CTRL_ACTIVE )); then
     fi
     if @exists "s.aol1_petal_v2"; then
         fpspipe.savefits "aol1_petal_v2" "${OUT_DIR}/aol1_petal_v2.fits"
-        read -r p_v2e p_v2n p_v2w p_v2s < <("${PYTHON_BIN:-python3}" -c \
-            "from astropy.io import fits; a=fits.getdata('${OUT_DIR}/aol1_petal_v2.fits').ravel(); print(*[f'{float(x):.5f}' for x in a[:4]])" 2>/dev/null || echo "0 0 0 0")
+        if [[ "${PETAL_ENGINE}" == "c" ]]; then
+            @calc -v p_v2e,p_v2n,p_v2w,p_v2s "aol1_petal_v2[0,0]; aol1_petal_v2[1,0]; aol1_petal_v2[2,0]; aol1_petal_v2[3,0]" 2>/dev/null || true
+        else
+            @calc -v p_v2e,p_v2n,p_v2w,p_v2s "aol1_petal_v2[0]; aol1_petal_v2[1]; aol1_petal_v2[2]; aol1_petal_v2[3]" 2>/dev/null || true
+        fi
     fi
     if @exists "s.aol1_petal_off"; then
         fpspipe.savefits "aol1_petal_off" "${OUT_DIR}/aol1_petal_off.fits"
-        read -r p_oe p_on p_ow p_os < <("${PYTHON_BIN:-python3}" -c \
-            "from astropy.io import fits; a=fits.getdata('${OUT_DIR}/aol1_petal_off.fits').ravel(); print(*[f'{float(x):.5f}' for x in a[:4]])" 2>/dev/null || echo "0 0 0 0")
+        if [[ "${PETAL_ENGINE}" == "c" ]]; then
+            @calc -v p_oe,p_on,p_ow,p_os "aol1_petal_off[0,0]; aol1_petal_off[1,0]; aol1_petal_off[2,0]; aol1_petal_off[3,0]" 2>/dev/null || true
+        else
+            @calc -v p_oe,p_on,p_ow,p_os "aol1_petal_off[0]; aol1_petal_off[1]; aol1_petal_off[2]; aol1_petal_off[3]" 2>/dev/null || true
+        fi
     fi
     if @exists "s.aol1_petal_bstate"; then
         fpspipe.savefits "aol1_petal_bstate" "${OUT_DIR}/aol1_petal_bstate.fits"
-        p_bad="$("${PYTHON_BIN:-python3}" -c \
-            "from astropy.io import fits; a=fits.getdata('${OUT_DIR}/aol1_petal_bstate.fits').ravel(); print(f'{float(a[3]):.5f}')" 2>/dev/null || echo "0")"
+        @calc -v p_bad "aol1_petal_bstate[3]" 2>/dev/null || p_bad="0"
     fi
     cat > "${OUT_DIR}/petal_stats.json" <<EOF
 {
