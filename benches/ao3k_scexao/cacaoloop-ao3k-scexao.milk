@@ -1590,12 +1590,25 @@ EOF
                         close(file)
                         return -999
                     }
+                    function get_bool(file, key,   line, s) {
+                        while ((getline line < file) > 0) {
+                            if (match(line, "\"" key "\"[[:space:]]*:[[:space:]]*(true|false)")) {
+                                s = substr(line, RSTART, RLENGTH)
+                                sub(/^.*:[[:space:]]*/, "", s)
+                                close(file)
+                                return (s == "true") ? 1 : 0
+                            }
+                        }
+                        close(file)
+                        return 0
+                    }
                     BEGIN {
                         cm = ARGV[1]; dm = ARGV[2]
                         c_ncam = get_int(cm, "n_cam"); c_nfft = get_int(cm, "n_fft_f"); c_npup = get_int(cm, "n_pup_c")
                         if (c_ncam < 0) c_ncam = c_nfft
                         d_ncam = get_int(dm, "n_cam"); d_nfft = get_int(dm, "n_fft"); d_npup = get_int(dm, "n_pup_c")
-                        print ((c_ncam == d_ncam && c_nfft == d_nfft && c_npup == d_npup && c_nfft > 0) ? "1" : "0")
+                        d_nl = get_bool(dm, "noiseless")
+                        print ((c_ncam == d_ncam && c_nfft == d_nfft && c_npup == d_npup && c_nfft > 0 && d_nl == 1) ? "1" : "0")
                     }' "../conf/pywfsfft/cal_meta.json" "${FFT_DICT_DIR}/dict_meta.json" 2>/dev/null || echo "0")"
                 if [[ "${_dict_compat}" == "1" ]]; then
                     rm -rf "../conf/pywfsfft_dict"
