@@ -876,11 +876,17 @@ apply_sim_preset() {
                     MR_DM2="0"
                     MODALOPT_DC_UNCORR_MAX1="0.0"
                     MODALOPT_DC_UNCORR_MAX2="0.0"
-                    MODALOPT_ALPHA_MIN="0.92"
-                    FFT_LAP1="1.50"
+                    MODALOPT_ALPHA_MIN="0.96"
+                    FFT_LAP1="2.20"
                     FFT_LAP2="1.50"
                     PF_REG2="0.01"
                     VIS_TTM_GAIN="0.25"
+                    PETAL_ALPHA="0.0025"
+                    USER_PETAL_ALPHA_SET="1"
+                    PETAL_V2_DWELL="14"
+                    USER_PETAL_V2_DWELL_SET="1"
+                    PETAL_OFF_GAIN="0.0025"
+                    USER_PETAL_OFF_GAIN_SET="1"
                     WALL_RATE="300"
                     OUT_DIR="${CACAO_WORK_ROOT:-.}/_work/default-faint"
                 fi
@@ -1587,9 +1593,9 @@ if (( WFS1_RATE < 1000 )); then
     PETAL_V2_WARMUP=$(( 80 * WFS1_RATE / 1000 ))
     (( PETAL_V2_WARMUP < 16 )) && PETAL_V2_WARMUP=16
     PETAL_V2_VER_WIN=$(( 100 * WFS1_RATE / 1000 ))
-    (( PETAL_V2_VER_WIN < 20 )) && PETAL_V2_VER_WIN=20
+    (( PETAL_V2_VER_WIN < 40 )) && PETAL_V2_VER_WIN=40
     PETAL_V2_ALPHA="$(awk -v a="${PETAL_V2_ALPHA}" -v r="${WFS1_RATE}" \
-        'BEGIN { v = a * 1000.0 / r; if (v > 0.16) v = 0.16; printf "%.6g", v }')"
+        'BEGIN { v = a * sqrt(1000.0 / r); if (v > 0.08) v = 0.08; printf "%.6g", v }')"
     if (( ! USER_PETAL_ABORT_SET )); then
         PETAL_ABORT_WIN=$(( PETAL_ABORT_WIN * WFS1_RATE / 1000 ))
         (( PETAL_ABORT_WIN < 40 )) && PETAL_ABORT_WIN=40

@@ -59,6 +59,7 @@ STRING_ENUM_CHOICES: dict[str, tuple[str, ...]] = {
     "pf_blend_mode": ("convex", "parallel"),
     "coro_fpm": ("170", "200", "240", "290", "lyot_spot"),
     "regime_profile": ("none", "standard"),
+    "petal_engine": ("c", "legacy"),
     "petal_use_sign": ("auto", "0", "1"),
     "petal_enable_at": ("warmup", "science"),
     "imr_mode": ("pupil_track", "field_track"),

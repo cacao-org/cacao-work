@@ -2812,9 +2812,10 @@ RUNNER_CLI_OPTIONS: list[dict[str, object]] = [
     {
         "flag": "--petal-engine",
         "key": "petal_engine",
-        "arg": "<e>",
+        "arg": "<c|legacy>",
         "type": "choice",
-        "default": "legacy",
+        "choices": ["c", "legacy"],
+        "default": "c",
         "group": "Loop Operation",
         "tier": "advanced",
         "label": "Petal Unwrap Engine",
