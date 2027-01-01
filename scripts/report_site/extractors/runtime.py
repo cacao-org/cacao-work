@@ -28,6 +28,7 @@ def classify_unit_category(name: str) -> str:
                 "streamfitslog",
                 "pyrwfstlm",
                 "modalwhite",
+                "modalbudget",
                 "report",
                 "perf",
             )
@@ -158,7 +159,7 @@ def _classify_process(name: str) -> str:
         return "ZPO"
     if low.startswith(("tlog", "vistt_log")):
         return "Telemetry"
-    if any(k in low for k in ("pyrwfstlm", "modalwhite")):
+    if any(k in low for k in ("pyrwfstlm", "modalwhite", "modalbudget")):
         return "Diagnostics"
     if any(
         k in low

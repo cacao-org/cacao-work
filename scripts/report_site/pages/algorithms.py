@@ -2082,9 +2082,18 @@ def build_algorithm_detail_html(
         guide_btns.append(
             '<a class="btn" href="../../cal-fft-gn/index.html">Cal-FFT-GN Guide &rarr;</a>'
         )
-    if code in ("PF/AR", "EOF", "PF/VALID", "SELFLEARN", "CMODES", "MOPT", "PSOL", "WHITE", "MRDM", "WIND"):
+    if code in ("PF/AR", "EOF", "PF/VALID", "SELFLEARN", "CMODES", "MOPT", "PSOL", "WHITE", "BUDGET", "MRDM", "WIND"):
         guide_btns.append(
             '<a class="btn" href="../../predictive-control/index.html">Predictive Control Guide &rarr;</a>'
+        )
+    staged_slugs = {
+        str(m.get("slug", ""))
+        for m in (hierarchy.get("all_metas") or [])
+        if isinstance(m, dict)
+    }
+    if code == "BUDGET" and "modalbudget_report" in staged_slugs:
+        guide_btns.append(
+            '<a class="btn" href="../../modalbudget_report/index.html">Modal Budget Study &rarr;</a>'
         )
     if code in ("SIM/WROT", "SIM/PLATE"):
         guide_btns.append(

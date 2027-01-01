@@ -2350,6 +2350,100 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         ],
     },
     {
+        "code": "BUDGET",
+        "name": "Real-Time Per-Mode Residual Variance Breakdown",
+        "role": "analysis",
+        "status": "verified",
+        "stages": ["stg1", "stg2"],
+        "summary": (
+            "Live & offline Parseval 2-band PSD decomposition of per-mode on-sky residual variance "
+            "into photon noise, RON, temporal lag/prediction, DC/leak, vibration, overshoot & No-PF."
+        ),
+        "details": [
+            "A speed-optimized pure-C / SIMD / OpenMP diagnostic suite in "
+            "`cacao/AOloopControl/modalbudget/` (`cacao-fpsexec-modalbudget` live daemon and "
+            "`cacao-modalbudget-replay` offline FITS replay) that decomposes each AO control mode's "
+            "on-sky residual variance in physical `nm^2 OPD` using `modalopt`'s exact 2-band Parseval "
+            "multi-resolution PSD (`nseg_hi = 256` Hann Welch + `decim = 16`, `L_dec = 128` "
+            "`sinc^-2`-deconvolved low-frequency ring).",
+            "Evaluates exact parallel-PF and leaky-integrator transfer functions `|T_comb(w)|^2` and "
+            "`|S_int(w)|^2` plus exact cross-mode EOF noise propagation (`[Self, Dx, Dy]` sparse "
+            "translation basis + low-order coupled core or Block-EOF via OpenBLAS `SGEMM`). "
+            "Separates **Photon** vs **Readout** noise via `eta_phys = i_bar / (i_bar + ron^2)` "
+            "using the `pywfs_fft` reference participation ratio `n_det_lit = 1 / sum(I_ref^2)`, "
+            "isolates narrowband vibrations and DC/leak droop, computes a counterfactual **No-PF "
+            "Integrator** floor, and exports live `aol<N>_modal_varbudget` `[NBmode x 14]` plus "
+            "self-consistency guards (**Linear Spectral Closure**, **Emp/Fisher**, and lag-`d` `rho`).",
+        ],
+        "units": [
+            "cacao-fpsexec-modalbudget",
+            "cacao-modalbudget-replay",
+            "cacao-modalbudget",
+            "modalbudget.bash",
+        ],
+        "variants": [
+            {
+                "code": "BUDGET/RT",
+                "summary": (
+                    "Async live SHM daemon (`cacao-fpsexec-modalbudget`) publishing "
+                    "`aol<N>_modal_varbudget` `[NBmode x 14]` & `.out.*` at 1.9–2.8 ms/slice."
+                ),
+                "flags": [],
+            },
+            {
+                "code": "BUDGET/REPLAY",
+                "summary": (
+                    "Zero-overhead offline FITS telemetry replay (`cacao-modalbudget-replay`) "
+                    "embedded in `cacaosim-ao-report` with Ground-Truth Reconciliation."
+                ),
+                "flags": [],
+            },
+        ],
+        "requires": ["PSOL"],
+        "optional_requires": ["MOPT", "EOF", "PYWFS/FFT"],
+        "feedback_from": [],
+        "excludes": [],
+        "cli_flags": [],
+        "env_vars": [],
+        "fps_refs": [
+            ("cacao", "modalbudget", ".latency_fr"),
+            ("cacao", "modalbudget", ".pf_mode"),
+            ("cacao", "modalbudget", ".tau_fast"),
+            ("cacao", "modalbudget", ".tau_faint"),
+            ("cacao", "modalbudget", ".eta_phot"),
+            ("cacao", "modalbudget", ".out.tot_sky_nm"),
+            ("cacao", "modalbudget", ".out.phot_nm"),
+            ("cacao", "modalbudget", ".out.ron_nm"),
+            ("cacao", "modalbudget", ".out.lag_pred_nm"),
+            ("cacao", "modalbudget", ".out.vib_nm"),
+            ("cacao", "modalbudget", ".out.nopf_tot_nm"),
+            ("cacao", "modalbudget", ".out.closure_ratio"),
+            ("cacao", "modalbudget", ".out.emp_vs_fisher"),
+            ("cacao", "modalbudget", ".out.solve_ms"),
+        ],
+        "sources": [
+            ("cacao", "AOloopControl/modalbudget/modalbudget.c"),
+            ("cacao", "AOloopControl/modalbudget/modalbudget_replay.c"),
+            ("cacao", "AOloopControl/modalbudget/mbudget_budget.c"),
+            ("cacao", "AOloopControl/modalbudget/mbudget_psd.c"),
+            ("cacao", "AOloopControl/modalbudget/mbudget_eof.c"),
+            ("cacao", "AOloopControl/modalbudget/mbudget_math.c"),
+            ("cacao", "AOloopControl/modalbudget/mbudget_internal.h"),
+        ],
+        "tests": ["AOloopControl/tests/test_modalbudget.py (4/4 passed)"],
+        "metrics": [
+            "64-mode synthetic GT validation: Total 24.10 vs 24.10 nm, Photon 18.98 vs 18.97 nm, per-mode r = 0.981–0.994; catches OG=0.6 drop via Emp/Fisher = 1.47x",
+            "AO3k/SCExAO 4-regime 30 s replay: Linear Spectral Closure 0.9916–1.0047 across all 8 stage-runs; Stg1 EOF cuts telemetry variance 77.1% (104.5 -> 50.1 nm)",
+            "L1-fused 8-lane SIMD + OpenMP + OpenBLAS SGEMM: 2.81 ms/slice Stg1 (2301 m @ 1 kHz, 91x RT, 19.1x vs Python) and 1.89 ms/slice Stg2 (1232 m @ 2 kHz, 68x RT)",
+        ],
+        "related_reports": [
+            "modalbudget_report",
+            "modalwhite_report",
+            "predictive_control_report",
+            "control_architecture_synthesis",
+        ],
+    },
+    {
         "code": "PYR/TLM",
         "name": "Live 29-Channel Pyramid WFS Telemetry & 6-DOF Pupil Registration",
         "role": "analysis",

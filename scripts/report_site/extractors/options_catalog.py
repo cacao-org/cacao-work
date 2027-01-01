@@ -3994,6 +3994,7 @@ _CACAO_FPS_FILES: tuple[tuple[str, str], ...] = (
     ("AOloopControl_PredictiveControl/AOloopControl_PredictiveControl_selflearn.c", "selflearn"),
     ("AOloopControl/modalfilter.c", "modalfilter"),
     ("AOloopControl/modalwhite.c", "modalwhite"),
+    ("AOloopControl/modalbudget/modalbudget.c", "modalbudget"),
     ("AOloopControl/modalopt.c", "modalopt"),
     ("AOloopControl/modalog.c", "modalog"),
     ("AOloopControl_DM/AOloopControl_DM_preshaper.c", "dmpreshaper"),

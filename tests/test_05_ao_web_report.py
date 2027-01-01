@@ -2499,7 +2499,7 @@ def test_predictive_control_guide_and_cacao_fps_reference(
 
     opt_cat = build_options_catalog()
     counts = opt_cat["counts"]
-    assert counts["cacao_units"] == 21
+    assert counts["cacao_units"] == 22
     assert counts["mltools_units"] == 6
     unit_keys = {(u["package"], u["unit"]) for u in opt_cat["fps_units"]}
     for uname in (
@@ -2510,6 +2510,7 @@ def test_predictive_control_guide_and_cacao_fps_reference(
         "selflearn",
         "modalfilter",
         "modalwhite",
+        "modalbudget",
         "modalopt",
         "modalog",
         "dmpreshaper",
@@ -6515,6 +6516,18 @@ def test_modalbudget_tab_page_and_subnav(tmp_path: Path) -> None:
                     {"label": "m16–64", "m0": 16, "m1": 64, "tot_nm": 16.5, "phot_nm": 7.2, "ron_nm": 3.9, "lag_nm": 13.1},
                 ],
                 "csv_file": "modalbudget_stg1.csv",
+                "gt_csv_file": "modalbudget_gt_stg1.csv",
+                "ground_truth": {
+                    "gt_tot_pupil_nm": 107.9,
+                    "gt_stg_in_nm": 95.0,
+                    "gt_stg_ac_nopet_nm": 83.0,
+                    "gt_stg_petal_nm": 45.6,
+                    "gt_stg_dc_ncpa_nm": 8.4,
+                    "gt_colored_wfs_gap_nm": 66.2,
+                    "gt_mid_oob_nm": 10.9,
+                    "gt_out_fitting_nm": 50.0,
+                    "tlm_share_of_in_ac_pct": 36.4,
+                },
             },
             "stage2": {
                 "stage": 2,
@@ -6552,14 +6565,52 @@ def test_modalbudget_tab_page_and_subnav(tmp_path: Path) -> None:
                     {"label": "m0–16", "m0": 0, "m1": 16, "tot_nm": 12.0, "phot_nm": 4.0, "ron_nm": 0.5, "lag_nm": 10.9},
                 ],
                 "csv_file": "modalbudget_stg2.csv",
+                "gt_csv_file": "modalbudget_gt_stg2.csv",
+                "ground_truth": {
+                    "gt_tot_pupil_nm": 98.4,
+                    "gt_stg_in_nm": 67.7,
+                    "gt_stg_ac_nopet_nm": 52.9,
+                    "gt_stg_petal_nm": 40.6,
+                    "gt_stg_dc_ncpa_nm": 11.3,
+                    "gt_colored_wfs_gap_nm": 42.3,
+                    "gt_mid_oob_nm": 50.2,
+                    "gt_out_fitting_nm": 50.8,
+                    "tlm_share_of_in_ac_pct": 36.2,
+                },
             },
         },
     }
     (report_dir / "modalbudget_stats.json").write_text(json.dumps(mb_stats) + "\n", encoding="utf-8")
     (report_dir / "modalbudget_timetrace_3x2.png").write_bytes(TINY_PNG)
     (report_dir / "modalbudget_modal_2d.png").write_bytes(TINY_PNG)
-    (report_dir / "modalbudget_stg1.csv").write_text("update,t_phys_s,tot_sky_nm\n1,0.256,50.0\n", encoding="utf-8")
-    (report_dir / "modalbudget_stg2.csv").write_text("update,t_phys_s,tot_sky_nm\n1,0.128,31.8\n", encoding="utf-8")
+    (report_dir / "modalbudget_stg1.csv").write_text(
+        "update,t_phys_s,tot_sky_var,phot_var,ron_var,lag_pred_var,dc_leak_var,vib_var,probe_var,"
+        "overshoot_var,noise_xeof_var,nopf_lag_var,nopf_noise_var,closure_ratio,emp_vs_fisher,wfs_rho_d\n"
+        "1,0.256,2506,794,230,1310,52,120,0,190,17,10687,239,1.0012,0.964,0.0128\n"
+        "2,0.512,2600,810,235,1375,55,125,0,200,18,10900,245,1.0010,0.970,0.0110\n",
+        encoding="utf-8",
+    )
+    (report_dir / "modalbudget_stg2.csv").write_text(
+        "update,t_phys_s,tot_sky_var,phot_var,ron_var,lag_pred_var,dc_leak_var,vib_var,probe_var,"
+        "overshoot_var,noise_xeof_var,nopf_lag_var,nopf_noise_var,closure_ratio,emp_vs_fisher,wfs_rho_d\n"
+        "1,0.128,1013,323,5,678,8,0.2,0,2.3,1.2,2088,49,0.9960,0.728,0.0354\n"
+        "2,0.256,1050,330,5,705,8,0.3,0,2.5,1.3,2120,50,0.9965,0.730,0.0340\n",
+        encoding="utf-8",
+    )
+    (report_dir / "modalbudget_gt_stg1.csv").write_text(
+        "t_phys_s,gt_tot_var,gt_stg_in_var,gt_stg_pet_var,gt_stg_dc_var,gt_stg_ac_nopet_var,"
+        "gt_colored_wfs_gap_var,gt_mid_oob_var,gt_fit_var\n"
+        "0.256,11642,9025,2079,71,6889,4382,119,2500\n"
+        "0.512,11900,9200,2100,72,7028,4428,120,2580\n",
+        encoding="utf-8",
+    )
+    (report_dir / "modalbudget_gt_stg2.csv").write_text(
+        "t_phys_s,gt_tot_var,gt_stg_in_var,gt_stg_pet_var,gt_stg_dc_var,gt_stg_ac_nopet_var,"
+        "gt_colored_wfs_gap_var,gt_mid_oob_var,gt_fit_var\n"
+        "0.128,9682,4583,1648,128,2798,1789,2520,2581\n"
+        "0.256,9800,4650,1660,128,2862,1812,2550,2600\n",
+        encoding="utf-8",
+    )
 
     # Add modalbudget summary to metrics JSON and REPORT.md
     mp = report_dir / "ao3k_scexao_metrics.json"
@@ -6600,6 +6651,13 @@ def test_modalbudget_tab_page_and_subnav(tmp_path: Path) -> None:
     assert "m0–16" in mb_html
     assert "1.0012" in mb_html
     assert "Half-Plane" in mb_html
+    assert "modalbudget_explorer.js" in mb_html
+    assert "modalbudget-explorer-data" in mb_html
+    assert "Ground-Truth Reconciliation" in mb_html
+    assert "modalbudget_gt_stg1.csv" in mb_html
+    assert 'href="../algorithms/budget/index.html"' in mb_html
+    assert (pub / "algorithms" / "budget" / "index.html").is_file()
+    assert (pub / "assets" / "js" / "modalbudget_explorer.js").is_file()
 
     # 3. optical.html links to modalbudget.html and does not duplicate modalbudget figures
     opt_html = (sdir / "optical.html").read_text(encoding="utf-8")
