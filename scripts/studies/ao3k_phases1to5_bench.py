@@ -117,8 +117,8 @@ milk-fps-set -q \\
     mw.inDMbuff={dm_name} \\
     mw.latency_fr={latency_fr:.2f} \\
     mw.NBwin={n_fr} \\
-    mw.K_lags=16 \\
-    mw.P_recov=8 \\
+    mw.corr_lags=16 \\
+    mw.pred_order=8 \\
     mw.blocksize=32 \\
     mw.procinfo.triggermode=0 \\
     mw.procinfo.loopcntMax=1
@@ -134,11 +134,11 @@ milk-fps-rm -f -q mw
             return {"error": 1.0}
         info = _parse_fps_info(res.stdout)
         return {
-            "Q_vw_b0": round(info.get(".out.Q_vw_b0", 0.0), 2),
-            "Q_xmode_b0": round(info.get(".out.Q_xmode_b0", 0.0), 2),
-            "rho_d_b0": round(info.get(".out.rho_d_b0", 0.0), 4),
-            "recov_var_pct": round(info.get(".out.recov_var_pct", 0.0), 2),
-            "Q_wu_lo20": round(info.get(".out.Q_wu_lo20", 0.0), 2),
+            "tcorr_b0": round(info.get(".out.tcorr_b0", 0.0), 2),
+            "xmode_b0": round(info.get(".out.xmode_b0", 0.0), 2),
+            "acf_lagd_b0": round(info.get(".out.acf_lagd_b0", 0.0), 4),
+            "pred_var_pct": round(info.get(".out.pred_var_pct", 0.0), 2),
+            "wfs_dm_leak_lo20": round(info.get(".out.wfs_dm_leak_lo20", 0.0), 2),
             "alert_flags": int(info.get(".out.alert_flags", 0.0)),
         }
     finally:
@@ -357,14 +357,14 @@ def _format_report(results: list[dict[str, Any]]) -> str:
         "# Live GPU Subaru AO3k + SCExAO Phases 1–5 Integration Benchmark",
         "",
         "| Run | Stg1 WFE [nm] | Final WFE [nm] | Vis SR | NIR SR | Coro 3–5 λ/D (1σ) | "
-        "Stg1 `Q_vw` | Stg2 `Q_vw` | Stg1 OOS VR% | Stg2 `2WFS1DM` g2 |",
+        "Stg1 `tcorr_b0` | Stg2 `tcorr_b0` | Stg1 Held-Out VR% | Stg2 `2WFS1DM` g2 |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |",
     ]
     for r in results:
         c35 = r.get("coro", {}).get("std_3_5ld")
         c_str = f"{c35:.2e}" if c35 is not None else "—"
-        q1 = r.get("modalwhite_stg1", {}).get("Q_vw_b0", "—")
-        q2 = r.get("modalwhite_stg2", {}).get("Q_vw_b0", "—")
+        q1 = r.get("modalwhite_stg1", {}).get("tcorr_b0", "—")
+        q2 = r.get("modalwhite_stg2", {}).get("tcorr_b0", "—")
         pf1 = r.get("pf", {}).get("stage1", {})
         vr1 = pf1.get("var_red_oos_pct", "—")
         vr1_s = f"{vr1:.1f}%" if isinstance(vr1, (int, float)) else str(vr1)

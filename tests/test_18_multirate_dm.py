@@ -657,7 +657,7 @@ milk-fps-set -q \
     mk_mr.minsamples=512 \
     mk_mr.diagminsamples=256 \
     mk_mr.updateperiod=1 \
-    mk_mr.reglambda=0.01 \
+    mk_mr.reg_damping=0.01 \
     mk_mr.mr_enable=ON \
     mk_mr.mr_vel_reg_mult=3.5 \
     mk_mr.procinfo.loopcntMax=-1 \

@@ -255,11 +255,11 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
     },
     {
         "code": "DM/BASIS",
-        "name": "Track-B DM-Orthogonal Control Bases & Generic BFS Petal Pinning",
+        "name": "DM-Orthogonal Control Bases & Automatic Petal Pinning",
         "role": "calibration",
         "status": "verified",
         "stages": ["stg1", "stg2"],
-        "summary": "Physics-clean DM-space Fourier/KL modal bases with generic BFS + Euclidean Voronoi island pinning/nulling and multi-island spider trimming.",
+        "summary": "Physics-clean DM-space Fourier/KL modal bases with automatic Voronoi island pinning/nulling and multi-island spider trimming.",
         "details": [
             "`cacao-fpsexec-cacaocc-mkdmmodes` (`computeCalib/mkdmmodes.c`) builds Track-B "
             "DM-orthogonal modal bases (`dm-fourier`, default in all 4 `DEFAULT*` presets under "
@@ -745,7 +745,7 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "role": "online_calib",
         "status": "verified",
         "stages": ["stg2", "2stg"],
-        "summary": "Probe-free Differenced Lagged-A 2SLS calibrating Stage-2 OG, ZPO, and DM2->DM1 offload (opt-in when PYWFS/FFT already linearizes OG).",
+        "summary": "Probe-free passive cross-stage calibration (two-stage least squares) for Stage-2 OG, ZPO, and DM2->DM1 offload (opt-in when PYWFS/FFT already linearizes OG).",
         "details": [
             "Uses natural Stage-1 turbulence leakage as a zero-contrast-hit instrumental variable "
             "in native C (`milk-fpsexec-mlt-sysid`, `.method=ivdiff`): exposure-overlap alignment, "
@@ -763,7 +763,7 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "variants": [
             {
                 "code": "2WFS/IV",
-                "summary": "Default Differenced Lagged-A 2SLS (`ivdiff`) with overlap alignment & health gate.",
+                "summary": "Default probe-free differenced cross-stage calibration (`ivdiff`) with overlap alignment & health gate.",
                 "flags": ["--live-2wfs1dm-sec", "--sysid-modes", "--clock-skew-us"],
             },
             {
@@ -1063,26 +1063,26 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
     # ------------------------------------------------------------------
     {
         "code": "PYWFS/FFT",
-        "name": "Cal-FFT-GN Nonlinear Fourier PyWFS Reconstructor & Calibrator",
+        "name": "Nonlinear Fourier PyWFS Reconstructor & Calibrator (Cal-FFT-GN)",
         "role": "loop_operation",
         "status": "verified",
         "stages": ["stg1", "stg2"],
-        "summary": "Multigrid Gauss-Newton Fourier-optics PyWFS solver with R_null null-space regularization, Dirichlet unwrap, Richardson IV halo alpha, live Fisher engine, and native modal ZPO.",
+        "summary": "Multigrid Gauss-Newton Fourier-optics PyWFS solver with null-space regularization (R_null), smoothness-minimizing phase unwrap, noise-debiased halo alpha, live sensitivity engine, and native modal ZPO.",
         "details": [
             "Replaces linear MVM on unmodulated (`0 l/D`) and modulated PyWFS with an AVX-512 / "
             "FP16 / BF16 (`.gemv_prec`) hybrid spin-sleep (`.spin_us`) multi-threaded nonlinear "
             "Fourier-optics Gauss-Newton reconstructor (`cacao-fpsexec-pywfsfft`), calibrated "
             "offline from a flat reference and DM modes via `cacao-fpsexec-pywfsfftcal`. Supports "
             "`R_null` null-space-only regularization (`.reg_mode=1`, active in all 4 `DEFAULT*` "
-            "presets), Dirichlet coordinate-descent branch unwrapping, flux-scale-invariant bright "
-            "conditioning, smooth coarse multigrid preconditioner (`lam_c=8.0`) & two-point "
-            "Richardson-debiased instrumental-variable halo `alpha_ema`, native modal ZPO "
+            "presets), smoothness-minimizing coordinate-descent 2pi unwrapping, flux-scale-invariant bright "
+            "conditioning, smooth coarse multigrid preconditioner (`lam_c=8.0`) & noise-debiased "
+            "incoherent halo `alpha_ema`, native modal zero-point-offset "
             "subtraction (`.inmzpo` / `.mzpo_gain`), and optional joint pupil amplitude recovery "
             "(`.solve_amp`, `.outamp` -> `mlt-windlayers` `wfsmode=2`).",
-            "An embedded asynchronous nonlinear Fisher-information engine (`pywfs_fft_fisher.c`, "
+            "An embedded asynchronous nonlinear wavefront-sensitivity engine (`pywfs_fft_fisher.c`, "
             "`pywfs_fft_fisher_prop.c`) publishes live per-mode `wfsRecGain`, `wfsRecVar`, "
-            "`wfsFishDiag`, and Schur-complement coupled `wfsFishBlk` streams directly into "
-            "`MOPT`, `FGATE`, and `TLM/PSFR` (see the dedicated Cal-FFT-GN Guide).",
+            "`wfsSensDiag`, and coupled marginal `wfsSensBlk` streams directly into "
+            "`MOPT`, `FGATE`, and `TLM/PSFR` (see the dedicated Nonlinear Fourier PyWFS Guide).",
         ],
         "units": ["cacao-fpsexec-pywfsfft", "cacao-fpsexec-pywfsfftcal"],
         "variants": [
@@ -1152,12 +1152,12 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
             ("cacao", "pyWFSfft", ".mzpo_gain"),
             ("cacao", "pyWFSfft", ".outrecgain"),
             ("cacao", "pyWFSfft", ".outrecvar"),
-            ("cacao", "pyWFSfft", ".outfishdiag"),
-            ("cacao", "pyWFSfft", ".outfishblk"),
+            ("cacao", "pyWFSfft", ".outsensdiag"),
+            ("cacao", "pyWFSfft", ".outsensblk"),
             ("cacao", "pyWFSfft", ".outamp"),
             ("cacao", "pyWFSfft", ".gemv_prec"),
             ("cacao", "pyWFSfft", ".spin_us"),
-            ("cacao", "pyWFSfftcal", ".fish_blk_nmode"),
+            ("cacao", "pyWFSfftcal", ".sens_blk_nmode"),
             ("cacao", "pyWFSfftcal", ".gain_cal"),
         ],
         "sources": [
@@ -1448,19 +1448,19 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
     },
     {
         "code": "FGATE",
-        "name": "Live Fisher-Information Dynamical Gate Matrix",
+        "name": "Live Wavefront-Sensitivity Dynamical Gate Matrix",
         "role": "loop_operation",
         "status": "verified",
         "stages": ["stg1", "stg2"],
-        "summary": "Real-time Bayesian information-gate operator W_k inside `mfilt` consuming live `pyWFSfft` Fisher streams for instant blind-subspace rejection and EOF PSOL shielding.",
+        "summary": "Real-time sensitivity-gate operator W_k inside `mfilt` consuming live `pyWFSfft` sensitivity streams for instant blind-subspace rejection and EOF PSOL shielding.",
         "details": [
-            "Consumes unregularized live Fisher-information streams published by `PYWFS/FFT` "
-            "(`aol<N>_wfsFishDiag` 1D marginal precision and `aol<N>_wfsFishBlk` Schur-complement "
-            "coupled low-order block `F_lo` up to `256 x 256`) inside `cacao-fpsexec-mfilt` "
+            "Consumes unregularized live wavefront-sensitivity streams published by `PYWFS/FFT` "
+            "(`aol<N>_wfsSensDiag` 1D marginal precision and `aol<N>_wfsSensBlk` coupled "
+            "low-order block `F_lo` up to `256 x 256`) inside `cacao-fpsexec-mfilt` "
             "(`AOloopControl/modalfilter_fgate.h`, `modalfilter.c .comp.fgate.*`).",
-            "Computes the per-frame Bayesian information-gate operator `W_k` with eigenvalues "
+            "Computes the per-frame Bayesian sensitivity-gate operator `W_k` with eigenvalues "
             "strictly in `[w_min, 1]` across three modes: Absolute (`mode=1`, `(F_k + Lambda_0)^-1 F_k`), "
-            "Incremental (`mode=0`, Cholesky-whitened relative to slow EMA `F_ref` so `W_k^inc == I` "
+            "Incremental (`mode=0`, whitened relative to slow EMA `F_ref` so `W_k^inc == I` "
             "in steady state with zero double-shrinkage against `MOPT`/`EOF` yet instant blind-"
             "subspace rejection on bursts/dropouts), and Auto hybrid (`mode=2`, smooth handoff). "
             "Adds blind-subspace anti-windup leak (`-leak_blind * (I - W_bar_k) * u_{k-1}`), gated "
@@ -1469,12 +1469,12 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         ],
         "units": [
             "cacao-fpsexec-mfilt (.comp.fgate.*)",
-            "cacao-fpsexec-pywfsfft (.outfishdiag, .outfishblk)",
+            "cacao-fpsexec-pywfsfft (.outsensdiag, .outsensblk)",
         ],
         "variants": [
             {
                 "code": "FGATE/AUTO",
-                "summary": "Auto hybrid `abs -> inc` Bayesian gate matrix with coupled Schur `wfsFishBlk` (`.comp.fgate.mode=2`).",
+                "summary": "Auto hybrid `abs -> inc` sensitivity gate matrix with coupled `wfsSensBlk` (`.comp.fgate.mode=2`).",
                 "flags": [],
             },
             {
@@ -1741,7 +1741,7 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
             ("cacao", "mkARPF", ".PFlatency"),
             ("cacao", "mkARPF", ".NBtrain"),
             ("cacao", "mkARPF", ".minsamples"),
-            ("cacao", "mkARPF", ".reglambda"),
+            ("cacao", "mkARPF", ".reg_damping"),
             ("cacao", "mkARPF", ".maxnorm2"),
             ("cacao", "mkARPF", ".maxdcgain"),
             ("cacao", "mkARPF", ".loopgain"),
@@ -1770,8 +1770,8 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
             "modular `cacaopc-mkEOFPF` (`eofpf_*.c`, `eoflin_*.c`) and applies them synchronously "
             "in `applyEOFPF` under `PF.mode=1` parallel residual-integrator blending. Unpriored "
             "high-order blocks stay on diagonal AR bootstrap until `avail_samples >= eof_req`, "
-            "guarded by DOF shrinkage, spectral off-diagonal passivity (`.spec_off_ratio`), and "
-            "strict out-of-sample overfit gating (`.oos_guard`).",
+            "guarded by covariance shrinkage, spectral off-diagonal passivity (`.spec_off_ratio`), and "
+            "strict held-out overfit gating (`.heldout_guard`).",
             "Combines six composable extensions: `EOF/ZOH` (ZOH-centered ridge, ON on both Stage 1 "
             "and Stage 2 in all 4 `DEFAULT*` presets), `EOF/MEM` (exponentially forgotten chunk "
             "Gram beyond `NBtrain`), `EOF/REG` + `PF/VALID` (multi-anchor regime Gram library with "
@@ -1885,11 +1885,11 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
             ("cacao", "mkEOFPF", ".PFlatency"),
             ("cacao", "mkEOFPF", ".NBtrain"),
             ("cacao", "mkEOFPF", ".minsamples"),
-            ("cacao", "mkEOFPF", ".reglambda"),
+            ("cacao", "mkEOFPF", ".reg_damping"),
             ("cacao", "mkEOFPF", ".spec_off_ratio"),
-            ("cacao", "mkEOFPF", ".oos_guard"),
-            ("cacao", "mkEOFPF", ".zoh_ridge"),
-            ("cacao", "mkEOFPF", ".gram_halflife"),
+            ("cacao", "mkEOFPF", ".heldout_guard"),
+            ("cacao", "mkEOFPF", ".zoh_prior"),
+            ("cacao", "mkEOFPF", ".cov_halflife"),
             ("cacao", "mkEOFPF", ".n_prior"),
             ("cacao", "mkEOFPF", ".wl_switch_decay"),
             ("cacao", "mkEOFPF", ".regime_kmax"),
@@ -2034,8 +2034,8 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
             ("cacao", "selflearn", ".enable_l0"),
             ("cacao", "selflearn", ".enable_l1"),
             ("cacao", "selflearn", ".apply_gain"),
-            ("cacao", "selflearn", ".out.alpha_l0"),
-            ("cacao", "selflearn", ".out.alpha_l1"),
+            ("cacao", "selflearn", ".out.safety_gate_l0"),
+            ("cacao", "selflearn", ".out.safety_gate_l1"),
         ],
         "sources": [
             ("cacao", "AOloopControl_PredictiveControl/AOloopControl_PredictiveControl_selflearn.c"),
@@ -2301,21 +2301,21 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "details": [
             "An optimal linear predictor leaves an `MA(d-1)` innovation whose autocorrelation and "
             "WFS-DM cross-covariance vanish at all lags `k >= ceil(tau)`. Standalone "
-            "`cacao-fpsexec-modalwhite` scores `Q_vw` (temporal whiteness), `Q_xmode` (cross-mode "
-            "coupling), `Q_wu_lo20` (ZPO wind-up alarm), and `recov_var_pct`.",
-            "Paired with strict out-of-sample metrics inside `mkEOFPF` (`.out.var_red_oos_pct`, "
+            "`cacao-fpsexec-modalwhite` scores `tcorr_b0` (residual temporal correlation), `xmode_b0` (cross-mode "
+            "coupling), `wfs_dm_leak_lo20` (WFS-DM / zero-point-offset alarm), and `pred_var_pct`.",
+            "Paired with strict held-out metrics inside `mkEOFPF` (`.out.var_red_oos_pct`, "
             "`.out.overfit_ratio`) and fixed 4-point white-noise statistics in `modalCTRL_stats.c`.",
         ],
         "units": ["cacao-fpsexec-modalwhite", "modalCTRL_stats.c", "mkEOFPF (.out.*_oos)"],
         "variants": [
             {
                 "code": "WHITE/RT",
-                "summary": "Real-time async whiteness & ZPO fightback monitor (`modalwhite`).",
+                "summary": "Real-time async temporal correlation & zero-point-offset monitor (`modalwhite`).",
                 "flags": ["--modalwhite"],
             },
             {
                 "code": "WHITE/OOS",
-                "summary": "Built-in strict out-of-sample EOF variance reduction & overfit ratio.",
+                "summary": "Built-in held-out EOF variance reduction & overfit ratio.",
                 "flags": ["--predictive", "--pf-mode"],
             },
         ],
@@ -2328,10 +2328,10 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "fps_refs": [
             ("cacao", "modalwhite", ".latency_fr"),
             ("cacao", "modalwhite", ".NBwin"),
-            ("cacao", "modalwhite", ".out.Q_vw_b0"),
-            ("cacao", "modalwhite", ".out.Q_xmode_b0"),
-            ("cacao", "modalwhite", ".out.Q_wu_lo20"),
-            ("cacao", "modalwhite", ".out.recov_wfe_nm"),
+            ("cacao", "modalwhite", ".out.tcorr_b0"),
+            ("cacao", "modalwhite", ".out.xmode_b0"),
+            ("cacao", "modalwhite", ".out.wfs_dm_leak_lo20"),
+            ("cacao", "modalwhite", ".out.pred_wfe_nm"),
             ("cacao", "modalwhite", ".out.alert_flags"),
         ],
         "sources": [
@@ -2343,7 +2343,11 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
             "Catches ZPO ringing (>8-10x) & EOF overfit (1.57); live AO3k Stg2 Q_vw cut 2.5-14.5x",
             "40 nm pure white-noise null safety test: Cascaded Self-Learning 1.43 nm (1.000x) vs Standalone 18.35 nm (1.10x)",
         ],
-        "related_reports": ["control_architecture_synthesis", "predictive_control_report"],
+        "related_reports": [
+            "modalwhite_report",
+            "control_architecture_synthesis",
+            "predictive_control_report",
+        ],
     },
     {
         "code": "PYR/TLM",
@@ -2683,12 +2687,12 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "variants": [
             {
                 "code": "HESS/2CH",
-                "summary": "Flagship Global Two-Channel `(A0, e_R, e_I)` model (`2K + 1` params/px, Stage 1 Stein init + Stage 2 LM) on `mod=0` whitened `Int` PCA modes (`>3 kHz` real-time CPU inference, PSD Rank-2 `H_Omega`).",
+                "summary": "Flagship Global Two-Channel `(A0, e_R, e_I)` model (`2K + 1` params/px, shrinkage initialization + nonlinear least squares) on `mod=0` whitened `Int` PCA modes (`>3 kHz` real-time CPU inference, PSD Rank-2 `H_Omega`).",
                 "flags": ["--save-telemetry"],
             },
             {
                 "code": "HESS/GRIC",
-                "summary": "GRIC-Clustered Local Two-Channel atlas (`libgric` in `d = 3-6` physical key space, gauge-shifted global-prior shrinkage, `1-NN` or Top-`m` intensity blend) extending validity to strong low-order, variable seeing & LWE petaling.",
+                "summary": "Adaptive Local Regime Two-Channel atlas (`libgric` in `d = 3-6` physical key space, gauge-shifted global-prior shrinkage, `1-NN` or Top-`m` intensity blend) extending validity to strong low-order, variable seeing & LWE petaling.",
                 "flags": ["--save-telemetry"],
             },
             {
@@ -3037,7 +3041,7 @@ PIPELINE_CHOICES_RAW: list[dict[str, object]] = [
     },
     {
         "code": "DM/BASIS",
-        "name": "Track-B DM-Orth Basis + BFS Petal Pin",
+        "name": "DM-Orthogonal Basis + Petal Pinning",
         "role": "calibration",
         "zone": "calib_offline_base",
         "stage_req": {"mode": "any", "stages": ["stg1", "stg2"]},
@@ -3090,7 +3094,7 @@ PIPELINE_CHOICES_RAW: list[dict[str, object]] = [
     },
     {
         "code": "2WFS/IV",
-        "name": "Stage-2 Passive 2WFS1DM (2SLS)",
+        "name": "Stage-2 Passive Cross-Stage Calib",
         "role": "online_calib",
         "zone": "calib_online_2wfs",
         "stage_req": {"mode": "all", "stages": ["stg1", "stg2"]},
@@ -3247,7 +3251,7 @@ PIPELINE_CHOICES_RAW: list[dict[str, object]] = [
     },
     {
         "code": "FGATE",
-        "name": "Live Fisher Info Gate Matrix W_k",
+        "name": "Live Wavefront-Sensitivity Gate W_k",
         "role": "loop_operation",
         "zone": "ctrl_wfs",
         "stage_req": {"mode": "any", "stages": ["stg1", "stg2"]},
@@ -3286,7 +3290,7 @@ PIPELINE_CHOICES_RAW: list[dict[str, object]] = [
     },
     {
         "code": "EOF/ZOH",
-        "name": "ZOH-Centered Ridge",
+        "name": "ZOH-Centered Damping Prior",
         "role": "loop_operation",
         "zone": "ctrl_eof_ext",
         "stage_req": {"mode": "any", "stages": ["stg1", "stg2"]},
@@ -3299,7 +3303,7 @@ PIPELINE_CHOICES_RAW: list[dict[str, object]] = [
     },
     {
         "code": "EOF/MEM",
-        "name": "Extended Chunk-Gram Memory",
+        "name": "Decayed Covariance Memory",
         "role": "loop_operation",
         "zone": "ctrl_eof_ext",
         "stage_req": {"mode": "any", "stages": ["stg1", "stg2"]},
@@ -3312,7 +3316,7 @@ PIPELINE_CHOICES_RAW: list[dict[str, object]] = [
     },
     {
         "code": "EOF/REG",
-        "name": "Regime-Weighted Gram Library",
+        "name": "Regime-Weighted Covariance Library",
         "role": "loop_operation",
         "zone": "ctrl_eof_ext",
         "stage_req": {"mode": "any", "stages": ["stg1", "stg2"]},
@@ -3325,7 +3329,7 @@ PIPELINE_CHOICES_RAW: list[dict[str, object]] = [
     },
     {
         "code": "EOF/VALID",
-        "name": "Empirical Validity & NNLS Metric",
+        "name": "Regime Validity & Learned Distance",
         "role": "online_calib",
         "zone": "ctrl_eof_ext",
         "stage_req": {"mode": "any", "stages": ["stg1", "stg2"]},
@@ -3338,7 +3342,7 @@ PIPELINE_CHOICES_RAW: list[dict[str, object]] = [
     },
     {
         "code": "EOF/WIND",
-        "name": "Wind Physics-Gram Prior",
+        "name": "Wind Physics-Covariance Prior",
         "role": "loop_operation",
         "zone": "ctrl_eof_ext",
         "stage_req": {"mode": "all", "stages": ["stg1"]},

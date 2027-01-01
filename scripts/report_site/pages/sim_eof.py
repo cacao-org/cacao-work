@@ -29,6 +29,55 @@ def _f(val: object, digits: int = 1, suffix: str = "", signed: bool = False) -> 
     return f"<code>{fmt.format(float(val))}{suffix}</code>"
 
 
+def _mw_stage_dict(mw: object, stage_key: str) -> dict[str, object]:
+    """Return per-stage modalwhite dict from either nested mw['stages'][stage_key] or flat mw[stage_key]."""
+    if not isinstance(mw, dict):
+        return {}
+    stages = mw.get("stages")
+    if isinstance(stages, dict) and isinstance(stages.get(stage_key), dict):
+        return stages[stage_key]
+    st = mw.get(stage_key)
+    return st if isinstance(st, dict) else {}
+
+
+def _mw_alert_label(flags_val: object) -> str:
+    """Decode 4-bit modalwhite .out.alert_flags bitmask into human-readable tags."""
+    try:
+        flags = int(flags_val or 0)
+    except (TypeError, ValueError):
+        flags = 0
+    if flags == 0:
+        return "0x0 OK"
+    tags: list[str] = []
+    if flags & 0x1:
+        tags.append("lag")
+    if flags & 0x2:
+        tags.append("ringing")
+    if flags & 0x4:
+        tags.append("xmode")
+    if flags & 0x8:
+        tags.append("ZPO/DM")
+    return f"0x{flags:x} ({', '.join(tags)})"
+
+
+def _format_mw_summary_cell(mw_st: dict[str, object]) -> str:
+    """Format compact modalwhite summary string for the EOF core metrics table."""
+    if not mw_st:
+        return "&mdash;"
+    if isinstance(mw_st.get("tcorr_b0"), (int, float)):
+        q_vw = float(mw_st["tcorr_b0"])
+        q_xm = float(mw_st.get("xmode_b0", 0.0) or 0.0)
+        recov = float(mw_st.get("pred_wfe_nm", 0.0) or 0.0)
+        flags = int(mw_st.get("alert_flags", 0) or 0)
+        return (
+            f"<code>tcorr={q_vw:.2f}</code>, <code>xmode={q_xm:.2f}</code>, "
+            f"<code>pred={recov:.1f} nm</code> (<code>0x{flags:x}</code>)"
+        )
+    if isinstance(mw_st.get("whiteness_score"), (int, float)):
+        return f"<code>{float(mw_st['whiteness_score']):.3f}</code>"
+    return "&mdash;"
+
+
 def _build_kpi_row(eof_data: dict[str, object]) -> str:
     pc = eof_data.get("predictive_control")
     pc = pc if isinstance(pc, dict) else {}
@@ -50,7 +99,7 @@ def _build_kpi_row(eof_data: dict[str, object]) -> str:
             sub = f"In-win {float(vr_in or 0):.1f}%"
             if isinstance(ovf, (int, float)) and float(ovf) > 0.0:
                 sub += f" | Overfit {float(ovf):.3f}"
-            cards.append(kpi_card(f"{s_tag} OOS ΔVar", f"{float(vr_oos):.1f}%", sub))
+            cards.append(kpi_card(f"{s_tag} Held-Out ΔVar", f"{float(vr_oos):.1f}%", sub))
         elif isinstance(vr_in, (int, float)):
             cards.append(kpi_card(f"{s_tag} Var Reduction", f"{float(vr_in):.1f}%", "In-window PSOL"))
 
@@ -97,11 +146,11 @@ def _build_kpi_row(eof_data: dict[str, object]) -> str:
     hl2 = int(cfg.get("pf_gram_halflife2", 0) or 0)
     np_v = float(cfg.get("pf_n_prior", 0.0) or 0.0)
     mw = eof_data.get("modalwhite")
+    s1mw = _mw_stage_dict(mw, "stage1")
+    s2mw = _mw_stage_dict(mw, "stage2")
     mw_txt = ""
-    if isinstance(mw, dict):
-        s1mw = mw.get("stage1") if isinstance(mw.get("stage1"), dict) else {}
-        if isinstance(s1mw.get("whiteness_score"), (int, float)):
-            mw_txt = f" | Whiteness {float(s1mw['whiteness_score']):.3f}"
+    if isinstance(s1mw.get("whiteness_score"), (int, float)):
+        mw_txt = f" | Whiteness {float(s1mw['whiteness_score']):.3f}"
     cards.append(
         kpi_card(
             "Block-EOF Tensor",
@@ -109,6 +158,26 @@ def _build_kpi_row(eof_data: dict[str, object]) -> str:
             f"HL {hl1 // 1000}k/{hl2 // 1000}k fr | n_prior {np_v:g}{mw_txt}",
         )
     )
+    if isinstance(s1mw.get("tcorr_b0"), (int, float)) or isinstance(s2mw.get("tcorr_b0"), (int, float)):
+        if isinstance(s1mw.get("tcorr_b0"), (int, float)) and isinstance(s2mw.get("tcorr_b0"), (int, float)):
+            val_str = f"tcorr {float(s1mw['tcorr_b0']):.1f} / {float(s2mw['tcorr_b0']):.1f}"
+            sub_str = (
+                f"Pred {float(s1mw.get('pred_wfe_nm', 0.0)):.1f} / "
+                f"{float(s2mw.get('pred_wfe_nm', 0.0)):.1f} nm | "
+                f"xmode {float(s1mw.get('xmode_b0', 0.0)):.2f} / "
+                f"{float(s2mw.get('xmode_b0', 0.0)):.2f} | "
+                f"Flags 0x{int(s1mw.get('alert_flags', 0)):x}/0x{int(s2mw.get('alert_flags', 0)):x}"
+            )
+        else:
+            ms_only = s1mw if isinstance(s1mw.get("tcorr_b0"), (int, float)) else s2mw
+            val_str = f"tcorr {float(ms_only['tcorr_b0']):.2f}"
+            sub_str = (
+                f"Pred {float(ms_only.get('pred_wfe_nm', 0.0)):.1f} nm "
+                f"({float(ms_only.get('pred_var_pct', 0.0)):.1f}%) | "
+                f"xmode {float(ms_only.get('xmode_b0', 0.0)):.2f} | "
+                f"{_mw_alert_label(ms_only.get('alert_flags', 0))}"
+            )
+        cards.append(kpi_card("Modal Whiteness (Stg1 / Stg2)", val_str, sub_str))
     return f'<div class="kpi-grid">{"".join(cards)}</div>' if cards else ""
 
 
@@ -464,11 +533,11 @@ def _build_validity_and_xfer_section(eof_data: dict[str, object]) -> str:
             f"<h3>{title} &middot; Online Filter Validity</h3>\n"
             f'<p class="muted">'
             f"Actuator-shift scaling: <code>{'ON' if val.get('act_scale') else 'OFF'}</code> &middot; "
-            f"Gram merge: <code>{'ON' if val.get('merge_on') else 'OFF'}</code> "
+            f"Covariance merge: <code>{'ON' if val.get('merge_on') else 'OFF'}</code> "
             f"(<code>{int(val.get('merges_done', 0) or 0)}</code> merged) &middot; "
-            f"BW ladder: <code>{'ON' if val.get('bw_adapt') else 'OFF'}</code> "
+            f"Adaptive bandwidth: <code>{'ON' if val.get('bw_adapt') else 'OFF'}</code> "
             f"(<code>eff_bw={float(val.get('eff_bw', 0.0) or 0.0):.3f}</code>) &middot; "
-            f"NNLS metric: <code>{'ON' if val.get('metric_adapt') else 'OFF'}</code> &middot; "
+            f"Learned distance weights: <code>{'ON' if val.get('metric_adapt') else 'OFF'}</code> &middot; "
             f"Intrinsic <code>K*(5%)={int(val.get('intrinsic_k5', 0) or 0)}</code> &middot; "
             f"Best pair merge ratio: <code>{bmr_s}</code>"
             f"</p>"
@@ -494,7 +563,7 @@ def _build_validity_and_xfer_section(eof_data: dict[str, object]) -> str:
                 trows.append(f"<tr><td><strong>Train k={i}</strong></td>{''.join(cells)}</tr>")
             blocks.append(
                 '<div class="table-wrap"><table><thead><tr>'
-                f"<th>Gram Transfer Loss &Delta;L(i&rarr;j) [% ZOH var]</th>{hdr}"
+                f"<th>Cross-Regime Transfer Loss &Delta;L(i&rarr;j) [% ZOH var]</th>{hdr}"
                 f"</tr></thead><tbody>{''.join(trows)}</tbody></table></div>"
             )
 
@@ -518,21 +587,21 @@ def _build_validity_and_xfer_section(eof_data: dict[str, object]) -> str:
                     f"Effective BW: <code>{float(slx.get('eff_bw', 0.0) or 0.0):.3f}</code> &middot; "
                     f"Split score: <code>{float(slx.get('split_score', 0.0) or 0.0):.3f}</code> &middot; "
                     f"Best merge ratio: <code>{bmrx_s}</code> &middot; "
-                    f"OOS &Delta;Var: <code>L0={float(slx.get('oos_vr_l0_pct', 0.0) or 0.0):+.2f}%</code>, "
+                    f"Held-out &Delta;Var: <code>L0={float(slx.get('oos_vr_l0_pct', 0.0) or 0.0):+.2f}%</code>, "
                     f"<code>Tot={float(slx.get('oos_vr_tot_pct', 0.0) or 0.0):+.2f}%</code>"
                     "</p>"
                 )
         if sl_rows:
             has_any = True
             blocks.append(
-                "<h3>Cascaded Self-Learning (<code>libgric</code>) Validity</h3>\n"
+                "<h3>Cascaded Self-Learning Regime Atlas Validity</h3>\n"
                 + "\n".join(sl_rows)
             )
 
     if not has_any:
         return ""
     return (
-        '<h2 id="eof-validity-xfer">Filter Validity Range &amp; Gram Transfer-Loss Matrix '
+        '<h2 id="eof-validity-xfer">Filter Validity Range &amp; Cross-Regime Transfer-Loss Matrix '
         f'{render_section_badges(["analysis", "loop_operation"])}</h2>\n'
         + "\n".join(blocks)
     )
@@ -587,8 +656,8 @@ def _build_config_and_core_metrics_table(
     r1 = float(s1.get("loop_rate_hz", 1000.0) or 1000.0)
     r2 = float(s2.get("loop_rate_hz", 2000.0) or 2000.0)
 
-    mw1 = mw.get("stage1") if isinstance(mw.get("stage1"), dict) else {}
-    mw2 = mw.get("stage2") if isinstance(mw.get("stage2"), dict) else {}
+    mw1 = _mw_stage_dict(mw, "stage1")
+    mw2 = _mw_stage_dict(mw, "stage2")
 
     zoh1 = _bool_lbl(_cget("pf_zoh_ridge", "ON"))
     zoh2_raw = _cget("pf_zoh_ridge2")
@@ -714,23 +783,9 @@ def _build_config_and_core_metrics_table(
         ),
         _row(
             "Residual Whiteness / Timeouts",
-            (
-                f"<code>{float(mw1['whiteness_score']):.3f}</code>"
-                if isinstance(mw1.get("whiteness_score"), (int, float))
-                else "&mdash;"
-            )
-            + f" / <code>{s1.get('timeout_cnt', 0)}</code>",
-            (
-                (
-                    f"<code>{float(mw2['whiteness_score']):.3f}</code>"
-                    if isinstance(mw2.get("whiteness_score"), (int, float))
-                    else "&mdash;"
-                )
-                + f" / <code>{s2.get('timeout_cnt', 0)}</code>"
-            )
-            if s2
-            else "&mdash;",
-            "Closed-loop residual spectral whiteness (1.0 = white); sync timeouts",
+            f"{_format_mw_summary_cell(mw1)} / <code>{s1.get('timeout_cnt', 0)}</code>" if s1 else "&mdash;",
+            f"{_format_mw_summary_cell(mw2)} / <code>{s2.get('timeout_cnt', 0)}</code>" if s2 else "&mdash;",
+            "Post-latency temporal correlation tcorr_b0 (ideal=1.0), cross-mode xmode_b0, held-out predictable WFE &amp; alerts; sync timeouts",
         ),
     ]
 
@@ -794,6 +849,8 @@ def _build_files_section(out_slug_dir: Path) -> str:
         ),
         ("regime_schedule.json", "Ground-truth warmup & science atmospheric regime schedule (JSON)"),
         ("modalwhite_stats.json", "Closed-loop modal residual whiteness diagnostics (JSON)"),
+        ("modalwhite_stg1_info.txt", "Stage-1 cacao-fpsexec-modalwhite full FPS parameter dump (TXT)"),
+        ("modalwhite_stg2_info.txt", "Stage-2 cacao-fpsexec-modalwhite full FPS parameter dump (TXT)"),
     ]
     rows: list[str] = []
     for fname, desc in candidates:
@@ -820,12 +877,12 @@ def _build_metric_reference() -> str:
     return (
         '<h2 id="eof-metric-definitions">EOF/MEM &amp; EOF/REG Mathematical Reference</h2>\n'
         "<ul>\n"
-        "<li><strong>EOF/MEM (Exponential Gram Memory)</strong>: Instead of discarding data outside "
+        "<li><strong>EOF/MEM (Decayed Covariance Memory)</strong>: Instead of discarding data outside "
         "a fixed sliding buffer <code>NBtrain</code>, each cluster maintains exponentially decayed "
-        "sufficient statistics <code>G<sub>xx,k</sub> &larr; &gamma; G<sub>xx,k</sub> + X<sup>T</sup>X</code>, "
+        "covariance matrices <code>G<sub>xx,k</sub> &larr; &gamma; G<sub>xx,k</sub> + X<sup>T</sup>X</code>, "
         "<code>G<sub>xy,k</sub> &larr; &gamma; G<sub>xy,k</sub> + X<sup>T</sup>Y</code>, with "
         "<code>&gamma; = 2<sup>&minus;&Delta;N / H</sup></code> where <code>H</code> is "
-        "<code>gram_halflife</code>. Effective sample weight <code>w<sub>eff,k</sub></code> "
+        "<code>cov_halflife</code>. Effective sample weight <code>w<sub>eff,k</sub></code> "
         "accumulates across all visits to that regime.</li>\n"
         "<li><strong>EOF/REG (Multi-Regime Cluster Library)</strong>: Every fresh training slice "
         "computes a 4D physical regime descriptor <code>d(t)</code> — in wind mode, "
@@ -844,26 +901,154 @@ def _build_metric_reference() -> str:
         "<code>&Sigma;<sub>k &isin; warmup</sub> &pi;<sub>k</sub>(t)</code> contributed by clusters "
         "created during warmup, verifying that prior regime training is immediately recalled when "
         "each atmospheric regime returns.</li>\n"
-        "<li><strong>OOS &Delta;Var &amp; Overfit Ratio</strong>: Out-of-sample variance reduction "
+        "<li><strong>Held-Out &Delta;Var &amp; Overfit Ratio</strong>: Out-of-sample variance reduction "
         "evaluates the newly solved filter on unseen incoming frames before folding them into the "
-        "Gram matrices; an overfit ratio <code>RMS<sub>OOS</sub> / RMS<sub>in</sub> &approx; 1.0</code> "
+        "covariance memory; an overfit ratio <code>RMS<sub>heldout</sub> / RMS<sub>in</sub> &approx; 1.0</code> "
         "confirms well-regularized generalization.</li>\n"
         "<li><strong>Unified Difference-Space Basis (<code>.diff_basis</code> / <code>--pf-diff-basis</code>)</strong>: "
         "Re-parameterizes the lagged modal regressors around the present frame "
-        "<code>[a(t), &Delta;a(t), &hellip;, &Delta;a(t&minus;P+2)]</code> so ridge shrinkage "
+        "<code>[a(t), &Delta;a(t), &hellip;, &Delta;a(t&minus;P+2)]</code> so damping "
         "regularizes velocity increments without pulling slow low-order drift or DC modes toward zero, "
         "eliminating steady-state DC attenuation under strong non-stationary petaling or slow wind.</li>\n"
         "<li><strong>Filter Validity (<code>mlt-pfvalid</code>) &amp; Actuator-Crossing Shift Scaling</strong>: When "
         "<code>regime_act_scale=ON</code>, wind descriptors are normalized to dimensionless "
         "actuator-crossing shifts <code>v&middot;&tau;<sub>lat</sub>/d<sub>act</sub></code> "
-        "paired with <code>ln(RMS<sub>mid</sub>)</code>. From stored Gram matrices alone, "
+        "paired with <code>ln(RMS<sub>mid</sub>)</code>. From stored covariance matrices alone, "
         "<code>mkEOFPF</code> and <code>milk-fpsexec-mlt-pfvalid</code> compute the exact "
-        "<code>K&times;K</code> asymmetric transfer-loss "
+        "<code>K&times;K</code> asymmetric cross-regime transfer-loss "
         "matrix <code>&Delta;L(i&rarr;j) = tr((W<sub>i</sub>&minus;W<sub>j</sub>)<sup>T</sup> G<sub>j</sub> (W<sub>i</sub>&minus;W<sub>j</sub>)) / ZOH<sub>j</sub></code>, "
-        "evicts modal-bootstrap orphans, merges statistically redundant cluster pairs via exact "
-        "sub-block Cholesky verification, refines per-axis metric scales via active-set NNLS, and "
-        "adapts blending bandwidth continuously via a 4-bandwidth causal OOS Hedge ladder.</li>\n"
-        "</ul>"
+        "evicts modal-bootstrap orphans, merges statistically redundant cluster pairs, refines per-axis "
+        "regime-distance weights via non-negative least squares<a href=\"#eof-fn-1\"><sup>[1]</sup></a>, and "
+        "adapts blending bandwidth continuously via online exponential-weight blending<a href=\"#eof-fn-2\"><sup>[2]</sup></a>.</li>\n"
+        "</ul>\n"
+        "<h3>Footnotes &amp; References</h3>\n"
+        '<ol class="muted">\n'
+        '<li id="eof-fn-1">C. L. Lawson &amp; R. J. Hanson (1974), <em>Solving Least Squares Problems</em>, Prentice-Hall &mdash; active-set non-negative least squares (NNLS) used for online regime-distance weight calibration.</li>\n'
+        '<li id="eof-fn-2">Y. Freund &amp; R. E. Schapire (1997), <em>"A Decision-Theoretic Generalization of On-Line Learning and an Application to Boosting,"</em> J. Comput. Syst. Sci. 55(1), 119&ndash;139 &mdash; exponential-weight (Hedge) online blending across the 4-bandwidth ladder.</li>\n'
+        '<li id="eof-fn-3">O. Guyon &amp; J. R. Males (2017), <em>"Adaptive Optics Predictive Control with Empirical Orthogonal Functions (EOFs),"</em> arXiv:1707.00570.</li>\n'
+        "</ol>"
+    )
+
+
+def _build_modalwhite_section(
+    *,
+    eof_data: dict[str, object],
+    eof_md: str,
+    out_slug_dir: Path,
+    hierarchy: dict[str, object],
+    has_compute_report: bool,
+    has_modalwhite_report: bool = False,
+) -> str:
+    """Build the dedicated Closed-Loop Modal Whiteness Audit section for <slug>/eof.html."""
+    mw = eof_data.get("modalwhite")
+    mw1 = _mw_stage_dict(mw, "stage1")
+    mw2 = _mw_stage_dict(mw, "stage2")
+    has_struct = isinstance(mw1.get("tcorr_b0"), (int, float)) or isinstance(
+        mw2.get("tcorr_b0"), (int, float)
+    )
+    mw_fig = "modalwhite_summary_2x2.png"
+    has_fig = (out_slug_dir / mw_fig).is_file()
+
+    if not has_struct:
+        mw_md = extract_modalwhite_markdown(eof_md)
+        if not mw_md and not has_fig:
+            return ""
+        parts: list[str] = []
+        if mw_md:
+            mw_ctx = RenderContext(
+                out_slug_dir,
+                has_compute_report=has_compute_report,
+                is_simulation=True,
+            )
+            md_html, _ = convert_markdown_to_html(mw_md, mw_ctx, {})
+            parts.append(md_html)
+        if has_fig and mw_fig not in "\n".join(parts):
+            raw_cap = friendly_figure_caption(mw_fig)
+            cap = html.escape(raw_cap, quote=False)
+            parts.append(
+                f'<figure class="report-figure">'
+                f'<a href="{mw_fig}" class="lightbox-trigger" data-caption="{html.escape(raw_cap, quote=True)}" target="_blank" rel="noopener">'
+                f'<img src="{mw_fig}" alt="{cap}" loading="lazy"></a>'
+                f"<figcaption>{cap}</figcaption></figure>"
+            )
+        return "\n\n".join(parts)
+
+    stage_rows: list[str] = []
+    for st_lbl, st in (("Stage 1 (<code>AO3k</code>)", mw1), ("Stage 2 (<code>SCExAO</code>)", mw2)):
+        if not st or not isinstance(st.get("tcorr_b0"), (int, float)):
+            continue
+        recov_nm = float(st.get("pred_wfe_nm", 0.0) or 0.0)
+        recov_pct = float(st.get("pred_var_pct", 0.0) or 0.0)
+        b0_recov = float(st.get("b0_pred_wfe_nm", 0.0) or 0.0)
+        wu_recov = float(st.get("dm_pred_wfe_nm", 0.0) or 0.0)
+        flags = int(st.get("alert_flags", 0) or 0)
+        flag_cls = "pcg-tag-ok" if flags == 0 else "pcg-tag-warn"
+        flag_txt = html.escape(_mw_alert_label(flags), quote=False)
+        stage_rows.append(
+            "<tr>"
+            f"<td><strong>{st_lbl}</strong></td>"
+            f'<td style="text-align:right;"><code>{int(st.get("n_samples", 0)):,}</code> / <code>d={int(st.get("causal_lag", 0))}</code></td>'
+            f'<td style="text-align:right;"><code>{float(st.get("wfs_rms_nm", 0.0)):.2f}</code></td>'
+            f'<td style="text-align:right;"><strong><code>{float(st.get("tcorr_b0", 0.0)):.2f}</code></strong> <span class="muted">(all {float(st.get("tcorr_all", 0.0)):.2f}, lo20 {float(st.get("tcorr_lo20", 0.0)):.2f}, long {float(st.get("tcorr_longlag_b0", 0.0)):.2f})</span></td>'
+            f'<td style="text-align:right;"><code>{float(st.get("xmode_b0", 0.0)):.2f}</code> / <code>{float(st.get("xblk_b01", 0.0)):.2f}</code></td>'
+            f'<td style="text-align:right;"><code>{float(st.get("acf_lagd_b0", 0.0)):+.4f}</code> <span class="muted">({float(st.get("lag_drop_b0", 0.0)):.2f}&times;)</span></td>'
+            f'<td style="text-align:right;"><code>{float(st.get("wfs_dm_corr_lo20", 0.0)):+.4f}</code> / <code>{float(st.get("wfs_dm_leak_lo20", 0.0)):.2f}</code></td>'
+            f'<td style="text-align:right;"><strong><code>{recov_nm:.2f} nm</code></strong> <code>({recov_pct:.2f}%)</code> <span class="muted">B0 {b0_recov:.2f} &middot; DM-pred {wu_recov:.2f}</span></td>'
+            f'<td style="text-align:center;"><span class="{flag_cls}"><code>{flag_txt}</code></span></td>'
+            "</tr>"
+        )
+
+    fig_html = ""
+    if has_fig:
+        raw_cap = friendly_figure_caption(mw_fig)
+        cap = html.escape(raw_cap, quote=False)
+        fig_html = (
+            f'\n<figure class="report-figure">'
+            f'<a href="{mw_fig}" class="lightbox-trigger" data-caption="{html.escape(raw_cap, quote=True)}" target="_blank" rel="noopener">'
+            f'<img src="{mw_fig}" alt="{cap}" loading="lazy"></a>'
+            f"<figcaption>{cap}</figcaption></figure>"
+        )
+
+    staged_slugs = {
+        str(m.get("slug", ""))
+        for m in (hierarchy.get("all_metas") or [])
+        if isinstance(m, dict)
+    }
+    has_mw_report = (
+        "modalwhite_report" in staged_slugs
+        or (out_slug_dir.parent / "modalwhite_report" / "index.html").is_file()
+    )
+    mw_tab_ref = (
+        '<a href="modalwhite.html"><strong>Open Full Modal Whiteness Report &rarr;</strong></a> &middot; '
+        if has_modalwhite_report
+        else ""
+    )
+    mw_rep_ref = (
+        '<a href="../modalwhite_report/index.html"><strong>Modal Whiteness Technical Study</strong></a> &middot; '
+        if has_mw_report
+        else ""
+    )
+
+    return (
+        '<h2 id="closed-loop-modal-whiteness-audit">Closed-Loop Modal Whiteness Audit '
+        '(<code>cacao-fpsexec-modalwhite</code>) '
+        f'{render_section_badges(["analysis"])}</h2>\n'
+        "<p>Controller-agnostic post-latency temporal correlation (<code>tcorr_b0</code>), "
+        "parameter-free cross-mode coupling (<code>xmode_b0</code>), held-out (2-fold chronological) "
+        "predictable residual WFE, and WFS&ndash;DM leakage diagnostics. "
+        f'{mw_tab_ref}{mw_rep_ref}<a href="../algorithms/white/index.html"><code>WHITE</code> algorithm specification</a>.</p>\n'
+        '<div class="table-wrap"><table><thead><tr>'
+        "<th>Loop Stage</th>"
+        "<th><code>N</code> / <code>causal_lag</code></th>"
+        "<th>WFS RMS [nm]</th>"
+        "<th>Temporal Corr <code>tcorr_b0</code> (all / lo20 / long-lag)</th>"
+        "<th>Cross-Mode <code>xmode_b0</code> (B0 / B0&times;B1)</th>"
+        "<th><code>acf_lagd_b0</code> (Drop)</th>"
+        "<th>WFS&ndash;DM Corr / Leak</th>"
+        "<th>Predictable WFE [nm] (<code>% var</code>)</th>"
+        "<th>Alert Flags</th>"
+        f"</tr></thead><tbody>{''.join(stage_rows)}</tbody></table></div>"
+        f"{fig_html}"
     )
 
 
@@ -878,6 +1063,7 @@ def build_sim_eof_html(
     out_slug_dir: Path,
     has_compute_report: bool,
     has_pyrwfs_report: bool = False,
+    has_modalwhite_report: bool = False,
     updated_utc: str,
     dynamic_charts: dict[str, dict[str, object]] | None = None,
     eof_md: str = "",
@@ -895,15 +1081,14 @@ def build_sim_eof_html(
     validity_html = _build_validity_and_xfer_section(eof_data)
     recall_html = _build_per_regime_recall_section(eof_data)
     config_html = _build_config_and_core_metrics_table(eof_data, run_opts=run_opts)
-    mw_md = extract_modalwhite_markdown(eof_md)
-    modalwhite_html = ""
-    if mw_md:
-        mw_ctx = RenderContext(
-            out_slug_dir,
-            has_compute_report=has_compute_report,
-            is_simulation=True,
-        )
-        modalwhite_html, _ = convert_markdown_to_html(mw_md, mw_ctx, {})
+    modalwhite_html = _build_modalwhite_section(
+        eof_data=eof_data,
+        eof_md=eof_md,
+        out_slug_dir=out_slug_dir,
+        hierarchy=hierarchy,
+        has_compute_report=has_compute_report,
+        has_modalwhite_report=has_modalwhite_report,
+    )
     pf3d_html = _build_eof_pf_section(eof_pf_data)
     figs_html, used_dyn = _build_figures_section(out_slug_dir, dyn_charts=dynamic_charts)
     files_html = _build_files_section(out_slug_dir)
@@ -970,6 +1155,7 @@ def build_sim_eof_html(
         has_compute_report=has_compute_report,
         has_pyrwfs_report=has_pyrwfs_report,
         has_eof_report=True,
+        has_modalwhite_report=has_modalwhite_report,
         body_html=raw_body,
         toc_items=toc_items,
         page_scripts=tuple(page_scripts),

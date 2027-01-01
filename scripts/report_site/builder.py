@@ -70,6 +70,7 @@ from .pages import (
     build_sim_config_html,
     build_sim_eof_html,
     build_sim_how_to_run_html,
+    build_sim_modalwhite_html,
     build_sim_optical_html,
     build_sim_overview_html,
     build_sim_pyrwfs_html,
@@ -81,6 +82,7 @@ from .pages import (
     build_telemetry_files_section,
     build_topic_hub_html,
     build_turbulence_model_html,
+    extract_modalwhite_stage_map,
 )
 from .pages.fragments import CURATED_STUDY_HERO_IMAGES, safe_json_embed
 from .taxonomy import build_site_hierarchy, classify_report, load_taxonomy
@@ -766,6 +768,13 @@ def build_site(
             eof_pf_data=eof_pf_data,
         )
         has_eof = eof_regime_data is not None
+        modalwhite_data = metrics_data.get("modalwhite")
+        if not isinstance(modalwhite_data, dict) or not extract_modalwhite_stage_map(modalwhite_data):
+            mw_p = out_slug_dir / "modalwhite_stats.json"
+            mw_file = load_json_safe(mw_p) if mw_p.is_file() else None
+            if isinstance(mw_file, dict):
+                modalwhite_data = mw_file
+        has_modalwhite = bool(extract_modalwhite_stage_map(modalwhite_data))
         runtime_data = extract_runtime_explorer_data(out_slug_dir)
         runtime_summary = extract_runtime_summary(runtime_data)
         try:
@@ -791,6 +800,7 @@ def build_site(
             has_compute_report=has_compute,
             has_pyrwfs_report=has_pyrwfs,
             has_eof_report=has_eof,
+            has_modalwhite_report=has_modalwhite,
             is_simulation=True,
             known_siblings=known_siblings,
             dynamic_charts=sim_dyn_charts,
@@ -810,6 +820,7 @@ def build_site(
             "has_compute_report": has_compute,
             "has_pyrwfs_report": has_pyrwfs,
             "has_eof_report": has_eof,
+            "has_modalwhite_report": has_modalwhite,
             "has_repro_section": True,
             "badges": badges,
             "updated_utc": updated_utc,
@@ -865,6 +876,7 @@ def build_site(
             has_compute_report=has_compute,
             has_pyrwfs_report=has_pyrwfs,
             has_eof_report=has_eof,
+            has_modalwhite_report=has_modalwhite,
             updated_utc=updated_utc,
             turb_profile=turb_profile,
             selfrm_summary=selfrm_summary,
@@ -893,6 +905,7 @@ def build_site(
             has_compute_report=has_compute,
             has_pyrwfs_report=has_pyrwfs,
             has_eof_report=has_eof,
+            has_modalwhite_report=has_modalwhite,
             updated_utc=updated_utc,
             bench_opt_lookup=bench_opt_lookup,
             turb_profile=turb_profile,
@@ -913,6 +926,7 @@ def build_site(
             has_compute_report=has_compute,
             has_pyrwfs_report=has_pyrwfs,
             has_eof_report=has_eof,
+            has_modalwhite_report=has_modalwhite,
             updated_utc=updated_utc,
             turb_profile=turb_profile,
             eof_md=sections.get("eof", ""),
@@ -936,6 +950,7 @@ def build_site(
                 out_slug_dir=out_slug_dir,
                 has_compute_report=has_compute,
                 has_pyrwfs_report=has_pyrwfs,
+                has_modalwhite_report=has_modalwhite,
                 updated_utc=updated_utc,
                 dynamic_charts=sim_dyn_charts,
                 eof_md=sections.get("eof", ""),
@@ -952,11 +967,27 @@ def build_site(
                 out_slug_dir=out_slug_dir,
                 has_compute_report=has_compute,
                 has_eof_report=has_eof,
+                has_modalwhite_report=has_modalwhite,
                 updated_utc=updated_utc,
                 dynamic_charts=sim_dyn_charts,
                 wl_anim_data=wl_anim_data,
             )
             (out_slug_dir / "pyrwfs.html").write_text(pyrwfs_html, encoding="utf-8")
+
+        if has_modalwhite and isinstance(modalwhite_data, dict):
+            modalwhite_html = build_sim_modalwhite_html(
+                slug=slug,
+                title=report_title,
+                domain_id=dom_id,
+                hierarchy=hierarchy,
+                modalwhite_data=modalwhite_data,
+                out_slug_dir=out_slug_dir,
+                has_compute_report=has_compute,
+                has_pyrwfs_report=has_pyrwfs,
+                has_eof_report=has_eof,
+                updated_utc=updated_utc,
+            )
+            (out_slug_dir / "modalwhite.html").write_text(modalwhite_html, encoding="utf-8")
 
         runtime_html = build_sim_runtime_html(
             slug=slug,
@@ -969,6 +1000,7 @@ def build_site(
             has_compute_report=has_compute,
             has_pyrwfs_report=has_pyrwfs,
             has_eof_report=has_eof,
+            has_modalwhite_report=has_modalwhite,
             updated_utc=updated_utc,
         )
         (out_slug_dir / "runtime.html").write_text(runtime_html, encoding="utf-8")
@@ -989,6 +1021,7 @@ def build_site(
             has_compute_report=has_compute,
             has_pyrwfs_report=has_pyrwfs,
             has_eof_report=has_eof,
+            has_modalwhite_report=has_modalwhite,
             updated_utc=updated_utc,
             run_options=run_options,
             turb_profile=turb_profile,

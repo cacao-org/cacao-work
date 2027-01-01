@@ -54,7 +54,7 @@ def _split_h3_subsections(sec_lines: list[str]) -> tuple[list[str], list[tuple[s
 
 
 def extract_modalwhite_markdown(eof_md: str) -> str:
-    """Extract 'Closed-Loop Modal Whiteness Audit' from EOF markdown and promote to H2."""
+    """Extract 'Closed-Loop Modal Whiteness Audit' from EOF markdown and normalize to H2."""
     if not eof_md:
         return ""
     lines = eof_md.splitlines()
@@ -64,15 +64,15 @@ def extract_modalwhite_markdown(eof_md: str) -> str:
     for ln in lines:
         if FENCE_OPEN_RE.match(ln.strip()) or (in_fence and ln.strip().startswith("```")):
             in_fence = not in_fence
-        if not in_fence and ln.startswith("### "):
-            if "whiteness" in ln.lower() or "modalwhite" in ln.lower():
+        if not in_fence and (ln.startswith("### ") or ln.startswith("## ")):
+            low_h = ln.lower()
+            if "whiteness" in low_h or "modalwhite" in low_h:
                 capturing = True
-                out.append("## " + ln[4:].strip())
+                title_txt = ln[4:].strip() if ln.startswith("### ") else ln[3:].strip()
+                out.append("## " + title_txt)
                 continue
             if capturing:
                 break
-        elif not in_fence and ln.startswith("## ") and capturing:
-            break
         if capturing:
             out.append(ln)
     return "\n".join(out).strip()
@@ -154,7 +154,7 @@ def split_simulation_markdown(md_text: str) -> dict[str, str]:
             config_parts.append("\n".join(sec_lines).strip())
         elif "reproducibility" in low:
             repro_parts.append("\n".join(sec_lines).strip())
-        elif "predictive control" in low:
+        elif "predictive control" in low or "modal whiteness" in low or "modalwhite" in low or "modal residual variance" in low or "modalbudget" in low:
             eof_parts.append("\n".join(sec_lines).strip())
         elif "temporal evolution summary" in low:
             sub_pre, sub_groups = _split_h3_subsections(sec_lines)
@@ -212,7 +212,28 @@ def split_simulation_markdown(md_text: str) -> dict[str, str]:
             if len(opt_figs) > 1 and any(x.strip() for x in opt_figs[1:]):
                 optical_entries.append(("figures", opt_figs))
         else:
-            optical_entries.append((low, list(sec_lines)))
+            sub_pre, sub_groups = _split_h3_subsections(sec_lines)
+            mw_subs = [
+                (h3_t, h3_l)
+                for h3_t, h3_l in sub_groups
+                if any(
+                    k in h3_t.lower()
+                    for k in ("whiteness", "modalwhite", "modal residual variance", "modalbudget")
+                )
+            ]
+            if mw_subs:
+                kept_lines: list[str] = [sec_lines[0], *sub_pre]
+                for h3_t, h3_l in sub_groups:
+                    if any(
+                        k in h3_t.lower()
+                        for k in ("whiteness", "modalwhite", "modal residual variance", "modalbudget")
+                    ):
+                        eof_parts.append("\n".join(h3_l).strip())
+                    else:
+                        kept_lines.extend(["", *h3_l])
+                optical_entries.append((low, kept_lines))
+            else:
+                optical_entries.append((low, list(sec_lines)))
 
     # Second pass: co-locate PSF & WF summary figures into their owning sections
     optical_parts: list[str] = []

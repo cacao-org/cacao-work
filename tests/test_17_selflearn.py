@@ -4,7 +4,7 @@
 
 Validates:
   17.1  Lock-step SHM driver against `cacao-fpsexec-cacaopc-selflearn`:
-        - Confirms real `libgric` C API (`out.gric_active == 1`) and cluster saturation.
+        - Confirms real `libgric` C API (`out.atlas_active == 1`) and cluster saturation.
         - Positive control (nonlinear state-dependent dynamics): Level-1 GRIC beats Level-0
           online RLS (`oos_vr_l1_pct > 5%`, `alpha_l1 > 0.3`).
         - Null control (stationary linear-Gaussian AR): Causal OOS Stein gate prevents
@@ -308,18 +308,18 @@ def test_17_1_selflearn_lockstep_positive_null_and_toggles(shm_sandbox):
         exe, work_dir, env, wfs, ol, dm, key_mode=1, rlim=0.8, kmax=12, latency=2.0,
         shadow="OFF", save_dir=save_dir,
     )
-    assert d_pos.get("out.gric_active", 0) == 1.0, f"Expected libgric active: {d_pos}"
+    assert d_pos.get("out.atlas_active", 0) == 1.0, f"Expected libgric active: {d_pos}"
     assert d_pos.get("out.n_clusters", 0) >= 2.0, f"Expected >=2 GRIC clusters: {d_pos}"
     assert d_pos.get("out.updates", 0) >= 2000.0
-    assert d_pos.get("out.oos_vr_l1_pct", 0.0) > 5.0, f"Expected L1 gain >5%: {d_pos}"
-    assert d_pos.get("out.alpha_l1", 0.0) > 0.3, f"Expected open Stein gate: {d_pos}"
+    assert d_pos.get("out.heldout_vr_l1_pct", 0.0) > 5.0, f"Expected L1 gain >5%: {d_pos}"
+    assert d_pos.get("out.safety_gate_l1", 0.0) > 0.3, f"Expected open Stein gate: {d_pos}"
     assert np.all(np.isfinite(twk_pos))
     assert us_fr < 250.0, f"Too slow for RT AO loop: {us_fr:.1f} us/frame"
     assert (Path(save_dir) / "anchors.bin").is_file(), "Expected GRIC anchors.bin saved"
     print(
         f"\n[test_17_1] Positive control: K={int(d_pos['out.n_clusters'])} (libgric), "
-        f"L0={d_pos['out.oos_vr_l0_pct']:+.1f}%, L1/L0={d_pos['out.oos_vr_l1_pct']:+.1f}%, "
-        f"Tot={d_pos['out.oos_vr_tot_pct']:+.1f}%, speed={us_fr:.1f} us/fr"
+        f"L0={d_pos['out.heldout_vr_l0_pct']:+.1f}%, L1/L0={d_pos['out.heldout_vr_l1_pct']:+.1f}%, "
+        f"Tot={d_pos['out.heldout_vr_tot_pct']:+.1f}%, speed={us_fr:.1f} us/fr"
     )
 
     # --- B. Shadow mode check: zero tweak output while still learning ---
@@ -344,14 +344,14 @@ def test_17_1_selflearn_lockstep_positive_null_and_toggles(shm_sandbox):
         exe, work_dir, env, wfs_null, ol_null, -ol_null,
         key_mode=0, rlim=2.0, kmax=12, latency=2.0, shadow="OFF",
     )
-    assert d_null.get("out.oos_vr_l0_pct", 0.0) > 8.0, f"L0 should learn linear AR: {d_null}"
-    assert d_null.get("out.oos_vr_l1_pct", -99.0) >= -1.0, (
+    assert d_null.get("out.heldout_vr_l0_pct", 0.0) > 8.0, f"L0 should learn linear AR: {d_null}"
+    assert d_null.get("out.heldout_vr_l1_pct", -99.0) >= -1.0, (
         f"Stein gate should prevent L1 degradation on linear-Gaussian null: {d_null}"
     )
     print(
         f"[test_17_1] Linear-Gaussian null: K={int(d_null['out.n_clusters'])}, "
-        f"L0={d_null['out.oos_vr_l0_pct']:+.1f}%, L1/L0={d_null['out.oos_vr_l1_pct']:+.2f}%, "
-        f"alpha_l1={d_null['out.alpha_l1']:.2f}"
+        f"L0={d_null['out.heldout_vr_l0_pct']:+.1f}%, L1/L0={d_null['out.heldout_vr_l1_pct']:+.2f}%, "
+        f"alpha_l1={d_null['out.safety_gate_l1']:.2f}"
     )
 
 
@@ -379,15 +379,15 @@ def test_17_3_selflearn_unmod_telemetry_replay(shm_sandbox):
         exe, work_dir, env, wfs, ol, dm,
         key_mode=0, rlim=2.0, kmax=16, latency=1.3, shadow="OFF",
     )
-    assert diag.get("out.gric_active", 0) == 1.0
+    assert diag.get("out.atlas_active", 0) == 1.0
     assert diag.get("out.n_clusters", 0) >= 4.0
-    assert diag.get("out.oos_vr_l0_pct", 0.0) > 40.0
-    assert diag.get("out.oos_vr_l1_pct", 0.0) > 1.0
+    assert diag.get("out.heldout_vr_l0_pct", 0.0) > 40.0
+    assert diag.get("out.heldout_vr_l1_pct", 0.0) > 1.0
     assert np.all(np.isfinite(twk))
     print(
         f"\n[test_17_3] Real unmod PyWFS replay (M=32, 3000 fr): K={int(diag['out.n_clusters'])}, "
-        f"L0={diag['out.oos_vr_l0_pct']:+.1f}%, L1/L0={diag['out.oos_vr_l1_pct']:+.1f}%, "
-        f"Tot={diag['out.oos_vr_tot_pct']:+.1f}%, speed={us_fr:.1f} us/fr"
+        f"L0={diag['out.heldout_vr_l0_pct']:+.1f}%, L1/L0={diag['out.heldout_vr_l1_pct']:+.1f}%, "
+        f"Tot={diag['out.heldout_vr_tot_pct']:+.1f}%, speed={us_fr:.1f} us/fr"
     )
 
 
@@ -459,14 +459,14 @@ def test_17_4_selflearn_nl_pywfs_modes(shm_sandbox):
     for arr, diag, us, tag in ((twk1, d1, us1, "nl1"), (twk2, d2, us2, "nl2")):
         assert np.all(np.isfinite(arr)), f"{tag} produced non-finite tweak"
         assert diag.get("out.updates", 0) >= 2000.0
-        assert diag.get("out.oos_vr_tot_pct", 0.0) > 10.0, f"{tag} low OOS VR: {diag}"
+        assert diag.get("out.heldout_vr_tot_pct", 0.0) > 10.0, f"{tag} low OOS VR: {diag}"
         assert us < 250.0, f"{tag} too slow for RT loop: {us:.1f} us/fr"
-    assert d2["out.oos_vr_tot_pct"] >= d0["out.oos_vr_tot_pct"], (
-        f"Expected nl_mode=2 ({d2['out.oos_vr_tot_pct']:.2f}%) >= "
-        f"nl_mode=0 ({d0['out.oos_vr_tot_pct']:.2f}%)"
+    assert d2["out.heldout_vr_tot_pct"] >= d0["out.heldout_vr_tot_pct"], (
+        f"Expected nl_mode=2 ({d2['out.heldout_vr_tot_pct']:.2f}%) >= "
+        f"nl_mode=0 ({d0['out.heldout_vr_tot_pct']:.2f}%)"
     )
     print(
-        f"\n[test_17_4] nl0={d0['out.oos_vr_tot_pct']:+.2f}% ({us0:.1f} us/fr) | "
-        f"nl1={d1['out.oos_vr_tot_pct']:+.2f}% ({us1:.1f} us/fr) | "
-        f"nl2={d2['out.oos_vr_tot_pct']:+.2f}% ({us2:.1f} us/fr)"
+        f"\n[test_17_4] nl0={d0['out.heldout_vr_tot_pct']:+.2f}% ({us0:.1f} us/fr) | "
+        f"nl1={d1['out.heldout_vr_tot_pct']:+.2f}% ({us1:.1f} us/fr) | "
+        f"nl2={d2['out.heldout_vr_tot_pct']:+.2f}% ({us2:.1f} us/fr)"
     )

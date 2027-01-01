@@ -515,7 +515,7 @@ milk-fps-rm -f -q sl_{tag}
     assert int(results["stat"][".out.merges_done"]) >= 1, results["stat"]
     assert int(results["stat"][".out.n_clusters"]) <= 3, results["stat"]
     assert int(results["two_reg"][".out.n_clusters"]) >= 2, results["two_reg"]
-    assert results["two_reg"][".out.oos_vr_tot_pct"] > 5.0, results["two_reg"]
+    assert results["two_reg"][".out.heldout_vr_tot_pct"] > 5.0, results["two_reg"]
 
 
 @pytest.mark.parametrize("diff_basis", ["OFF", "ON"])
@@ -591,7 +591,7 @@ milk-fps-set -q \\
     mk_v.minsamples=512 \\
     mk_v.diagminsamples=128 \\
     mk_v.updateperiod=1 \\
-    mk_v.gram_halflife=8000 \\
+    mk_v.cov_halflife=8000 \\
     mk_v.diff_basis={diff_basis} \\
     mk_v.regime_kmax=6 \\
     mk_v.regime_rlim=0.15 \\

@@ -102,8 +102,8 @@ milk-fps-set -q \\
     {fps_name}.inDMbuff={dm_stream} \\
     {fps_name}.latency_fr={latency_fr} \\
     {fps_name}.NBwin={wfs_nm.shape[0]} \\
-    {fps_name}.K_lags=16 \\
-    {fps_name}.P_recov=8 \\
+    {fps_name}.corr_lags=16 \\
+    {fps_name}.pred_order=8 \\
     {fps_name}.blocksize={blocksize} \\
     {fps_name}.procinfo.triggermode=0 \\
     {fps_name}.procinfo.loopcntMax=1
@@ -114,12 +114,12 @@ milk-fps-rm -f -q {fps_name}
 """
     txt = _run(cmd, env, work_dir)
     info = _parse_fps_info(txt)
-    assert ".out.Q_vw_b0" in info, f"Failed to parse milk-fps-info:\n{txt}"
+    assert ".out.tcorr_b0" in info, f"Failed to parse milk-fps-info:\n{txt}"
     return info
 
 
 def test_modalwhite_synthetic_null_and_pathologies(shm_sandbox):
-    """Verify Bartlett MA(d-1) null, lag, Nyquist ringing, cross-mode wind, and WFS-DM alerts."""
+    """Verify MA(d-1) null, lag, Nyquist ringing, cross-mode wind, and WFS-DM leakage alerts."""
     _shm_dir, work_dir, env = shm_sandbox
     rng = np.random.default_rng(42)
     n, m = 2048, 64
@@ -131,11 +131,11 @@ def test_modalwhite_synthetic_null_and_pathologies(shm_sandbox):
     ma2 = eps[2 : n + 2] + eps[1 : n + 1] + eps[0:n]
     out_null = _run_modalwhite_once(ma2, None, work_dir, env, "null", latency_fr=2.5, blocksize=32)
 
-    assert int(out_null[".out.d_ceil"]) == 3
-    assert 0.65 <= out_null[".out.Q_vw_b0"] <= 1.45, f"Unexpected null Q_vw_b0: {out_null}"
-    assert 0.75 <= out_null[".out.Q_xmode_b0"] <= 1.35, f"Unexpected null Q_xmode: {out_null}"
-    assert out_null[".out.cliff_ratio_b0"] > 5.0
-    assert out_null[".out.recov_var_pct"] < 2.0
+    assert int(out_null[".out.causal_lag"]) == 3
+    assert 0.65 <= out_null[".out.tcorr_b0"] <= 1.45, f"Unexpected null tcorr_b0: {out_null}"
+    assert 0.75 <= out_null[".out.xmode_b0"] <= 1.35, f"Unexpected null xmode_b0: {out_null}"
+    assert out_null[".out.lag_drop_b0"] > 5.0
+    assert out_null[".out.pred_var_pct"] < 2.0
     assert int(out_null[".out.alert_flags"]) == 0
 
     # 2. Under-corrected AR(1) lag + WFS-DM negative correlation (flags 0x1 | 0x8)
@@ -145,12 +145,12 @@ def test_modalwhite_synthetic_null_and_pathologies(shm_sandbox):
         ar1[t] = 0.85 * ar1[t - 1] + z[t]
     dm_corr = -ar1.copy()
     out_lag = _run_modalwhite_once(ar1, dm_corr, work_dir, env, "lag", latency_fr=2.5, blocksize=32)
-    assert out_lag[".out.rho_d_b0"] > 0.50
-    # Theoretical Bartlett Q for AR(1) a=0.85, N=2048, d=3, K=16 is ~49.0
-    assert out_lag[".out.Q_vw_b0"] > 35.0
-    assert out_lag[".out.recov_var_pct"] > 20.0
-    assert out_lag[".out.rwu_d_lo20"] < -0.45
-    assert out_lag[".out.Q_wu_lo20"] > 20.0
+    assert out_lag[".out.acf_lagd_b0"] > 0.50
+    # Theoretical normalized correlation score for AR(1) a=0.85, N=2048, d=3, K=16 is ~49.0
+    assert out_lag[".out.tcorr_b0"] > 35.0
+    assert out_lag[".out.pred_var_pct"] > 20.0
+    assert out_lag[".out.wfs_dm_corr_lo20"] < -0.45
+    assert out_lag[".out.wfs_dm_leak_lo20"] > 20.0
     assert (int(out_lag[".out.alert_flags"]) & 0x9) == 0x9
 
     # 3. Period-2 Nyquist ringing / optical-gain overshoot (flag 0x2)
@@ -159,7 +159,7 @@ def test_modalwhite_synthetic_null_and_pathologies(shm_sandbox):
     for t in range(1, n):
         ring[t] = -0.65 * ring[t - 1] + z2[t]
     out_ring = _run_modalwhite_once(ring, None, work_dir, env, "ring", latency_fr=2.5, blocksize=32)
-    assert out_ring[".out.rho_d_b0"] < -0.15
+    assert out_ring[".out.acf_lagd_b0"] < -0.15
     assert (int(out_ring[".out.alert_flags"]) & 0x2) == 0x2
 
     # 4. Cross-mode frozen-flow coupling missed by diagonal whiteness (flag 0x4)
@@ -167,8 +167,8 @@ def test_modalwhite_synthetic_null_and_pathologies(shm_sandbox):
     for j in range(1, 32):
         xmode[3:, j] = 0.7 * xmode[3:, j] + 0.7 * xmode[:-3, j - 1]
     out_xm = _run_modalwhite_once(xmode, None, work_dir, env, "xm", latency_fr=2.5, blocksize=32)
-    assert out_xm[".out.Q_vw_b0"] < 3.0
-    assert out_xm[".out.Q_xmode_b0"] > 4.0
+    assert out_xm[".out.tcorr_b0"] < 3.0
+    assert out_xm[".out.xmode_b0"] > 4.0
     assert (int(out_xm[".out.alert_flags"]) & 0x4) == 0x4
 
 

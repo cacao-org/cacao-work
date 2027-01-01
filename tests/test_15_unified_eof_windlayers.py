@@ -248,8 +248,8 @@ milk-fps-set -q \\
     mk_{mode_tag}.diagminsamples=128 \\
     mk_{mode_tag}.minsamples=256 \\
     mk_{mode_tag}.updateperiod=1 \\
-    mk_{mode_tag}.reglambda=0.08 \\
-    mk_{mode_tag}.zoh_ridge={zoh_flag} \\
+    mk_{mode_tag}.reg_damping=0.08 \\
+    mk_{mode_tag}.zoh_prior={zoh_flag} \\
     mk_{mode_tag}.loopgain=1.0 \\
     mk_{mode_tag}.procinfo.triggermode=3 \\
     mk_{mode_tag}.procinfo.triggersname=ol_zoh_{mode_tag} \\
@@ -309,10 +309,10 @@ milk-fps-rm -f -q mk_{mode_tag}
         )
 
     configs = {
-        "slide": "gram_halflife=0 regime_kmax=0",
-        "pool": "gram_halflife=1000000 regime_kmax=0",
+        "slide": "cov_halflife=0 regime_kmax=0",
+        "pool": "cov_halflife=1000000 regime_kmax=0",
         "regime": (
-            "gram_halflife=1000000 regime_kmax=4 regime_kappa=0.05 "
+            "cov_halflife=1000000 regime_kmax=4 regime_kappa=0.05 "
             "regime_bw=1.5 regime_rlim=2.0 regime_in=reg_vec"
         ),
     }
@@ -337,7 +337,7 @@ milk-fps-set -q \\
     mk_{tag}.diagminsamples=256 \\
     mk_{tag}.minsamples=1024 \\
     mk_{tag}.updateperiod=1 \\
-    mk_{tag}.reglambda=1e-4 \\
+    mk_{tag}.reg_damping=1e-4 \\
     mk_{tag}.maxnorm2=8.0 \\
     mk_{tag}.loopgain=1.0 \\
     {extra_set} \\
@@ -517,8 +517,8 @@ milk-fps-set -q \\
     mk_{tag}.diagminsamples=128 \\
     mk_{tag}.minsamples=256 \\
     mk_{tag}.updateperiod=1 \\
-    mk_{tag}.reglambda=1e-4 \\
-    mk_{tag}.gram_halflife=4096 \\
+    mk_{tag}.reg_damping=1e-4 \\
+    mk_{tag}.cov_halflife=4096 \\
     mk_{tag}.loopgain=1.0 \\
     {phys_args} \\
     mk_{tag}.procinfo.triggermode=3 \\
@@ -631,7 +631,7 @@ milk-fps-set -q \\
     mk_{tag}.diagminsamples=256 \\
     mk_{tag}.minsamples=2048 \\
     mk_{tag}.updateperiod=1 \\
-    mk_{tag}.reglambda=1e-4 \\
+    mk_{tag}.reg_damping=1e-4 \\
     mk_{tag}.maxnorm2=8.0 \\
     mk_{tag}.loopgain=1.0 \\
     {k_set} \\
@@ -679,8 +679,8 @@ milk-fps-set -q \\
     mw_{tag}.inDMbuff=none \\
     mw_{tag}.latency_fr=2.0 \\
     mw_{tag}.NBwin={del_err[tag].shape[0]} \\
-    mw_{tag}.K_lags=12 \\
-    mw_{tag}.P_recov=8 \\
+    mw_{tag}.corr_lags=12 \\
+    mw_{tag}.pred_order=8 \\
     mw_{tag}.blocksize={b_sz} \\
     mw_{tag}.procinfo.triggermode=0 \\
     mw_{tag}.procinfo.loopcntMax=1
@@ -691,12 +691,12 @@ milk-fps-rm -f -q mw_{tag}
 """
         mw_q[tag] = _parse_fps_info(_run(cmd_mw, env, work_dir))
 
-    assert mw_q["fx"][".out.Q_vw_b0"] < mw_q["delay"][".out.Q_vw_b0"] * 0.35, mw_q
-    assert mw_q["fx"][".out.recov_var_pct"] < mw_q["delay"][".out.recov_var_pct"], mw_q
-    assert mw_q["fx"][".out.recov_var_pct"] < 5.0, mw_q
+    assert mw_q["fx"][".out.tcorr_b0"] < mw_q["delay"][".out.tcorr_b0"] * 0.35, mw_q
+    assert mw_q["fx"][".out.pred_var_pct"] < mw_q["delay"][".out.pred_var_pct"], mw_q
+    assert mw_q["fx"][".out.pred_var_pct"] < 5.0, mw_q
     print(f"[TP-5.4] del_rms={del_rms} zoh={zoh_rms:.4f} | "
           f"fx_oos_vr={res_fx['fx']['.out.var_red_oos_pct']:.1f}% | "
-          f"Q_vw delay={mw_q['delay']['.out.Q_vw_b0']:.1f} -> fx={mw_q['fx']['.out.Q_vw_b0']:.2f}")
+          f"tcorr_b0 delay={mw_q['delay']['.out.tcorr_b0']:.1f} -> fx={mw_q['fx']['.out.tcorr_b0']:.2f}")
 
 
 def test_55_mkeofpf_real_ao3k_20s_psol_telemetry(repo_root, shm_sandbox):
@@ -768,8 +768,8 @@ milk-fps-set -q \\
     mk_{tag}.diagminsamples=256 \\
     mk_{tag}.minsamples=1024 \\
     mk_{tag}.updateperiod=1 \\
-    mk_{tag}.reglambda=1e-4 \\
-    mk_{tag}.zoh_ridge=ON \\
+    mk_{tag}.reg_damping=1e-4 \\
+    mk_{tag}.zoh_prior=ON \\
     mk_{tag}.loopgain=1.0 \\
     {p_args} \\
     mk_{tag}.procinfo.triggermode=3 \\
@@ -858,9 +858,9 @@ milk-fps-set -q \\
     mk_{tag}.diagminsamples=256 \\
     mk_{tag}.minsamples=2000 \\
     mk_{tag}.updateperiod=1 \\
-    mk_{tag}.reglambda=0.05 \\
+    mk_{tag}.reg_damping=0.05 \\
     mk_{tag}.maxnorm2=1.35 \\
-    mk_{tag}.zoh_ridge=ON \\
+    mk_{tag}.zoh_prior=ON \\
     mk_{tag}.diff_nmode={diff_n} \\
     mk_{tag}.diff_order={p_diff} \\
     mk_{tag}.diff_reg=0.005 \\
@@ -962,17 +962,17 @@ def test_57_mkeofpf_multiregime_wl_switch_preservation_and_stage2_summary(shm_sa
     cases = {
         "stg1_reg": (
             f"dmmodes={dmmodes_path} wl_layers=wl57_shm n_prior=256 "
-            f"gram_halflife=60000 regime_kmax=8 regime_kappa=0.03 regime_bw=2.5 regime_rlim=3.0 "
+            f"cov_halflife=60000 regime_kmax=8 regime_kappa=0.03 regime_bw=2.5 regime_rlim=3.0 "
             f"wl_switch_decay=0.20 diff_nmode=4 diff_order=8"
         ),
         "stg2_reg": (
             "wl_layers=wl57_shm n_prior=0 "
-            "gram_halflife=60000 regime_kmax=8 regime_kappa=0.03 regime_bw=2.5 regime_rlim=3.0 "
+            "cov_halflife=60000 regime_kmax=8 regime_kappa=0.03 regime_bw=2.5 regime_rlim=3.0 "
             "wl_switch_decay=0.20 diff_nmode=0"
         ),
         "mem_only": (
             "wl_layers=wl57_shm n_prior=0 "
-            "gram_halflife=60000 regime_kmax=0 wl_switch_decay=0.20 diff_nmode=0"
+            "cov_halflife=60000 regime_kmax=0 wl_switch_decay=0.20 diff_nmode=0"
         ),
     }
 
@@ -1004,9 +1004,9 @@ milk-fps-set -q \\
     mk57_{tag}.diagminsamples=128 \\
     mk57_{tag}.minsamples=512 \\
     mk57_{tag}.updateperiod=1 \\
-    mk57_{tag}.reglambda=1e-4 \\
+    mk57_{tag}.reg_damping=1e-4 \\
     mk57_{tag}.maxnorm2=4.0 \\
-    mk57_{tag}.zoh_ridge=ON \\
+    mk57_{tag}.zoh_prior=ON \\
     mk57_{tag}.pup_diam=8.0 \\
     mk57_{tag}.dm_dx={8.0 / nx:.6f} \\
     mk57_{tag}.frate_hz={frate} \\
@@ -1102,8 +1102,8 @@ milk-fps-set -q \\
     mk58_a.diagminsamples=128 \\
     mk58_a.minsamples=256 \\
     mk58_a.updateperiod=1 \\
-    mk58_a.reglambda=1e-4 \\
-    mk58_a.zoh_ridge=ON \\
+    mk58_a.reg_damping=1e-4 \\
+    mk58_a.zoh_prior=ON \\
     mk58_a.dmmodes={dmmodes_path} \\
     mk58_a.wl_layers=wl58_a \\
     mk58_a.pup_diam=8.0 \\
@@ -1169,8 +1169,8 @@ milk-fps-set -q \\
     mk58_{tag}.diagminsamples=128 \\
     mk58_{tag}.minsamples=256 \\
     mk58_{tag}.updateperiod=1 \\
-    mk58_{tag}.reglambda=1e-4 \\
-    mk58_{tag}.gram_halflife=4096 \\
+    mk58_{tag}.reg_damping=1e-4 \\
+    mk58_{tag}.cov_halflife=4096 \\
     mk58_{tag}.dmmodes={dmmodes_path} \\
     mk58_{tag}.wl_layers=wl58_b_{tag} \\
     mk58_{tag}.pup_diam=8.0 \\
@@ -1179,7 +1179,7 @@ milk-fps-set -q \\
     mk58_{tag}.n_prior=8192 \\
     mk58_{tag}.wl_switch_decay=0.05 \\
     mk58_{tag}.loopgain=1.0 \\
-    mk58_{tag}.oos_guard={guard_str} \\
+    mk58_{tag}.heldout_guard={guard_str} \\
     mk58_{tag}.procinfo.triggermode=3 \\
     mk58_{tag}.procinfo.triggersname=ol58_b_{tag} \\
     mk58_{tag}.procinfo.loopcntMax=-1
@@ -1269,8 +1269,8 @@ milk-fps-set -q \\
     mk59_a.diagminsamples=128 \\
     mk59_a.minsamples=512 \\
     mk59_a.updateperiod=1 \\
-    mk59_a.reglambda=0.04 \\
-    mk59_a.zoh_ridge=ON \\
+    mk59_a.reg_damping=0.04 \\
+    mk59_a.zoh_prior=ON \\
     mk59_a.diff_basis=ON \\
     mk59_a.diff_nmode=16 \\
     mk59_a.diff_order=0 \\
@@ -1345,7 +1345,7 @@ milk-fps-set -q \\
     mk59_b.diagminsamples=128 \\
     mk59_b.minsamples=256 \\
     mk59_b.updateperiod=1 \\
-    mk59_b.reglambda=0.01 \\
+    mk59_b.reg_damping=0.01 \\
     mk59_b.diff_basis=ON \\
     mk59_b.dmmodes={dmmodes_p} \\
     mk59_b.wl_layers=wl59_b \\

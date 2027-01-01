@@ -2565,14 +2565,14 @@ def test_predictive_control_guide_and_cacao_fps_reference(
         assert f'id="{sec_id}"' in pc_html, f"Missing section #{sec_id}"
     assert "mermaid" in pc_html
     assert 'href="../reference/index.html#opt-fps-cacao-mkarpf-pforder"' in pc_html
-    assert 'href="../reference/index.html#opt-fps-cacao-mkeofpf-zoh_ridge"' in pc_html
+    assert 'href="../reference/index.html#opt-fps-cacao-mkeofpf-zoh_prior"' in pc_html
     assert 'href="../reference/index.html#opt-fps-cacao-selflearn-shadow"' in pc_html
     assert 'href="../reference/index.html#opt-fps-cacao-modalwhite-out-alert_flags"' in pc_html
 
     # Verify Options Reference includes cacao package tab & introspected FPS anchors
     ref_html = (pub / "reference" / "index.html").read_text(encoding="utf-8")
     assert 'data-ref-pkg="cacao"' in ref_html
-    assert 'id="opt-fps-cacao-mkeofpf-zoh_ridge"' in ref_html
+    assert 'id="opt-fps-cacao-mkeofpf-zoh_prior"' in ref_html
     assert 'id="opt-fps-cacao-selflearn-inbasepf"' in ref_html
     assert 'id="opt-fps-cacao-modalfilter-pf-mixcoeff"' in ref_html
 
@@ -5769,7 +5769,7 @@ def test_selfrm_extractor_viewer_pages_matrix_and_algo_showcase(
 
     # index.html (Overview): KPI card + Visual Preview link
     ov_html = (sim_pub / "index.html").read_text(encoding="utf-8")
-    assert "selfRM g_opt (S1/S2)" in ov_html
+    assert "On-Sky Optical Gain (S1/S2)" in ov_html
     assert "optical.html#selfrm-analysis" in ov_html
     assert "selfrm_summary_2x4.png" in ov_html
 
@@ -5879,7 +5879,7 @@ def test_selfrm_stage1_only_and_upstream_ao_report(
     opt_html = (site_dir / "public" / "ao3k_stage1" / "optical.html").read_text(encoding="utf-8")
     assert 'id="selfrm-analysis"' in opt_html
     ov_html = (site_dir / "public" / "ao3k_stage1" / "index.html").read_text(encoding="utf-8")
-    assert "selfRM g_opt (S1/S2)" in ov_html
+    assert "On-Sky Optical Gain (S1/S2)" in ov_html
 
 
 def test_selfrm_asymmetric_zsize_cal10_sky26_and_zero_residual(
@@ -6223,6 +6223,249 @@ def test_observatory_redesign_nav_lab_bench_wipe_playgrounds_and_glossary(
     assert (pub / "assets" / "js" / "ao_glossary.js").is_file()
     assert (pub / "assets" / "js" / "redesign_ui.js").is_file()
     assert (pub / "assets" / "js" / "guide_playgrounds.js").is_file()
+
+
+def test_modalwhite_eof_wiring_plots_and_standalone_report(
+    repo_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify nested modalwhite_stats.json schema, optical->eof routing, 2x2 plot, and modalwhite_report wiring."""
+    sim_dir = tmp_path / "sim_mwhite"
+    _create_synthetic_report(sim_dir)
+
+    mw_stats = {
+        "enabled": True,
+        "stages": {
+            "stage1": {
+                "stage": 1,
+                "latency_fr": 2.503,
+                "n_samples": 4096,
+                "causal_lag": 3,
+                "wfs_rms_nm": 14.19,
+                "pred_wfe_nm": 2.58,
+                "pred_var_pct": 3.30,
+                "b0_pred_wfe_nm": 1.07,
+                "tcorr_all": 12.38,
+                "tcorr_b0": 25.27,
+                "tcorr_lo20": 32.91,
+                "tcorr_longlag_b0": 18.14,
+                "xmode_b0": 1.48,
+                "xblk_b01": 1.23,
+                "acf_lagd_b0": -0.0427,
+                "lag_drop_b0": 1.10,
+                "wfs_dm_corr_lo20": -0.0772,
+                "wfs_dm_leak_lo20": 41.01,
+                "dm_pred_wfe_nm": 2.14,
+                "alert_flags": 0,
+            },
+            "stage2": {
+                "stage": 2,
+                "latency_fr": 2.099,
+                "n_samples": 4096,
+                "causal_lag": 3,
+                "wfs_rms_nm": 10.62,
+                "pred_wfe_nm": 0.35,
+                "pred_var_pct": 0.11,
+                "b0_pred_wfe_nm": 0.17,
+                "tcorr_all": 2.73,
+                "tcorr_b0": 4.10,
+                "tcorr_lo20": 4.82,
+                "tcorr_longlag_b0": 2.14,
+                "xmode_b0": 1.22,
+                "xblk_b01": 1.39,
+                "acf_lagd_b0": 0.0281,
+                "lag_drop_b0": 1.74,
+                "wfs_dm_corr_lo20": 0.0599,
+                "wfs_dm_leak_lo20": 23.00,
+                "dm_pred_wfe_nm": 0.87,
+                "alert_flags": 0,
+            },
+        },
+    }
+    (sim_dir / "modalwhite_stats.json").write_text(json.dumps(mw_stats, indent=2) + "\n", encoding="utf-8")
+    (sim_dir / "modalwhite_stg1_info.txt").write_text("mw-1 info\n", encoding="utf-8")
+    (sim_dir / "modalwhite_stg2_info.txt").write_text("mw-2 info\n", encoding="utf-8")
+    (sim_dir / "ao3k_scexao_metrics.json").write_text(
+        json.dumps(
+            {
+                "star_and_atmosphere": {"seeing_arcsec_500nm": 0.8, "physical_time_s": 30.0},
+                "predictive_control": {
+                    "enabled": True,
+                    "pf_mode": "eof",
+                    "pf_blocksize": 32,
+                    "pf_order": 24,
+                    "stage1": {"loop_rate_hz": 1000.0, "var_red_pct": 29.4, "var_red_oos_pct": 62.6, "rms_pred_oos": 0.12, "overfit_ratio": 0.705, "timeout_cnt": 1},
+                    "stage2": {"loop_rate_hz": 2000.0, "var_red_pct": 40.6, "var_red_oos_pct": 49.5, "rms_pred_oos": 0.05, "overfit_ratio": 0.866, "timeout_cnt": 2},
+                },
+                "modalwhite": mw_stats,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    # Render actual scalar-fallback modalwhite_summary_2x2.png via cacaosim ao_report
+    cacaosim_scripts = repo_root.parent / "cacaosim" / "scripts"
+    if str(cacaosim_scripts) not in sys.path:
+        sys.path.insert(0, str(cacaosim_scripts))
+    from ao_report.modalwhite_plots import plot_modalwhite_summary
+
+    png_out = plot_modalwhite_summary(str(sim_dir), {"modalwhite": mw_stats, "predictive_control": {"pf_blocksize": 32, "pf_order": 24}})
+    assert png_out is not None and Path(png_out).is_file() and Path(png_out).stat().st_size > 10_000
+
+    # Place ### Closed-Loop Modal Whiteness Audit under Nonlinear Fourier PyWFS Reconstructor
+    # (regression test for historical REPORT.md section ordering)
+    (sim_dir / "REPORT.md").write_text(
+        "\n".join(
+            [
+                "# Modal Whiteness Routing Regression Sim",
+                "",
+                "## Long-Exposure PSF Summary",
+                "",
+                "| Band | Strehl |",
+                "| :--- | ---: |",
+                "| H | 91.0% |",
+                "",
+                "## PSOL Predictive Control Performance (`Block-EOF(B=32, P=24)`)",
+                "",
+                "| Stage | Var Red |",
+                "| :--- | ---: |",
+                "| Stage 1 | 62.6% |",
+                "",
+                "## Nonlinear Fourier PyWFS Reconstructor (`Cal-FFT-GN`)",
+                "",
+                "| Stage | chi2 |",
+                "| :--- | ---: |",
+                "| Stage 1 | 0.94 |",
+                "",
+                "### Closed-Loop Modal Whiteness Audit (`cacao-fpsexec-modalwhite`)",
+                "",
+                "| Stage | `Q_vw_b0` |",
+                "| :--- | ---: |",
+                "| Stage 1 | `25.27` |",
+                "| Stage 2 | `4.10` |",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    # Create a minimal standalone modalwhite_report study directory
+    mw_rep = tmp_path / "modalwhite_report"
+    mw_rep.mkdir(parents=True, exist_ok=True)
+    (mw_rep / "fig1_ma_d1_cliff.png").write_bytes(Path(png_out).read_bytes())
+    (mw_rep / "study_meta.json").write_text(
+        json.dumps(
+            {
+                "report_type": "tech_report",
+                "domain": "calibration-sysid",
+                "subtopic": "optical-gain",
+                "topic": "Closed-Loop Residual Whiteness, Predictability & Plant-Mismatch Diagnostics (modalwhite)",
+                "nav_label": "Modal Whiteness (modalwhite)",
+                "summary": "Standalone modalwhite technical report test fixture.",
+                "badges": ["FEATURED STUDY", "MA(d-1) Null: 1.012"],
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (mw_rep / "REPORT.md").write_text(
+        "# Closed-Loop Residual Whiteness (`modalwhite`)\n\n![MA Cliff](fig1_ma_d1_cliff.png)\n",
+        encoding="utf-8",
+    )
+
+    site_dir = tmp_path / "web_mwhite"
+    script = repo_root / "scripts" / "build-ao-web-report.py"
+    for rdir, slug in ((mw_rep, "modalwhite_report"), (sim_dir, "sim_mwhite")):
+        res = subprocess.run(
+            [sys.executable, str(script), "--report-dir", str(rdir), "--site-dir", str(site_dir), "--slug", slug],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, res.stderr + res.stdout
+
+    pub = site_dir / "public"
+    ov_html = (pub / "sim_mwhite" / "index.html").read_text(encoding="utf-8")
+    opt_html = (pub / "sim_mwhite" / "optical.html").read_text(encoding="utf-8")
+    eof_html = (pub / "sim_mwhite" / "eof.html").read_text(encoding="utf-8")
+    mw_html = (pub / "sim_mwhite" / "modalwhite.html").read_text(encoding="utf-8")
+    white_algo_html = (pub / "algorithms" / "white" / "index.html").read_text(encoding="utf-8")
+    pc_guide_html = (pub / "predictive-control" / "index.html").read_text(encoding="utf-8")
+    topic_html = (pub / "topics" / "calibration-sysid" / "index.html").read_text(encoding="utf-8")
+    sims_html = (pub / "simulations" / "index.html").read_text(encoding="utf-8")
+
+    # 1. optical.html does NOT receive the misplaced whiteness table or figure, but crosslinks to modalwhite.html
+    assert "Closed-Loop Modal Whiteness Audit" not in opt_html
+    assert "modalwhite_summary_2x2.png" not in opt_html
+    assert "Nonlinear Fourier PyWFS Reconstructor" in opt_html
+    assert 'href="modalwhite.html"' in opt_html
+
+    # 2. Dedicated per-simulation modalwhite.html report page is generated and wired across tabs/overview/catalog
+    assert (pub / "sim_mwhite" / "modalwhite.html").is_file()
+    assert 'href="modalwhite.html"' in ov_html
+    assert "Open Modal Whiteness" in ov_html
+    assert 'href="../sim_mwhite/modalwhite.html"' in sims_html
+    assert "Modal Whiteness Report" in mw_html
+    assert "Predictable Residual WFE" in mw_html
+    assert "Temporal Correlation (B0)" in mw_html
+    assert "Temporal Correlation Score" in mw_html
+    assert "Cross-Mode Coupling Score" in mw_html
+    assert "WFS&ndash;DM Leakage Score" in mw_html
+    assert 'id="fn-1"' in mw_html and "Ljung" in mw_html
+    assert 'id="fn-2"' in mw_html and "Bartlett" in mw_html
+    assert 'id="fn-3"' in mw_html and "Isserlis" in mw_html
+    assert "Bartlett-corrected Ljung" not in mw_html
+    assert "Bartlett Q_vw" not in mw_html
+    assert "Supervisory Alert Gate Audit" in mw_html
+    assert "25.27" in mw_html
+    assert "4.10" in mw_html
+    assert "CLEAN" in mw_html
+    assert "modalwhite_summary_2x2.png" in mw_html
+    assert "mw-1 info" in mw_html
+    assert "../modalwhite_report/index.html" in mw_html
+
+    # 3. eof.html renders KPI card, populated core-metrics row, summary table, 2x2 plot & modalwhite.html link
+    assert "Modal Whiteness (Stg1 / Stg2)" in eof_html
+    assert "tcorr 25.3 / 4.1" in eof_html
+    assert "tcorr=25.27" in eof_html
+    assert "tcorr=4.10" in eof_html
+    assert "closed-loop-modal-whiteness-audit" in eof_html
+    assert "modalwhite_summary_2x2.png" in eof_html
+    assert 'href="modalwhite.html"' in eof_html
+    assert "../modalwhite_report/index.html" in eof_html
+    assert "modalwhite_stg1_info.txt" in eof_html
+
+    # 4. Standalone modalwhite_report is staged and cross-linked across catalog & guides
+    assert (pub / "modalwhite_report" / "index.html").is_file()
+    assert "../../modalwhite_report/index.html" in white_algo_html
+    assert "../modalwhite_report/index.html" in pc_guide_html
+    assert "../../modalwhite_report/index.html" in topic_html
+
+    # 5. Zero broken local links across all pages including modalwhite.html
+    from html.parser import HTMLParser
+
+    class _MWLinkCheck(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.refs: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            for k, v in attrs:
+                if k in ("href", "src") and v:
+                    self.refs.append(v)
+
+    for hp in sorted(pub.rglob("*.html")):
+        lc = _MWLinkCheck()
+        lc.feed(hp.read_text(encoding="utf-8"))
+        for ref in lc.refs:
+            if ref.startswith(("http://", "https://", "#", "data:", "javascript:", "mailto:")):
+                continue
+            rel = ref.split("#", 1)[0].split("?", 1)[0]
+            if rel:
+                assert (hp.parent / rel).resolve().exists(), f"Broken {ref!r} in {hp}"
+
 
 
 

@@ -18,6 +18,8 @@ class RenderContext:
         *,
         has_pyrwfs_report: bool = False,
         has_eof_report: bool = False,
+        has_modalwhite_report: bool = False,
+        has_modalbudget_report: bool = False,
         is_simulation: bool = True,
         known_siblings: set[str] | None = None,
         dynamic_charts: dict[str, dict[str, object]] | None = None,
@@ -26,6 +28,8 @@ class RenderContext:
         self.has_compute_report = has_compute_report
         self.has_pyrwfs_report = has_pyrwfs_report
         self.has_eof_report = has_eof_report
+        self.has_modalwhite_report = has_modalwhite_report
+        self.has_modalbudget_report = has_modalbudget_report
         self.is_simulation = is_simulation
         self.known_siblings = known_siblings or set()
         self.dynamic_charts: dict[str, dict[str, object]] = dict(dynamic_charts or {})
@@ -53,6 +57,8 @@ class RenderContext:
             "optical.html",
             "eof.html",
             "pyrwfs.html",
+            "modalwhite.html",
+            "modalbudget.html",
             "runtime.html",
             "how_to_run.html",
             "compute_report.html",
@@ -65,6 +71,10 @@ class RenderContext:
                 return final_url, False, self.has_pyrwfs_report
             if mapped == "eof.html":
                 return final_url, False, self.has_eof_report
+            if mapped == "modalwhite.html":
+                return final_url, False, self.has_modalwhite_report
+            if mapped == "modalbudget.html":
+                return final_url, False, self.has_modalbudget_report
             if not self.is_simulation and mapped != "index.html":
                 return final_url, False, False
             return final_url, False, True

@@ -231,10 +231,10 @@ done
 dump_diag() {
     local u="$1" out="$2"
     milk-script -q -e <<MS > "${out}"
-@get nc="f.${u}.out.n_clusters" ga="f.${u}.out.gric_active" \
-     a0="f.${u}.out.alpha_l0" a1="f.${u}.out.alpha_l1" \
-     vr0="f.${u}.out.oos_vr_l0_pct" vr1="f.${u}.out.oos_vr_l1_pct" \
-     vrt="f.${u}.out.oos_vr_tot_pct" ol="f.${u}.out.outliers"
+@get nc="f.${u}.out.n_clusters" ga="f.${u}.out.atlas_active" \
+     a0="f.${u}.out.safety_gate_l0" a1="f.${u}.out.safety_gate_l1" \
+     vr0="f.${u}.out.heldout_vr_l0_pct" vr1="f.${u}.out.heldout_vr_l1_pct" \
+     vrt="f.${u}.out.heldout_vr_tot_pct" ol="f.${u}.out.outliers"
 printf '{"gric_active":%s,"n_clusters":%s,"alpha_l0":%s,"alpha_l1":%s,' \
     "\${ga:-0}" "\${nc:-0}" "\${a0:-0}" "\${a1:-0}"
 printf '"oos_vr_l0_pct":%s,"oos_vr_l1_pct":%s,"oos_vr_tot_pct":%s,"outliers":%s}\n' \

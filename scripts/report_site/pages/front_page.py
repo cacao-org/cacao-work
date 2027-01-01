@@ -603,10 +603,10 @@ def build_front_page_html(hierarchy: dict[str, object]) -> str:
         "&amp; live closed-loop |RTF(f)| Bode playground.</p></div>"
         '<span class="subpage-cta">Open Predictive Control Guide &rarr;</span></a>'
         '<a class="subpage-card" href="./cal-fft-gn/index.html">'
-        '<div><h3>Cal-FFT-GN PyWFS Guide + Lab</h3>'
+        '<div><h3>Nonlinear Fourier PyWFS Guide (<code>Cal-FFT-GN</code>) + Lab</h3>'
         "<p>Nonlinear 2D-FFT Gauss-Newton reconstructor (DEFAULT across all 4 presets), "
-        "R_null conditioning &amp; interactive optical-gain playground.</p></div>"
-        '<span class="subpage-cta">Open Cal-FFT-GN Guide &rarr;</span></a>'
+        "null-space regularization &amp; interactive optical-gain playground.</p></div>"
+        '<span class="subpage-cta">Open Nonlinear PyWFS Guide &rarr;</span></a>'
         '<a class="subpage-card" href="./turbulence/index.html">'
         '<div><h3>Maunakea Turbulence Model</h3>'
         "<p>7-layer Cn&sup2; atmosphere, non-stationary wind meandering, 45 nm vibrations, "

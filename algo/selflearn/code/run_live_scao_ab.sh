@@ -102,11 +102,11 @@ dump_sl_diag() {
     local outf="$2"
     milk-script -q -e <<MS > "${outf}"
 @get fr="f.${uname}.out.frames" up="f.${uname}.out.updates" ol="f.${uname}.out.outliers" \
-     ga="f.${uname}.out.gric_active" nc="f.${uname}.out.n_clusters" \
+     ga="f.${uname}.out.atlas_active" nc="f.${uname}.out.n_clusters" \
      cid="f.${uname}.out.last_cid" dst="f.${uname}.out.last_dist" \
-     a0="f.${uname}.out.alpha_l0" a1="f.${uname}.out.alpha_l1" \
-     vr0="f.${uname}.out.oos_vr_l0_pct" vr1="f.${uname}.out.oos_vr_l1_pct" \
-     vrt="f.${uname}.out.oos_vr_tot_pct" tr="f.${uname}.out.tweak_rms" \
+     a0="f.${uname}.out.safety_gate_l0" a1="f.${uname}.out.safety_gate_l1" \
+     vr0="f.${uname}.out.heldout_vr_l0_pct" vr1="f.${uname}.out.heldout_vr_l1_pct" \
+     vrt="f.${uname}.out.heldout_vr_tot_pct" tr="f.${uname}.out.tweak_rms" \
      lr="f.${uname}.out.l1_rms"
 printf '{"frames":%s,"updates":%s,"outliers":%s,"gric_active":%s,"n_clusters":%s,' \
     "\${fr:-0}" "\${up:-0}" "\${ol:-0}" "\${ga:-0}" "\${nc:-0}"

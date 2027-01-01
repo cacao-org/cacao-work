@@ -341,6 +341,8 @@ def render_sidebar_html(
     has_compute_report: bool = False,
     has_pyrwfs_report: bool = False,
     has_eof_report: bool = False,
+    has_modalwhite_report: bool = False,
+    has_modalbudget_report: bool = False,
     toc_items: list[tuple[str, str]] | tuple[tuple[str, str], ...] = (),
     page_kind: str = "",
 ) -> str:
@@ -362,6 +364,10 @@ def render_sidebar_html(
             tabs_list.append(("eof", "eof.html", "EOF Predictor"))
         if has_pyrwfs_report or active_sim_tab == "pyrwfs":
             tabs_list.append(("pyrwfs", "pyrwfs.html", "Pyramid WFS"))
+        if has_modalwhite_report or active_sim_tab == "modalwhite":
+            tabs_list.append(("modalwhite", "modalwhite.html", "Modal Whiteness"))
+        if has_modalbudget_report or active_sim_tab == "modalbudget":
+            tabs_list.append(("modalbudget", "modalbudget.html", "Modal Budget"))
         tabs_list.extend(
             [
                 (
@@ -424,6 +430,8 @@ def render_page_shell(
     has_compute_report: bool = False,
     has_pyrwfs_report: bool = False,
     has_eof_report: bool = False,
+    has_modalwhite_report: bool = False,
+    has_modalbudget_report: bool = False,
     page_kind: str = "",
     breadcrumbs: list[tuple[str, str | None]] = (),
     show_sidebar: bool = True,
@@ -454,6 +462,8 @@ def render_page_shell(
             has_compute_report=has_compute_report,
             has_pyrwfs_report=has_pyrwfs_report,
             has_eof_report=has_eof_report,
+            has_modalwhite_report=has_modalwhite_report,
+            has_modalbudget_report=has_modalbudget_report,
             toc_items=toc_items,
             page_kind=page_kind,
         )

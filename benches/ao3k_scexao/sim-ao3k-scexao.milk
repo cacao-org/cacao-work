@@ -58,8 +58,24 @@ FFT_EOF_BETA="1.00"
 FFT_CHI2_THR="3.0"
 FFT_ALPHA_EMA="0.04"
 FFT_PUB_PHI="0"
+FFT_PUB_RES="0"
+FFT_RES_FRESH_FWD="0"
+FFT_DICT1="0"
+FFT_DICT2="0"
+FFT_DICT_CACHE=""
+FFT_DICT_K="5"
+FFT_DICT_NGN_C="1"
+FFT_DICT_NGN_F="1"
+FFT_DICT_MAX_DIST="0.0"
+FFT_DICT_NPETALS="6000"
+FFT_DICT_NPETALS2=""
+FFT_DICT_NGUSTS="2000"
 PETAL_GOPT1=""
 PETAL_GOPT2=""
+USER_PETAL_GOPT1_SET="0"
+PETAL_USE_FFTRES="0"
+PETAL_FFTRES_FRESH="0"
+PETAL_FFTRES_GSCALE="0.80"
 WFSTAT_VALIDATE="0"
 GAIN1="0.35"
 GAIN2="0.35"
@@ -239,6 +255,7 @@ SELFLEARN_METRIC_ADAPT="0"
 PYRWFS_TLM="1"
 PYRWFS_STRIDE=""
 PETAL_CTRL="0"
+PETAL_ENGINE="legacy"
 PETAL_USE_SIGN="auto"
 PETAL_ALPHA="0.0018"
 PETAL_WARMUP="900"
@@ -318,6 +335,19 @@ Options:
   --fft-chi2-thr <f>  Fourier reduced-chi2 Cold TURBO rescue threshold (default: ${FFT_CHI2_THR})
   --fft-alpha-ema <f> Fourier causal EMA rate for incoherent halo alpha (default: ${FFT_ALPHA_EMA})
   --fft-pub-phi       Publish 2D reconstructed pupil phase streams (aolN_fft_phi)
+  --fft-pub-res       Publish 2D signed normalized monochromatic WFS residual (aolN_fft_res)
+  --fft-res-fresh-fwd Recompute exact post-solve forward FFT for aolN_fft_res (default: OFF, 0 extra FFTs)
+  --fft-dict          Enable in-process libgric shock/petal warm-start dictionary on FFT stages
+  --fft1-dict         Enable libgric warm-start dictionary on Stage 1 only
+  --fft2-dict         Enable libgric warm-start dictionary on Stage 2 only
+  --fft-dict-cache <d> Shared cache directory for prebuilt stage1/stage2 GRIC dictionaries
+  --fft-dict-k <n>    libgric warm-start k-NN neighbor count (default: ${FFT_DICT_K})
+  --fft-dict-ngnc <n> WarmMG coarse GN iterations after dict hit (default: ${FFT_DICT_NGN_C})
+  --fft-dict-ngnf <n> WarmMG fine GN iterations after dict hit (default: ${FFT_DICT_NGN_F})
+  --fft-dict-max-dist <f> Optional max PCA L2 distance for dict hit (0=off, def: ${FFT_DICT_MAX_DIST})
+  --fft-dict-npetals <n> Synthetic petal training frames when building dict (default: ${FFT_DICT_NPETALS})
+  --fft2-dict-npetals <n> Override Stage-2 synthetic petal frames (e.g. 0 for gust-only Vis dict)
+  --fft-dict-ngusts <n> Synthetic gust training frames when building dict (default: ${FFT_DICT_NGUSTS})
   --seeing <arcsec>   Seeing FWHM at 0.50 um (default: ${SEEING})
   --star-mag <mag>    Override guide/science star Vega mag mV=mH (default: bench = 8.0)
   --phys-time <sec>   Physical closed-loop integration time [s] (default: ${PHYS_TIME})
@@ -525,8 +555,10 @@ Options:
   --selflearn-metric-adapt / --no-selflearn-metric-adapt Enable online NNLS key-metric refinement in selflearn
   --no-pyrwfs-tlm     Disable live Pyramid WFS telemetry monitoring (default: ON)
   --pyrwfs-stride <n> Override Stage-1 PyWFS telemetry frame decimation stride (default: auto ~200 Hz)
-  --petal-ctrl        Enable Stage-1 passive petal-unwrap JIT controller (petal-1 -> dm01disp06)
-  --no-petal-ctrl     Disable Stage-1 passive petal-unwrap JIT controller (overrides presets)
+  --petal-ctrl        Enable Stage-1 passive petal-unwrap controller (petal-1 -> dm01disp06)
+  --no-petal-ctrl     Disable Stage-1 passive petal-unwrap controller (overrides presets)
+  --petal-engine <e>  Petal engine: legacy (Python+milk.calc) or c (generic pure-C pyWFSpetalcal+pyWFSpetal)
+  --petal-c           Enable generic pure-C petal engine (--petal-ctrl --petal-engine c)
   --petal-use-sign <m> Petal sign mode: auto (from chrom_sep), 1 (fused-silica), 0 (achrom trial)
   --petal-alpha <f>   Petal EMA smoothing factor per WFS1 frame (default: ${PETAL_ALPHA})
   --petal-warmup <n>  Petal averaging warmup frames before jump trigger (default: ${PETAL_WARMUP})
@@ -551,6 +583,9 @@ Options:
   --petal-off-gain <f> Slow continuous-DM LWE offload gain per 1 kHz frame (default: ${PETAL_OFF_GAIN})
   --petal-enable-at <p> When to enable petal jumps: warmup (default) or science (t_phys=0)
   --petal-test-inject <s> Optional test petal step (petal:waves@t_sec) injected into LWE entrance-pupil input
+  --petal-use-fftres  Drive petal_unwrap.calc from Stage-1 pyWFSfft monochromatic residual (aol1_fft_res)
+  --petal-fftres-fresh Recompute exact post-solve forward FFT for aol1_fft_res (default: OFF, 0 extra FFTs)
+  --petal-gopt1 <f>   Override Stage-1 petal matched-filter optical-gain scale g_opt
   --zenith-deg <f>    Target zenith distance [deg] for atmospheric dispersion (default: ${ZENITH_DEG})
   --disp-pa-deg <f>   Parallactic / zenith dispersion PA on pupil [deg] (default: ${DISP_PA_DEG})
   --imr-mode <m>      Image rotator mode: pupil_track (default) or field_track
@@ -969,6 +1004,19 @@ while (( $# > 0 )); do
         --fft-chi2-thr)    FFT_CHI2_THR="$2"; shift 2 ;;
         --fft-alpha-ema)   FFT_ALPHA_EMA="$2"; shift 2 ;;
         --fft-pub-phi)     FFT_PUB_PHI="1"; shift ;;
+        --fft-pub-res)     FFT_PUB_RES="1"; shift ;;
+        --fft-res-fresh-fwd) FFT_RES_FRESH_FWD="1"; shift ;;
+        --fft-dict)        FFT_DICT1="1"; FFT_DICT2="1"; shift ;;
+        --fft1-dict)       FFT_DICT1="1"; shift ;;
+        --fft2-dict)       FFT_DICT2="1"; shift ;;
+        --fft-dict-cache)  FFT_DICT_CACHE="$2"; shift 2 ;;
+        --fft-dict-k)      FFT_DICT_K="$2"; shift 2 ;;
+        --fft-dict-ngnc)   FFT_DICT_NGN_C="$2"; shift 2 ;;
+        --fft-dict-ngnf)   FFT_DICT_NGN_F="$2"; shift 2 ;;
+        --fft-dict-max-dist) FFT_DICT_MAX_DIST="$2"; shift 2 ;;
+        --fft-dict-npetals) FFT_DICT_NPETALS="$2"; shift 2 ;;
+        --fft2-dict-npetals) FFT_DICT_NPETALS2="$2"; shift 2 ;;
+        --fft-dict-ngusts) FFT_DICT_NGUSTS="$2"; shift 2 ;;
         --wfstat-validate) WFSTAT_VALIDATE="1"; shift ;;
         --gain1)           GAIN1="$2"; shift 2 ;;
         --gain2)           GAIN2="$2"; shift 2 ;;
@@ -1172,6 +1220,8 @@ while (( $# > 0 )); do
         --pyrwfs-stride)      PYRWFS_STRIDE="$2"; shift 2 ;;
         --petal-ctrl)         PETAL_CTRL="1"; shift ;;
         --no-petal-ctrl)      PETAL_CTRL="0"; shift ;;
+        --petal-engine)       PETAL_ENGINE="$2"; shift 2 ;;
+        --petal-c)            PETAL_CTRL="1"; PETAL_ENGINE="c"; shift ;;
         --petal-use-sign)     PETAL_USE_SIGN="$2"; shift 2 ;;
         --petal-alpha)        PETAL_ALPHA="$2"; shift 2 ;;
         --petal-warmup)       PETAL_WARMUP="$2"; shift 2 ;;
@@ -1196,6 +1246,9 @@ while (( $# > 0 )); do
         --petal-off-gain)     PETAL_OFF_GAIN="$2"; shift 2 ;;
         --petal-enable-at)    PETAL_ENABLE_AT="$2"; shift 2 ;;
         --petal-test-inject)  PETAL_TEST_INJECT="$2"; shift 2 ;;
+        --petal-use-fftres)   PETAL_USE_FFTRES="1"; shift ;;
+        --petal-fftres-fresh) PETAL_FFTRES_FRESH="1"; shift ;;
+        --petal-gopt1)        PETAL_GOPT1="$2"; USER_PETAL_GOPT1_SET="1"; shift 2 ;;
         --zenith-deg)         ZENITH_DEG="$2"; shift 2 ;;
         --disp-pa-deg)        DISP_PA_DEG="$2"; shift 2 ;;
         --imr-mode)           IMR_MODE="$2"; shift 2 ;;
@@ -1702,8 +1755,44 @@ PYRTLM_LINK="/tmp/.pyrtlm_$$"
 WL1_LINK="/tmp/.wl1_$$"
 PYRWFS_TLM_ACTIVE="0"
 PETAL_CALC_LINK="/tmp/.petal_$$.calc"
+PETAL_CAL_LINK="/tmp/.petal_cal_$$"
 PETAL_CTRL_ACTIVE="0"
 PETAL_USE_SIGN_EFF="1"
+
+petal_arm_now() {
+    (( PETAL_CTRL_ACTIVE )) || return 0
+    if [[ "${PETAL_ENGINE}" == "c" ]]; then
+        local _cur_en=""
+        @get _cur_en="f.petal-1.enable" 2>/dev/null || true
+        if [[ "${_cur_en}" == "ON" || "${_cur_en}" == "1" ]]; then
+            milk-fps-set -q "petal-1.enable=OFF"
+            milk-stream-wait -q -t 5 "${PETAL_IN_WFS:-aol1_fft_res}+2" >/dev/null 2>&1 || true
+        fi
+        milk-fps-set -q "petal-1.enable=ON"
+    else
+        @calc "s.aol1_petal_ema = s.aol1_petal_ema * 0.0"
+        milk-fps-set -q "petal-1.age_fr=0" "petal-1.enable=1"
+    fi
+}
+
+petal_read_live_brief() {
+    # Sets: _pj _pv2j _prb _pwe _pwn _pww _pws _pev _psg
+    _pj=0 _pv2j=0 _prb=0 _pwe=0 _pwn=0 _pww=0 _pws=0 _pev=0 _psg=0
+    if [[ "${PETAL_ENGINE}" == "c" ]]; then
+        @get _pj="f.petal-1.out.n_jumps" _pv2j="f.petal-1.out.n_v2_jumps" \
+             _prb="f.petal-1.out.n_rollbacks" _pev="f.petal-1.out.max_ev" \
+             _psg="f.petal-1.out.max_sg" 2>/dev/null || true
+        if @exists "s.aol1_petal_cmd"; then
+            @calc -v _pwe,_pwn,_pww,_pws \
+                "aol1_petal_cmd[0,0]; aol1_petal_cmd[1,0]; aol1_petal_cmd[2,0]; aol1_petal_cmd[3,0]" \
+                2>/dev/null || true
+        fi
+    else
+        @get _pj="f.petal-1.n_jumps" _pv2j="f.petal-1.n_v2_jumps" _prb="f.petal-1.n_rollbacks" \
+             _pwe="f.petal-1.w_e" _pwn="f.petal-1.w_n" _pww="f.petal-1.w_w" _pws="f.petal-1.w_s" \
+             _pev="f.petal-1.ev_sn" _psg="f.petal-1.sg_s" 2>/dev/null || true
+    fi
+}
 VISTT_CALC_LINK="/tmp/.vistt_$$.calc"
 VISTT_LOG_LINK="/tmp/.visttlog_$$"
 VIS_TTM_ACTIVE="0"
@@ -1935,7 +2024,7 @@ cleanup_sim() {
         aol2_pyr_isum aol2_pyr_isum_avg aol2_pyr_sx aol2_pyr_sy \
         aol2_pyr_scint aol2_pyr_scint_debias aol2_pyr_lvar aol2_pyr_zones >/dev/null 2>&1 || true
     rm -rf "${WFSTAT_LINK}" "${WFSTAT_CPU_LINK}" "${TLM_LINK}" "${PYRTLM_LINK}" "${WL1_LINK}" \
-        "${PETAL_CALC_LINK}" "${VISTT_CALC_LINK}" "${VISTT_LOG_LINK}" "/tmp/.p15_ps_${$}.fits" "/tmp/.p15_ogk_${$}.fits" >/dev/null 2>&1 || true
+        "${PETAL_CALC_LINK}" "${PETAL_CAL_LINK}" "${VISTT_CALC_LINK}" "${VISTT_LOG_LINK}" "/tmp/.p15_ps_${$}.fits" "/tmp/.p15_ogk_${$}.fits" >/dev/null 2>&1 || true
 }
 @defer --exit cleanup_sim
 
@@ -2027,7 +2116,7 @@ echo "   Atm & ADC   : zenith=${ZENITH_DEG} deg, PA=${DISP_PA_DEG} deg (IMR=${IM
      "chrom_turb=${CHROM_TURB}(${CHROM_LAMBDAS} um), fresnel=${ATMTURB_FRESNEL} | AO188 ADC=${ADC_PRESET}/${ADC_MODE}(band=${ADC_OPT_BAND}," \
      "mech=${ADC_MECH}${ADC_LUT_ERR:+, lut_err=${ADC_LUT_ERR}}) | NIR-TTM=${NIR_TTM_MODE} | Vis-TTM=${VIS_TTM_MODE}/${VIS_TTM_SOURCE}(g=${VIS_TTM_GAIN_EFF}, dt=${VIS_TTM_PERIOD}s)"
 if (( PETAL_CTRL )); then
-    echo "   Petal Ctrl  : Stage-1 passive JIT (petal-1 -> dm01disp06, sign=${PETAL_USE_SIGN}," \
+    echo "   Petal Ctrl  : Stage-1 passive [${PETAL_ENGINE}] (petal-1 -> dm01disp06, sign=${PETAL_USE_SIGN}," \
          "alpha=${PETAL_ALPHA}, warmup=${PETAL_WARMUP}fr, th=${PETAL_TH_EVEN}/${PETAL_TH_SIGN}, at=${PETAL_ENABLE_AT})"
 fi
 if (( MODALOPT )); then
@@ -2509,6 +2598,16 @@ CACAO_FFT_EOF_BETA="${FFT_EOF_BETA}" \
 CACAO_FFT_CHI2_THR="${FFT_CHI2_THR}" \
 CACAO_FFT_ALPHA_EMA="${FFT_ALPHA_EMA}" \
 CACAO_FFT_PUB_PHI="${FFT_PUB_PHI}" \
+CACAO_FFT_PUB_RES="$(( FFT_PUB_RES || (PETAL_CTRL && PETAL_USE_FFTRES) ))" \
+CACAO_FFT_RES_FRESH_FWD="$(( FFT_RES_FRESH_FWD || PETAL_FFTRES_FRESH ))" \
+CACAO_FFT_DICT="${FFT_DICT1}" \
+CACAO_FFT_DICT_DIR="${FFT_DICT_CACHE:+${FFT_DICT_CACHE}/stage1}" \
+CACAO_FFT_DICT_K="${FFT_DICT_K}" \
+CACAO_FFT_DICT_NGN_C="${FFT_DICT_NGN_C}" \
+CACAO_FFT_DICT_NGN_F="${FFT_DICT_NGN_F}" \
+CACAO_FFT_DICT_MAX_DIST="${FFT_DICT_MAX_DIST}" \
+CACAO_FFT_DICT_NPETALS="${FFT_DICT_NPETALS2:-${FFT_DICT_NPETALS}}" \
+CACAO_FFT_DICT_NGUSTS="${FFT_DICT_NGUSTS}" \
 CACAO_CM_BASIS="${CM1_BASIS_EFF}" \
 CACAO_CM_L0_DIAM="${CM_L0_DIAM}" \
 CACAO_CM_NBMODE="${CM_NBMODE}" \
@@ -2662,6 +2761,16 @@ CACAO_FFT_EOF_BETA="${FFT_EOF_BETA}" \
 CACAO_FFT_CHI2_THR="${FFT_CHI2_THR}" \
 CACAO_FFT_ALPHA_EMA="${FFT_ALPHA_EMA}" \
 CACAO_FFT_PUB_PHI="${FFT_PUB_PHI}" \
+CACAO_FFT_PUB_RES="${FFT_PUB_RES}" \
+CACAO_FFT_RES_FRESH_FWD="${FFT_RES_FRESH_FWD}" \
+CACAO_FFT_DICT="${FFT_DICT2}" \
+CACAO_FFT_DICT_DIR="${FFT_DICT_CACHE:+${FFT_DICT_CACHE}/stage2}" \
+CACAO_FFT_DICT_K="${FFT_DICT_K}" \
+CACAO_FFT_DICT_NGN_C="${FFT_DICT_NGN_C}" \
+CACAO_FFT_DICT_NGN_F="${FFT_DICT_NGN_F}" \
+CACAO_FFT_DICT_MAX_DIST="${FFT_DICT_MAX_DIST}" \
+CACAO_FFT_DICT_NPETALS="${FFT_DICT_NPETALS2:-${FFT_DICT_NPETALS}}" \
+CACAO_FFT_DICT_NGUSTS="${FFT_DICT_NGUSTS}" \
 CACAO_CM_BASIS="${CM2_BASIS_EFF}" \
 CACAO_CM_L0_DIAM="${CM_L0_DIAM}" \
 CACAO_CM_NBMODE="${CM_NBMODE}" \
@@ -2707,60 +2816,111 @@ echo "[ao3k-scexao]      Stage-3 calibration done in $(( t_cal3_1 - t_cal3_0 )) 
 if (( PETAL_CTRL )); then
     PETAL_CAL_DIR="${OUT_DIR}/petal_ctrl"
     mkdir -p "${PETAL_CAL_DIR}"
-    echo "[ao3k-scexao]   -> Calibrating Stage-1 passive petal-unwrap filter (calib_petal_ctrl.py)..."
-    PETAL_CM_ARG=()
-    if [[ -f "${STG1_ROOT}/conf/CMmodesWFS.fits" ]]; then
-        PETAL_CM_ARG+=(--cm-wfs "${STG1_ROOT}/conf/CMmodesWFS.fits")
-    fi
-    if [[ -f "${STG1_ROOT}/conf/CMmodesDM.fits" ]]; then
-        PETAL_CM_ARG+=(--cm-dm "${STG1_ROOT}/conf/CMmodesDM.fits")
-    fi
-    if (( ENABLE_STAGE2 )) && [[ "${WFS2_RECON}" != "fft" ]] && [[ -f "${STG2_ROOT}/conf/wfsmask.fits" ]] && [[ -f "${STG2_ROOT}/conf/wfsref.fits" ]]; then
-        PETAL_GOPT2_EFF="${PETAL_GOPT2:-${ZPO_OG:-0.65}}"
-        PETAL_CM_ARG+=(--wfs2-mask "${STG2_ROOT}/conf/wfsmask.fits" --wfs2-ref "${STG2_ROOT}/conf/wfsref.fits" --gopt2 "${PETAL_GOPT2_EFF}")
-        if [[ -f "${STG2_ROOT}/conf/wfsbias_in.fits" ]]; then
-            PETAL_CM_ARG+=(--wfs2-bias "${STG2_ROOT}/conf/wfsbias_in.fits")
-        fi
-        if [[ -f "${STG2_ROOT}/conf/zrespC.fits" ]]; then
-            PETAL_CM_ARG+=(--wfs2-zresp "${STG2_ROOT}/conf/zrespC.fits")
-            if [[ -f "${STG3_ROOT}/conf/CMmodesDM.fits" ]]; then
-                PETAL_CM_ARG+=(--wfs2-dm3 "${STG3_ROOT}/conf/CMmodesDM.fits")
-            fi
-            if [[ -f "${STG2_ROOT}/conf/CMmodesDM.fits" ]]; then
-                PETAL_CM_ARG+=(--wfs2-dm2 "${STG2_ROOT}/conf/CMmodesDM.fits")
-            fi
-        fi
-    fi
     PETAL_GOPT_EFF="${PETAL_GOPT1:-${PSOL_OG1:-1.0}}"
-    (( DM1_HAS_SSTAT )) && PETAL_CM_ARG+=(--opd-preshaped)
-    "${PYTHON_BIN:-python3}" "${CACAO_WORK_ROOT}/benches/ao3k_scexao/calib_petal_ctrl.py" \
-        --bench "${ACTIVE_BENCH}" \
-        --pup "${OUT_DIR}/csim_pup.fits" \
-        --wfsref "${STG1_ROOT}/conf/wfsref.fits" \
-        --wfsmask "${STG1_ROOT}/conf/wfsmask.fits" \
-        "${PETAL_CM_ARG[@]}" \
-        --gopt "${PETAL_GOPT_EFF}" \
-        --outdir "${PETAL_CAL_DIR}"
-    if [[ "${PETAL_USE_SIGN}" == "auto" ]]; then
-        PETAL_USE_SIGN_EFF="$("${PYTHON_BIN:-python3}" -c \
-            "import json; print(json.load(open('${PETAL_CAL_DIR}/petal_ctrl_meta.json'))['use_sign_recommended'])")"
+    if (( PETAL_USE_FFTRES && ! USER_PETAL_GOPT1_SET )) && [[ "${WFS1_RECON}" == "fft" ]] && \
+       awk -v s="${PETAL_FFTRES_GSCALE}" 'BEGIN { exit !(s > 0.0 && (s < 0.999 || s > 1.001)) }'; then
+        PETAL_GOPT_EFF="$(awk -v g="${PETAL_GOPT_EFF}" -v s="${PETAL_FFTRES_GSCALE}" 'BEGIN { printf "%.4f", g * s }')"
+        echo "[ao3k-scexao]      Petal fft_res mode: scaled g_opt1 -> ${PETAL_GOPT_EFF} (x${PETAL_FFTRES_GSCALE})"
+    fi
+
+    if [[ "${PETAL_ENGINE}" == "c" ]] && [[ -d "${STG1_ROOT}/conf/pywfsfft" ]] && \
+       command -v cacao-pyrwfs-petalcal >/dev/null 2>&1; then
+        echo "[ao3k-scexao]   -> Calibrating Stage-1 generic K-island petal filter in pure C (cacao-pyrwfs-petalcal)..."
+        _pcal_t0="$(date +%s.%N)"
+        PETAL_C_ARGS=(
+            --caldir "${STG1_ROOT}/conf/pywfsfft"
+            --wfsref "${STG1_ROOT}/conf/wfsref.fits"
+            --wfsmask "${STG1_ROOT}/conf/wfsmask.fits"
+            --outdir "${PETAL_CAL_DIR}"
+            --lambda-um 1.22
+            --bw-frac 0.20
+            --n-lam 5
+            --teff-k 9600
+            --chrom-sep -0.031
+            --mod-rad "${WFS1_MOD_RAD:-3.0}"
+            --lam-v2-um 0.75
+            --gopt "${PETAL_GOPT_EFF}"
+        )
+        [[ -f "${STG1_ROOT}/conf/CMmodesDM.fits" ]]  && PETAL_C_ARGS+=(--cm-dm "${STG1_ROOT}/conf/CMmodesDM.fits")
+        [[ -f "${STG1_ROOT}/conf/CMmodesWFS.fits" ]] && PETAL_C_ARGS+=(--cm-wfs "${STG1_ROOT}/conf/CMmodesWFS.fits")
+        if (( ENABLE_STAGE2 )) && [[ -f "${STG2_ROOT}/conf/CMmodesDM.fits" ]]; then
+            PETAL_C_ARGS+=(--dm2 "${STG2_ROOT}/conf/CMmodesDM.fits")
+        fi
+        (( DM1_HAS_SSTAT )) && PETAL_C_ARGS+=(--opd-preshaped)
+        cacao-pyrwfs-petalcal "${PETAL_C_ARGS[@]}"
+        _pcal_t1="$(date +%s.%N)"
+        if [[ "${PETAL_USE_SIGN}" == "auto" ]]; then
+            PETAL_USE_SIGN_EFF="$(awk '/"use_sign_recommended"/{gsub(/[^0-9]/,"",$0); print $0; exit}' "${PETAL_CAL_DIR}/petal_meta.json" 2>/dev/null || echo 1)"
+            [[ -z "${PETAL_USE_SIGN_EFF}" ]] && PETAL_USE_SIGN_EFF="1"
+        else
+            PETAL_USE_SIGN_EFF="${PETAL_USE_SIGN}"
+        fi
+        if @exists "s.dm01disp06"; then
+            @calc "s.dm01disp06 = s.dm01disp06 * 0.0"
+        fi
+        if @exists "s.dm01disp07"; then
+            @calc "s.dm01disp07 = s.dm01disp07 * 0.0"
+        fi
+        echo "[ao3k-scexao]      Generic pure-C petal calibration done in $(awk -v a="${_pcal_t0}" -v b="${_pcal_t1}" 'BEGIN{printf "%.2f", b-a}') s (use_sign=${PETAL_USE_SIGN_EFF})"
     else
-        PETAL_USE_SIGN_EFF="${PETAL_USE_SIGN}"
+        if [[ "${PETAL_ENGINE}" == "c" ]]; then
+            echo "[ao3k-scexao]   WARN: --petal-engine c requested but ${STG1_ROOT}/conf/pywfsfft or cacao-pyrwfs-petalcal missing; falling back to legacy" >&2
+            PETAL_ENGINE="legacy"
+        fi
+        echo "[ao3k-scexao]   -> Calibrating Stage-1 passive petal-unwrap filter (calib_petal_ctrl.py)..."
+        PETAL_CM_ARG=()
+        if [[ -f "${STG1_ROOT}/conf/CMmodesWFS.fits" ]]; then
+            PETAL_CM_ARG+=(--cm-wfs "${STG1_ROOT}/conf/CMmodesWFS.fits")
+        fi
+        if [[ -f "${STG1_ROOT}/conf/CMmodesDM.fits" ]]; then
+            PETAL_CM_ARG+=(--cm-dm "${STG1_ROOT}/conf/CMmodesDM.fits")
+        fi
+        if (( ENABLE_STAGE2 )) && [[ "${WFS2_RECON}" != "fft" ]] && [[ -f "${STG2_ROOT}/conf/wfsmask.fits" ]] && [[ -f "${STG2_ROOT}/conf/wfsref.fits" ]]; then
+            PETAL_GOPT2_EFF="${PETAL_GOPT2:-${ZPO_OG:-0.65}}"
+            PETAL_CM_ARG+=(--wfs2-mask "${STG2_ROOT}/conf/wfsmask.fits" --wfs2-ref "${STG2_ROOT}/conf/wfsref.fits" --gopt2 "${PETAL_GOPT2_EFF}")
+            if [[ -f "${STG2_ROOT}/conf/wfsbias_in.fits" ]]; then
+                PETAL_CM_ARG+=(--wfs2-bias "${STG2_ROOT}/conf/wfsbias_in.fits")
+            fi
+            if [[ -f "${STG2_ROOT}/conf/zrespC.fits" ]]; then
+                PETAL_CM_ARG+=(--wfs2-zresp "${STG2_ROOT}/conf/zrespC.fits")
+                if [[ -f "${STG3_ROOT}/conf/CMmodesDM.fits" ]]; then
+                    PETAL_CM_ARG+=(--wfs2-dm3 "${STG3_ROOT}/conf/CMmodesDM.fits")
+                fi
+                if [[ -f "${STG2_ROOT}/conf/CMmodesDM.fits" ]]; then
+                    PETAL_CM_ARG+=(--wfs2-dm2 "${STG2_ROOT}/conf/CMmodesDM.fits")
+                fi
+            fi
+        fi
+        (( DM1_HAS_SSTAT )) && PETAL_CM_ARG+=(--opd-preshaped)
+        "${PYTHON_BIN:-python3}" "${CACAO_WORK_ROOT}/benches/ao3k_scexao/calib_petal_ctrl.py" \
+            --bench "${ACTIVE_BENCH}" \
+            --pup "${OUT_DIR}/csim_pup.fits" \
+            --wfsref "${STG1_ROOT}/conf/wfsref.fits" \
+            --wfsmask "${STG1_ROOT}/conf/wfsmask.fits" \
+            "${PETAL_CM_ARG[@]}" \
+            --gopt "${PETAL_GOPT_EFF}" \
+            --outdir "${PETAL_CAL_DIR}"
+        if [[ "${PETAL_USE_SIGN}" == "auto" ]]; then
+            PETAL_USE_SIGN_EFF="$("${PYTHON_BIN:-python3}" -c \
+                "import json; print(json.load(open('${PETAL_CAL_DIR}/petal_ctrl_meta.json'))['use_sign_recommended'])")"
+        else
+            PETAL_USE_SIGN_EFF="${PETAL_USE_SIGN}"
+        fi
+        fpspipe.loadfits aol1_petalM "${PETAL_CAL_DIR}/petal_wfs_M.fits"
+        fpspipe.loadfits aol1_petalDM "${PETAL_CAL_DIR}/petal_dm_modes.fits"
+        fpspipe.loadfits aol2_petalV2M "${PETAL_CAL_DIR}/petal_v2_M.fits"
+        fpspipe.loadfits aol1_petalOffM "${PETAL_CAL_DIR}/petal_off1_M.fits"
+        "${PYTHON_BIN:-python3}" -c "import numpy as np; from astropy.io import fits; fits.writeto('${PETAL_CAL_DIR}/petal_eye8.fits', np.eye(8, dtype=np.float32), overwrite=True)"
+        fpspipe.loadfits aol1_petal_eye "${PETAL_CAL_DIR}/petal_eye8.fits"
+        @calc "@S:aol1_petal_raw = zeros(7); @S:aol1_petal_ema = zeros(7); @S:aol1_petal_cmd = zeros(8); @S:aol1_petal_bstate = zeros(8); @S:aol1_petal_v2_raw = zeros(4); @S:aol1_petal_v2 = zeros(4); @S:aol1_petal_off1_raw = zeros(4); @S:aol1_petal_off = zeros(4)"
+        if @exists "s.dm01disp06"; then
+            @calc "s.dm01disp06 = s.dm01disp06 * 0.0"
+        fi
+        if @exists "s.dm01disp07"; then
+            @calc "s.dm01disp07 = s.dm01disp07 * 0.0"
+        fi
+        echo "[ao3k-scexao]      Petal filter loaded to SHM (aol1_petalM, aol1_petalDM, aol2_petalV2M, aol1_petalOffM; use_sign=${PETAL_USE_SIGN_EFF})"
     fi
-    fpspipe.loadfits aol1_petalM "${PETAL_CAL_DIR}/petal_wfs_M.fits"
-    fpspipe.loadfits aol1_petalDM "${PETAL_CAL_DIR}/petal_dm_modes.fits"
-    fpspipe.loadfits aol2_petalV2M "${PETAL_CAL_DIR}/petal_v2_M.fits"
-    fpspipe.loadfits aol1_petalOffM "${PETAL_CAL_DIR}/petal_off1_M.fits"
-    "${PYTHON_BIN:-python3}" -c "import numpy as np; from astropy.io import fits; fits.writeto('${PETAL_CAL_DIR}/petal_eye8.fits', np.eye(8, dtype=np.float32), overwrite=True)"
-    fpspipe.loadfits aol1_petal_eye "${PETAL_CAL_DIR}/petal_eye8.fits"
-    @calc "@S:aol1_petal_raw = zeros(7); @S:aol1_petal_ema = zeros(7); @S:aol1_petal_cmd = zeros(8); @S:aol1_petal_bstate = zeros(8); @S:aol1_petal_v2_raw = zeros(4); @S:aol1_petal_v2 = zeros(4); @S:aol1_petal_off1_raw = zeros(4); @S:aol1_petal_off = zeros(4)"
-    if @exists "s.dm01disp06"; then
-        @calc "s.dm01disp06 = s.dm01disp06 * 0.0"
-    fi
-    if @exists "s.dm01disp07"; then
-        @calc "s.dm01disp07 = s.dm01disp07 * 0.0"
-    fi
-    echo "[ao3k-scexao]      Petal filter loaded to SHM (aol1_petalM, aol1_petalDM, aol2_petalV2M, aol1_petalOffM; use_sign=${PETAL_USE_SIGN_EFF})"
     if (( WFS_BIAS && WFS1_IS_UNMOD )) && [[ -f "${STG1_ROOT}/conf/wfsbias_in.fits" ]]; then
         _orth_info="$("${PYTHON_BIN:-python3}" "${CACAO_WORK_ROOT}/benches/ao3k_scexao/calib_wfs_bias.py" orth-template \
             --bias-in "${STG1_ROOT}/conf/wfsbias_in.fits" \
@@ -3635,10 +3795,91 @@ fi
 PETAL_WAIT_EOF="0"
 PETAL_V2_EFF="0"
 PETAL_OFF_GAIN_EFF="0.0"
-if (( PETAL_CTRL )) && @exists "s.aol1_petalM" && @exists "s.aol1_petalDM" && @exists "s.dm01disp06"; then
+if (( PETAL_CTRL )) && [[ "${PETAL_ENGINE}" == "c" ]] && \
+   [[ -f "${PETAL_CAL_DIR}/petal_wfs_M.fits" ]] && @exists "s.dm01disp06"; then
+    @calc "s.dm01disp06 = s.dm01disp06 * 0.0"
+    @exists "s.dm01disp07" && @calc "s.dm01disp07 = s.dm01disp07 * 0.0"
+    PETAL_IN_WFS="aol1_imWFS2"
+    if (( PETAL_USE_FFTRES )) && [[ "${WFS1_RECON}" == "fft" ]] && @exists "s.aol1_fft_res"; then
+        PETAL_IN_WFS="aol1_fft_res"
+    fi
+    _v2_stream=""
+    if (( ENABLE_STAGE2 && PETAL_VERNIER )) && [[ -f "${PETAL_CAL_DIR}/petal_v2_M.fits" ]] && \
+       { @exists "s.dm02disp" || @exists "s.aol2_dmC"; }; then
+        _v2_stream="aol2_dmC"
+        @exists "s.dm02disp" && _v2_stream="dm02disp"
+        PETAL_V2_EFF="2"
+    else
+        PETAL_V2_EFF="0"
+    fi
+    if (( PETAL_LWE_OFFLOAD )) && @exists "s.dm01disp07"; then
+        PETAL_OFF_GAIN_EFF="${PETAL_OFF_GAIN}"
+    fi
+    PETAL_INIT_EN=1
+    if [[ "${PETAL_ENABLE_AT}" == "science" ]]; then
+        PETAL_INIT_EN=0
+    elif (( PREDICTIVE )) && awk -v s="${PF_WARMUP_SEC:-0}" 'BEGIN { exit !(s > 0) }'; then
+        PETAL_INIT_EN=0
+        PETAL_WAIT_EOF="1"
+    fi
+    _pet_en_str="OFF"
+    (( PETAL_INIT_EN )) && _pet_en_str="ON"
+    ln -sfn "$(realpath "${PETAL_CAL_DIR}")" "${PETAL_CAL_LINK}"
+
+    declare -a _pc_fps=(
+        ".caldir=${PETAL_CAL_LINK}"
+        ".inwfs=${PETAL_IN_WFS}"
+        ".outdm=dm01disp06"
+        ".outraw=aol1_petal_raw"
+        ".outema=aol1_petal_ema"
+        ".outcmd=aol1_petal_cmd"
+        ".outv2=aol1_petal_v2"
+        ".outoff=aol1_petal_off"
+        ".enable=${_pet_en_str}"
+        ".use_sign=${PETAL_USE_SIGN_EFF}"
+        ".use_v2=${PETAL_V2_EFF}"
+        ".alpha=${PETAL_ALPHA}"
+        ".min_warmup=${PETAL_WARMUP}"
+        ".settle_fr=20"
+        ".th_even=${PETAL_TH_EVEN}"
+        ".th_sign=${PETAL_TH_SIGN}"
+        ".alpha_fast=${PETAL_FAST_ALPHA}"
+        ".fast_warmup=${PETAL_FAST_WARMUP}"
+        ".fast_th_even=${PETAL_FAST_TH_EVEN}"
+        ".fast_th_sign=${PETAL_FAST_TH_SIGN}"
+        ".fast_th_con=${PETAL_FAST_TH_CON}"
+        ".fast_dwell=${PETAL_FAST_DWELL}"
+        ".alpha_v2=${PETAL_V2_ALPHA}"
+        ".v2_th=${PETAL_V2_TH}"
+        ".v2_ev_th=${PETAL_V2_EV_TH}"
+        ".v2_dwell=${PETAL_V2_DWELL}"
+        ".abort_win=${PETAL_ABORT_WIN}"
+        ".verify_win=${PETAL_VERIFY_WIN}"
+        ".base_alpha=${PETAL_BASE_ALPHA}"
+        ".off_gain=${PETAL_OFF_GAIN_EFF}"
+        ".step_scale=1.0"
+        ".max_waves=4"
+    )
+    @exists "s.dm01disp07" && _pc_fps+=(".outdmoff=dm01disp07")
+    @exists "s.aol1_dmC"   && _pc_fps+=(".indmc=aol1_dmC")
+    [[ -n "${_v2_stream}" ]] && _pc_fps+=(".inv2=${_v2_stream}")
+
+    milk-fps-rm -f -q --ignore-missing petal-1 >/dev/null 2>&1 || true
+    cacao-fpsexec-pywfspetal -n petal-1 -loops fpsinit "${_pc_fps[@]}" >/dev/null
+    milk-fps-set -q "petal-1.procinfo.triggermode=3" "petal-1.procinfo.triggersname=${PETAL_IN_WFS}" >/dev/null
+    cacao-fpsexec-pywfspetal -n petal-1 runstart >/dev/null
+    milk-stream-wait -q -t 10 "aol1_petal_cmd+1" >/dev/null 2>&1 || true
+    PETAL_CTRL_ACTIVE="1"
+    echo "[ao3k-scexao]   -> Stage-1 Generic Pure-C Petal Unwrapper ARMED (cacao-fpsexec-pywfspetal petal-1 <- ${PETAL_IN_WFS} -> dm01disp06/07," \
+         "en=${_pet_en_str}, wait_eof=${PETAL_WAIT_EOF}, sign=${PETAL_USE_SIGN_EFF}, base_a=${PETAL_BASE_ALPHA}, fast_a=${PETAL_FAST_ALPHA}, v2=${PETAL_V2_EFF}(th=${PETAL_V2_TH}/${PETAL_V2_EV_TH}), off=${PETAL_OFF_GAIN_EFF})"
+elif (( PETAL_CTRL )) && @exists "s.aol1_petalM" && @exists "s.aol1_petalDM" && @exists "s.dm01disp06"; then
     @calc "s.dm01disp06 = s.dm01disp06 * 0.0; s.aol1_petal_ema = s.aol1_petal_ema * 0.0; s.aol1_petal_bstate = s.aol1_petal_bstate * 0.0; s.aol1_petal_v2 = s.aol1_petal_v2 * 0.0; s.aol1_petal_off = s.aol1_petal_off * 0.0"
     if @exists "s.dm01disp07"; then
         @calc "s.dm01disp07 = s.dm01disp07 * 0.0"
+    fi
+    PETAL_IN_WFS="aol1_imWFS2"
+    if (( PETAL_USE_FFTRES )) && [[ "${WFS1_RECON}" == "fft" ]] && @exists "s.aol1_fft_res"; then
+        PETAL_IN_WFS="aol1_fft_res"
     fi
     if (( ENABLE_STAGE2 )) && [[ "${WFS2_RECON}" == "fft" ]] && \
        { @exists "s.dm02disp" || @exists "s.aol2_dmC"; }; then
@@ -3647,7 +3888,7 @@ if (( PETAL_CTRL )) && @exists "s.aol1_petalM" && @exists "s.aol1_petalDM" && @e
         # while Stage-2 DM2 remains immune to +-k*lambda_Vis self-wrapping.
         _v2_dm2="aol2_dmC"
         @exists "s.dm02disp" && _v2_dm2="dm02disp"
-        sed "s/aol2_imWFS2/${_v2_dm2}/g" \
+        sed -e "s/aol2_imWFS2/${_v2_dm2}/g" -e "s/aol1_imWFS2/${PETAL_IN_WFS}/g" \
             "${CACAO_WORK_ROOT}/benches/ao3k_scexao/petal_unwrap.calc" > "${PETAL_CALC_LINK}"
         if (( PETAL_VERNIER )); then
             PETAL_V2_EFF="2"
@@ -3655,11 +3896,16 @@ if (( PETAL_CTRL )) && @exists "s.aol1_petalM" && @exists "s.aol1_petalDM" && @e
             PETAL_V2_EFF="0"
         fi
     elif (( ENABLE_STAGE2 )) && @exists "s.aol2_imWFS2"; then
-        ln -sfn "${CACAO_WORK_ROOT}/benches/ao3k_scexao/petal_unwrap.calc" "${PETAL_CALC_LINK}"
+        if [[ "${PETAL_IN_WFS}" == "aol1_imWFS2" ]]; then
+            ln -sfn "${CACAO_WORK_ROOT}/benches/ao3k_scexao/petal_unwrap.calc" "${PETAL_CALC_LINK}"
+        else
+            sed "s/aol1_imWFS2/${PETAL_IN_WFS}/g" \
+                "${CACAO_WORK_ROOT}/benches/ao3k_scexao/petal_unwrap.calc" > "${PETAL_CALC_LINK}"
+        fi
         PETAL_V2_EFF="${PETAL_VERNIER}"
     else
         @calc "@S:aol1_petal_dm2_dummy = zeros(50, 50)"
-        sed 's/aol2_imWFS2/aol1_petal_dm2_dummy/g' \
+        sed -e 's/aol2_imWFS2/aol1_petal_dm2_dummy/g' -e "s/aol1_imWFS2/${PETAL_IN_WFS}/g" \
             "${CACAO_WORK_ROOT}/benches/ao3k_scexao/petal_unwrap.calc" > "${PETAL_CALC_LINK}"
         PETAL_V2_EFF="0"
     fi
@@ -3676,10 +3922,10 @@ if (( PETAL_CTRL )) && @exists "s.aol1_petalM" && @exists "s.aol1_petalDM" && @e
     fi
     PETAL_PARAMS="enable:int=${PETAL_INIT_EN} use_sign:int=${PETAL_USE_SIGN_EFF} alpha:float=${PETAL_ALPHA} min_warmup:int=${PETAL_WARMUP} settle_fr:int=20 th_even:float=${PETAL_TH_EVEN} th_adj:float=1.15 th_waf:float=1.45 th_sign:float=${PETAL_TH_SIGN} alpha_fast:float=${PETAL_FAST_ALPHA} fast_warmup:int=${PETAL_FAST_WARMUP} fast_th_even:float=${PETAL_FAST_TH_EVEN} fast_th_sign:float=${PETAL_FAST_TH_SIGN} fast_th_con:float=${PETAL_FAST_TH_CON} fast_dwell:int=${PETAL_FAST_DWELL} th_abort:float=2.90 abort_win:int=${PETAL_ABORT_WIN} verify_win:int=${PETAL_VERIFY_WIN} max_waves:int=4 step_scale:float=1.0 age_fr:int=0 n_jumps:int=0 n_aborts:int=0 n_rollbacks:int=0 last_petal:int=-1 last_dir:int=0 trial_p:int=-1 trial_dir:int=0 trial_ev0:float=0 fast_cand:int=-1 fast_streak:int=0 ev_sn:float=0 ev_ew:float=0 ev_adj:float=0 sg_e:float=0 sg_n:float=0 sg_w:float=0 sg_s:float=0 fev_sn:float=0 fev_ew:float=0 fsg_e:float=0 fsg_n:float=0 fsg_w:float=0 fsg_s:float=0 w_e:float=0 w_n:float=0 w_w:float=0 w_s:float=0 base_alpha:float=${PETAL_BASE_ALPHA} base_n:int=0 ev_base_sn:float=0 ev_base_ew:float=0 use_v2:int=${PETAL_V2_EFF} v2_th:float=${PETAL_V2_TH} v2_ev_th:float=${PETAL_V2_EV_TH} v2_dwell:int=${PETAL_V2_DWELL} v2_cand:int=-1 v2_streak:int=0 n_v2_jumps:int=0 n_fast_jumps:int=0 off_gain:float=${PETAL_OFF_GAIN_EFF}"
     milk-fps-rm -f -q --ignore-missing petal-1 >/dev/null 2>&1 || true
-    milk-fpsexec-milk-calc -n petal-1 -t aol1_imWFS2 -p "${PETAL_PARAMS}" -f "${PETAL_CALC_LINK}" fpsinit >/dev/null
+    milk-fpsexec-milk-calc -n petal-1 -t "${PETAL_IN_WFS}" -p "${PETAL_PARAMS}" -f "${PETAL_CALC_LINK}" fpsinit >/dev/null
     milk-fpsexec-milk-calc -n petal-1 runstart >/dev/null
     PETAL_CTRL_ACTIVE="1"
-    echo "[ao3k-scexao]   -> Stage-1 Petal Unwrapper ARMED (petal-1 -> dm01disp06/07," \
+    echo "[ao3k-scexao]   -> Stage-1 Petal Unwrapper ARMED (petal-1 <- ${PETAL_IN_WFS} -> dm01disp06/07," \
          "en=${PETAL_INIT_EN}, wait_eof=${PETAL_WAIT_EOF}, sign=${PETAL_USE_SIGN_EFF}, base_a=${PETAL_BASE_ALPHA}, fast_a=${PETAL_FAST_ALPHA}, v2=${PETAL_V2_EFF}(th=${PETAL_V2_TH}/${PETAL_V2_EV_TH}), off=${PETAL_OFF_GAIN_EFF})"
 fi
 
@@ -4215,11 +4461,8 @@ if (( PREDICTIVE )); then
                 fi
                 _pet_tag=""
                 if (( PETAL_CTRL_ACTIVE )); then
-                    _pjw=0 _prbw=0 _pwe=0 _pwn=0 _pww=0 _pws=0
-                    @get _pjw="f.petal-1.n_jumps" _prbw="f.petal-1.n_rollbacks" \
-                         _pwe="f.petal-1.w_e" _pwn="f.petal-1.w_n" \
-                         _pww="f.petal-1.w_w" _pws="f.petal-1.w_s" 2>/dev/null || true
-                    _pet_tag=" | Petal[j=${_pjw} rb=${_prbw} w=(${_pwe},${_pwn},${_pww},${_pws})]"
+                    petal_read_live_brief
+                    _pet_tag=" | Petal[j=${_pj} rb=${_prb} w=(${_pwe%.*}/${_pwn%.*}/${_pww%.*}/${_pws%.*})]"
                 fi
                 _mopt_tag=""
                 if (( MODALOPT )); then
@@ -4257,8 +4500,7 @@ if (( PREDICTIVE )); then
             if (( PETAL_CTRL_ACTIVE )) && (( PETAL_WAIT_EOF )); then
                 _ns1_int="${ns1%.*}"
                 if [[ "${PF_MODE}" != "eof" ]] || { [[ "${ea1}" == "2" ]] && (( ${_ns1_int:-0} >= 3000 || w_done >= 8000 )); }; then
-                    @calc "s.aol1_petal_ema = s.aol1_petal_ema * 0.0"
-                    milk-fps-set -q "petal-1.age_fr=0" "petal-1.enable=1"
+                    petal_arm_now
                     PETAL_WAIT_EOF="0"
                     echo "[ao3k-scexao]      -> Stage-1 Passive Petal Unwrapper ENABLED (EOF converged N=${ns1}, warmup t=${w_sec}/${PF_WARMUP_SEC}s)"
                 fi
@@ -4277,8 +4519,7 @@ if (( PREDICTIVE )); then
             done
         fi
         if (( PETAL_CTRL_ACTIVE )) && (( PETAL_WAIT_EOF )); then
-            @calc "s.aol1_petal_ema = s.aol1_petal_ema * 0.0"
-            milk-fps-set -q "petal-1.age_fr=0" "petal-1.enable=1"
+            petal_arm_now
             PETAL_WAIT_EOF="0"
             echo "[ao3k-scexao]      -> Stage-1 Passive Petal Unwrapper ENABLED (post-warmup)"
         fi
@@ -4469,10 +4710,12 @@ if [[ -n "${PETAL_TEST_INJECT}" ]]; then
     PETAL_INJ_P="${_pinj_pw%%:*}"
     PETAL_INJ_W="${_pinj_pw#*:}"
     _peq_nm="1205.362"
-    if [[ -n "${PETAL_CAL_DIR:-}" && -f "${PETAL_CAL_DIR}/petal_ctrl_meta.json" ]]; then
-        _peq_nm="$("${PYTHON_BIN:-python3}" -c \
-            "import json; print(f\"{float(json.load(open('${PETAL_CAL_DIR}/petal_ctrl_meta.json')).get('p_eq_um', 1.205362))*1000.0:.3f}\")" 2>/dev/null || echo "1205.362")"
+    if [[ -n "${PETAL_CAL_DIR:-}" && -f "${PETAL_CAL_DIR}/petal_meta.json" ]]; then
+        _peq_nm="$(awk '/"p_eq_um"/{match($0, /[0-9]+(\.[0-9]+)?/); if (RSTART>0) printf "%.3f", substr($0, RSTART, RLENGTH)*1000.0; exit}' "${PETAL_CAL_DIR}/petal_meta.json" 2>/dev/null || echo "1205.362")"
+    elif [[ -n "${PETAL_CAL_DIR:-}" && -f "${PETAL_CAL_DIR}/petal_ctrl_meta.json" ]]; then
+        _peq_nm="$(awk '/"p_eq_um"/{match($0, /[0-9]+(\.[0-9]+)?/); if (RSTART>0) printf "%.3f", substr($0, RSTART, RLENGTH)*1000.0; exit}' "${PETAL_CAL_DIR}/petal_ctrl_meta.json" 2>/dev/null || echo "1205.362")"
     fi
+    [[ -z "${_peq_nm}" ]] && _peq_nm="1205.362"
     PETAL_INJ_NM="$(awk -v w="${PETAL_INJ_W}" -v peq="${_peq_nm}" 'BEGIN { printf "%.3f", w * peq }')"
 fi
 if [[ -n "${PETAL_INJ_P}" ]] && \
@@ -4480,16 +4723,19 @@ if [[ -n "${PETAL_INJ_P}" ]] && \
     # Inject +w * p_eq directly onto the entrance-pupil thermal LWE engine (csim_htsim/csim_mkbeam)
     @set "f.${MASTER_UNIT}.petal_off${PETAL_INJ_P}_nm=${PETAL_INJ_NM}"
     if (( PETAL_CTRL_ACTIVE )); then
-        @calc "s.aol1_petal_ema = s.aol1_petal_ema * 0.0"
-        milk-fps-set -q "petal-1.age_fr=0"
+        if [[ "${PETAL_ENGINE}" == "c" ]]; then
+            petal_arm_now
+        else
+            @calc "s.aol1_petal_ema = s.aol1_petal_ema * 0.0"
+            milk-fps-set -q "petal-1.age_fr=0"
+        fi
     fi
     PETAL_INJ_DONE="1"
     echo "[ao3k-scexao]      Injected deterministic ${PETAL_INJ_W} lambda_J (${PETAL_INJ_NM} nm) LWE petal step on petal ${PETAL_INJ_P} at t_phys = 0.00 s via ${MASTER_UNIT}.petal_off${PETAL_INJ_P}_nm"
 fi
 if (( PETAL_CTRL_ACTIVE )) && [[ "${PETAL_ENABLE_AT}" == "science" ]]; then
-    @calc "s.aol1_petal_ema = s.aol1_petal_ema * 0.0"
-    milk-fps-set -q "petal-1.age_fr=0" "petal-1.enable=1"
-    echo "[ao3k-scexao]      Enabled petal-1 passive unwrapper at t_phys = 0.00 s"
+    petal_arm_now
+    echo "[ao3k-scexao]      Enabled petal-1 passive unwrapper (${PETAL_ENGINE}) at t_phys = 0.00 s"
 fi
 
 if (( VIS_TTM_ACTIVE )); then
@@ -4509,14 +4755,19 @@ if (( PREDICTIVE )) && [[ "${PF_MODE}" == "eof" ]]; then
     @get PF1_SCI_START_FR="f.${PF_MK_PFX}-1.out.total_frames" \
          PF2_SCI_START_FR="f.${PF_MK_PFX}-2.out.total_frames" 2>/dev/null || true
 fi
-FFT1_SCI_FR0=0 FFT1_SCI_COLD0=0 FFT2_SCI_FR0=0 FFT2_SCI_COLD0=0
+FFT1_SCI_FR0=0 FFT1_SCI_COLD0=0 FFT1_SCI_DHIT0=0 FFT1_SCI_DMISS0=0
+FFT2_SCI_FR0=0 FFT2_SCI_COLD0=0 FFT2_SCI_DHIT0=0 FFT2_SCI_DMISS0=0
 if [[ "${WFS1_RECON}" == "fft" ]] && @exists "f.wfs2cmodeval-1"; then
     @get FFT1_SCI_FR0="f.wfs2cmodeval-1.out.nframes" \
-         FFT1_SCI_COLD0="f.wfs2cmodeval-1.out.n_cold" 2>/dev/null || true
+         FFT1_SCI_COLD0="f.wfs2cmodeval-1.out.n_cold" \
+         FFT1_SCI_DHIT0="f.wfs2cmodeval-1.out.n_dict_hit" \
+         FFT1_SCI_DMISS0="f.wfs2cmodeval-1.out.n_dict_miss" 2>/dev/null || true
 fi
 if [[ "${WFS2_RECON}" == "fft" ]] && @exists "f.wfs2cmodeval-2"; then
     @get FFT2_SCI_FR0="f.wfs2cmodeval-2.out.nframes" \
-         FFT2_SCI_COLD0="f.wfs2cmodeval-2.out.n_cold" 2>/dev/null || true
+         FFT2_SCI_COLD0="f.wfs2cmodeval-2.out.n_cold" \
+         FFT2_SCI_DHIT0="f.wfs2cmodeval-2.out.n_dict_hit" \
+         FFT2_SCI_DMISS0="f.wfs2cmodeval-2.out.n_dict_miss" 2>/dev/null || true
 fi
 cacaosim.reset_long
 sysmon.mark "closed_loop_10s" "${PHYS_TIME}s closed-loop science + coro + wavefront telemetry (${BENCH_MODE})"
@@ -4590,11 +4841,8 @@ while (( rem > 0 )); do
     sr_live="$(printf 'NIR=%.3f Vis=%.3f Coro=%.2e LOWFS_Light=%s' \
         "${s2:-0}" "${sv:-0}" "${sc:-0}" "${fl_pct}")"
     if (( PETAL_CTRL_ACTIVE )); then
-        _pj=0 _pv2j=0 _pwe=0 _pwn=0 _pww=0 _pws=0 _pev=0 _psg=0
-        @get _pj="f.petal-1.n_jumps" _pv2j="f.petal-1.n_v2_jumps" _pwe="f.petal-1.w_e" _pwn="f.petal-1.w_n" \
-             _pww="f.petal-1.w_w" _pws="f.petal-1.w_s" _pev="f.petal-1.ev_sn" \
-             _psg="f.petal-1.sg_s" 2>/dev/null || true
-        sr_live="${sr_live} $(printf 'Petal[j=%d(v2=%d) w=(%.0f,%.0f,%.0f,%.0f) evSN=%+.2f sgS=%+.2f]' \
+        petal_read_live_brief
+        sr_live="${sr_live} $(printf 'Petal[j=%d(v2=%d) w=(%.0f,%.0f,%.0f,%.0f) ev=%+.2f sg=%+.2f]' \
             "${_pj:-0}" "${_pv2j:-0}" "${_pwe:-0}" "${_pwn:-0}" "${_pww:-0}" "${_pws:-0}" "${_pev:-0}" "${_psg:-0}")"
     fi
     if (( VIS_TTM_ACTIVE )); then
@@ -4842,23 +5090,47 @@ if (( CPU_WFSTAT )); then
     milk-fps-wait -q -t 30 csim_wfstat >/dev/null 2>&1 || true
 fi
 if (( PETAL_CTRL_ACTIVE )); then
-    @set "f.petal-1.enable=0" >/dev/null 2>&1 || true
+    if [[ "${PETAL_ENGINE}" == "c" ]]; then
+        @set "f.petal-1.enable=OFF" >/dev/null 2>&1 || true
+    else
+        @set "f.petal-1.enable=0" >/dev/null 2>&1 || true
+    fi
     milk-fps-runstop -q petal-1 >/dev/null 2>&1 || true
     milk-fps-wait -q -t 15 petal-1 >/dev/null 2>&1 || true
-    p_nj=0 p_na=0 p_nr=0 p_nv2=0 p_nfast=0 p_lp=-1 p_ld=0 p_age=0 p_tp=-1 p_td=0
+    p_nj=0 p_na=0 p_nr=0 p_nv2=0 p_nfast=0 p_lp=-1 p_ld=0 p_age=0 p_tp=-1 p_td=0 p_dtus=0
     p_evsn=0 p_evew=0 p_evad=0 p_sge=0 p_sgn=0 p_sgw=0 p_sgs=0
     p_bsn=0 p_bew=0 p_bad=0 p_v2e=0 p_v2n=0 p_v2w=0 p_v2s=0
     p_oe=0 p_on=0 p_ow=0 p_os=0
     p_we=0 p_wn=0 p_ww=0 p_ws=0 p_err=""
-    @get p_nj="f.petal-1.n_jumps" p_na="f.petal-1.n_aborts" p_nr="f.petal-1.n_rollbacks" \
-         p_nv2="f.petal-1.n_v2_jumps" p_nfast="f.petal-1.n_fast_jumps" \
-         p_lp="f.petal-1.last_petal" p_ld="f.petal-1.last_dir" \
-         p_age="f.petal-1.age_fr" p_tp="f.petal-1.trial_p" p_td="f.petal-1.trial_dir" \
-         p_evsn="f.petal-1.ev_sn" p_evew="f.petal-1.ev_ew" p_evad="f.petal-1.ev_adj" \
-         p_sge="f.petal-1.sg_e" p_sgn="f.petal-1.sg_n" p_sgw="f.petal-1.sg_w" p_sgs="f.petal-1.sg_s" \
-         p_bsn="f.petal-1.ev_base_sn" p_bew="f.petal-1.ev_base_ew" \
-         p_we="f.petal-1.w_e" p_wn="f.petal-1.w_n" p_ww="f.petal-1.w_w" p_ws="f.petal-1.w_s" \
-         p_err="f.petal-1.unit.error" 2>/dev/null || true
+    if [[ "${PETAL_ENGINE}" == "c" ]]; then
+        @get p_nj="f.petal-1.out.n_jumps" p_na="f.petal-1.out.n_aborts" p_nr="f.petal-1.out.n_rollbacks" \
+             p_nv2="f.petal-1.out.n_v2_jumps" p_nfast="f.petal-1.out.n_fast_jumps" \
+             p_lp="f.petal-1.out.last_petal" p_ld="f.petal-1.out.last_dir" \
+             p_age="f.petal-1.out.age_fr" p_tp="f.petal-1.out.trial_p" p_td="f.petal-1.out.trial_dir" \
+             p_dtus="f.petal-1.out.dt_us" 2>/dev/null || true
+        if @exists "s.aol1_petal_cmd"; then
+            @calc -v p_we,p_wn,p_ww,p_ws \
+                "aol1_petal_cmd[0,0]; aol1_petal_cmd[1,0]; aol1_petal_cmd[2,0]; aol1_petal_cmd[3,0]" \
+                2>/dev/null || true
+        fi
+        if @exists "s.aol1_petal_ema"; then
+            _pk_ev=2
+            @get _pk_ev="f.petal-1.out.k_ev" 2>/dev/null || true
+            @calc -v p_evsn,p_evew,p_sge,p_sgn,p_sgw,p_sgs \
+                "aol1_petal_ema[0,0]; (s.aol1_petal_ema.size0 > ${_pk_ev} ? aol1_petal_ema[1,0] : 0.0); aol1_petal_ema[${_pk_ev},0]; aol1_petal_ema[${_pk_ev}+1,0]; aol1_petal_ema[${_pk_ev}+2,0]; aol1_petal_ema[${_pk_ev}+3,0]" \
+                2>/dev/null || true
+        fi
+    else
+        @get p_nj="f.petal-1.n_jumps" p_na="f.petal-1.n_aborts" p_nr="f.petal-1.n_rollbacks" \
+             p_nv2="f.petal-1.n_v2_jumps" p_nfast="f.petal-1.n_fast_jumps" \
+             p_lp="f.petal-1.last_petal" p_ld="f.petal-1.last_dir" \
+             p_age="f.petal-1.age_fr" p_tp="f.petal-1.trial_p" p_td="f.petal-1.trial_dir" \
+             p_evsn="f.petal-1.ev_sn" p_evew="f.petal-1.ev_ew" p_evad="f.petal-1.ev_adj" \
+             p_sge="f.petal-1.sg_e" p_sgn="f.petal-1.sg_n" p_sgw="f.petal-1.sg_w" p_sgs="f.petal-1.sg_s" \
+             p_bsn="f.petal-1.ev_base_sn" p_bew="f.petal-1.ev_base_ew" \
+             p_we="f.petal-1.w_e" p_wn="f.petal-1.w_n" p_ww="f.petal-1.w_w" p_ws="f.petal-1.w_s" \
+             p_err="f.petal-1.unit.error" 2>/dev/null || true
+    fi
     if @exists "s.dm01disp06"; then
         fpspipe.savefits "dm01disp06" "${OUT_DIR}/dm01disp06.fits"
     fi
@@ -4889,6 +5161,8 @@ if (( PETAL_CTRL_ACTIVE )); then
     cat > "${OUT_DIR}/petal_stats.json" <<EOF
 {
   "enabled": true,
+  "engine": "${PETAL_ENGINE}",
+  "dt_us": ${p_dtus:-0},
   "use_sign": ${PETAL_USE_SIGN_EFF:-1},
   "alpha": ${PETAL_ALPHA},
   "min_warmup": ${PETAL_WARMUP},
@@ -4903,6 +5177,9 @@ if (( PETAL_CTRL_ACTIVE )); then
   "lwe_offload": ${PETAL_LWE_OFFLOAD},
   "off_gain": ${PETAL_OFF_GAIN_EFF:-0.0},
   "g_opt_scale": ${PETAL_GOPT_EFF:-1.0},
+  "input_stream": "${PETAL_IN_WFS:-aol1_imWFS2}",
+  "use_fftres": ${PETAL_USE_FFTRES},
+  "fftres_fresh": ${PETAL_FFTRES_FRESH},
   "enable_at": "${PETAL_ENABLE_AT}",
   "test_inject": "${PETAL_TEST_INJECT}",
   "n_jumps": ${p_nj:-0},
@@ -5441,11 +5718,15 @@ EOF
 fi
 
 if [[ "${WFS1_RECON}" == "fft" || "${WFS2_RECON}" == "fft" ]]; then
-    ff1_fr=0 ff1_cold=0 ff1_cp=0 ff1_cf=0 ff1_rms=0 ff1_flx=0 ff1_coh=1 ff1_rg=1 ff1_dt=0
-    ff2_fr=0 ff2_cold=0 ff2_cp=0 ff2_cf=0 ff2_rms=0 ff2_flx=0 ff2_coh=1 ff2_rg=1 ff2_dt=0
+    ff1_fr=0 ff1_cold=0 ff1_dhit=0 ff1_dmiss=0 ff1_ddt=0 ff1_dd1=0 ff1_cp=0 ff1_cf=0 ff1_rms=0 ff1_flx=0 ff1_coh=1 ff1_rg=1 ff1_dt=0
+    ff2_fr=0 ff2_cold=0 ff2_dhit=0 ff2_dmiss=0 ff2_ddt=0 ff2_dd1=0 ff2_cp=0 ff2_cf=0 ff2_rms=0 ff2_flx=0 ff2_coh=1 ff2_rg=1 ff2_dt=0
     if [[ "${WFS1_RECON}" == "fft" ]] && @exists "f.wfs2cmodeval-1"; then
         @get ff1_fr="f.wfs2cmodeval-1.out.nframes" \
              ff1_cold="f.wfs2cmodeval-1.out.n_cold" \
+             ff1_dhit="f.wfs2cmodeval-1.out.n_dict_hit" \
+             ff1_dmiss="f.wfs2cmodeval-1.out.n_dict_miss" \
+             ff1_ddt="f.wfs2cmodeval-1.out.dict_dt_us" \
+             ff1_dd1="f.wfs2cmodeval-1.out.dict_dist1" \
              ff1_cp="f.wfs2cmodeval-1.out.chi2_pred" \
              ff1_cf="f.wfs2cmodeval-1.out.chi2" \
              ff1_rms="f.wfs2cmodeval-1.out.rms_rad" \
@@ -5457,6 +5738,10 @@ if [[ "${WFS1_RECON}" == "fft" || "${WFS2_RECON}" == "fft" ]]; then
     if [[ "${WFS2_RECON}" == "fft" ]] && @exists "f.wfs2cmodeval-2"; then
         @get ff2_fr="f.wfs2cmodeval-2.out.nframes" \
              ff2_cold="f.wfs2cmodeval-2.out.n_cold" \
+             ff2_dhit="f.wfs2cmodeval-2.out.n_dict_hit" \
+             ff2_dmiss="f.wfs2cmodeval-2.out.n_dict_miss" \
+             ff2_ddt="f.wfs2cmodeval-2.out.dict_dt_us" \
+             ff2_dd1="f.wfs2cmodeval-2.out.dict_dist1" \
              ff2_cp="f.wfs2cmodeval-2.out.chi2_pred" \
              ff2_cf="f.wfs2cmodeval-2.out.chi2" \
              ff2_rms="f.wfs2cmodeval-2.out.rms_rad" \
@@ -5467,12 +5752,20 @@ if [[ "${WFS1_RECON}" == "fft" || "${WFS2_RECON}" == "fft" ]]; then
     fi
     ff1_sfr=$(( ${ff1_fr%.*} - ${FFT1_SCI_FR0%.*} ))
     ff1_scold=$(( ${ff1_cold%.*} - ${FFT1_SCI_COLD0%.*} ))
+    ff1_sdhit=$(( ${ff1_dhit%.*} - ${FFT1_SCI_DHIT0%.*} ))
+    ff1_sdmiss=$(( ${ff1_dmiss%.*} - ${FFT1_SCI_DMISS0%.*} ))
     ff2_sfr=$(( ${ff2_fr%.*} - ${FFT2_SCI_FR0%.*} ))
     ff2_scold=$(( ${ff2_cold%.*} - ${FFT2_SCI_COLD0%.*} ))
+    ff2_sdhit=$(( ${ff2_dhit%.*} - ${FFT2_SCI_DHIT0%.*} ))
+    ff2_sdmiss=$(( ${ff2_dmiss%.*} - ${FFT2_SCI_DMISS0%.*} ))
     (( ff1_sfr < 0 )) && ff1_sfr=0
     (( ff1_scold < 0 )) && ff1_scold=0
+    (( ff1_sdhit < 0 )) && ff1_sdhit=0
+    (( ff1_sdmiss < 0 )) && ff1_sdmiss=0
     (( ff2_sfr < 0 )) && ff2_sfr=0
     (( ff2_scold < 0 )) && ff2_scold=0
+    (( ff2_sdhit < 0 )) && ff2_sdhit=0
+    (( ff2_sdmiss < 0 )) && ff2_sdmiss=0
     ff1_spct="$(awk -v c="${ff1_scold}" -v n="${ff1_sfr}" \
         'BEGIN { printf "%.3f", (n > 0 ? 100.0 * c / n : 0.0) }')"
     ff2_spct="$(awk -v c="${ff2_scold}" -v n="${ff2_sfr}" \
@@ -5500,12 +5793,25 @@ if [[ "${WFS1_RECON}" == "fft" || "${WFS2_RECON}" == "fft" ]]; then
   "fft_eof_beta": ${FFT_EOF_BETA},
   "fft_chi2_thr": ${FFT_CHI2_THR},
   "fft_alpha_ema": ${FFT_ALPHA_EMA},
+  "fft_dict1": ${FFT_DICT1},
+  "fft_dict2": ${FFT_DICT2},
+  "fft_dict_k": ${FFT_DICT_K},
+  "fft_dict_ngn_c": ${FFT_DICT_NGN_C},
+  "fft_dict_ngn_f": ${FFT_DICT_NGN_F},
+  "fft_pub_res": $(( FFT_PUB_RES || (PETAL_CTRL && PETAL_USE_FFTRES) )),
+  "fft_res_fresh_fwd": $(( FFT_RES_FRESH_FWD || PETAL_FFTRES_FRESH )),
   "stage1": {
     "nframes": ${ff1_fr:-0},
     "n_cold": ${ff1_cold:-0},
+    "n_dict_hit": ${ff1_dhit:-0},
+    "n_dict_miss": ${ff1_dmiss:-0},
     "sci_frames": ${ff1_sfr},
     "sci_cold_frames": ${ff1_scold},
+    "sci_dict_hits": ${ff1_sdhit},
+    "sci_dict_misses": ${ff1_sdmiss},
     "sci_cold_pct": ${ff1_spct},
+    "dict_dt_us": ${ff1_ddt:-0},
+    "dict_dist1": ${ff1_dd1:-0},
     "chi2_pred": ${ff1_cp:-0},
     "chi2": ${ff1_cf:-0},
     "rms_rad": ${ff1_rms:-0},
@@ -5517,9 +5823,15 @@ if [[ "${WFS1_RECON}" == "fft" || "${WFS2_RECON}" == "fft" ]]; then
   "stage2": {
     "nframes": ${ff2_fr:-0},
     "n_cold": ${ff2_cold:-0},
+    "n_dict_hit": ${ff2_dhit:-0},
+    "n_dict_miss": ${ff2_dmiss:-0},
     "sci_frames": ${ff2_sfr},
     "sci_cold_frames": ${ff2_scold},
+    "sci_dict_hits": ${ff2_sdhit},
+    "sci_dict_misses": ${ff2_sdmiss},
     "sci_cold_pct": ${ff2_spct},
+    "dict_dt_us": ${ff2_ddt:-0},
+    "dict_dist1": ${ff2_dd1:-0},
     "chi2_pred": ${ff2_cp:-0},
     "chi2": ${ff2_cf:-0},
     "rms_rad": ${ff2_rms:-0},
@@ -5530,7 +5842,7 @@ if [[ "${WFS1_RECON}" == "fft" || "${WFS2_RECON}" == "fft" ]]; then
   }
 }
 EOF
-    echo "[ao3k-scexao]      PyWFS-FFT: Stg1(hs=${FFT_HOTSTART} dt=${ff1_dt}us chi2=${ff1_cf} cohSR=${ff1_coh} cold=${ff1_scold}/${ff1_sfr}=${ff1_spct}%) | Stg2(dt=${ff2_dt}us chi2=${ff2_cf} cohSR=${ff2_coh} cold=${ff2_scold}/${ff2_sfr}=${ff2_spct}%)"
+    echo "[ao3k-scexao]      PyWFS-FFT: Stg1(hs=${FFT_HOTSTART} dt=${ff1_dt}us chi2=${ff1_cf} cohSR=${ff1_coh} cold=${ff1_scold}/${ff1_sfr}=${ff1_spct}% dict=${ff1_sdhit}/${ff1_scold} ${ff1_ddt}us) | Stg2(dt=${ff2_dt}us chi2=${ff2_cf} cohSR=${ff2_coh} cold=${ff2_scold}/${ff2_sfr}=${ff2_spct}% dict=${ff2_sdhit}/${ff2_scold} ${ff2_ddt}us)"
 fi
 
 if (( PREDICTIVE )); then
@@ -5792,9 +6104,9 @@ EOF
         sl2_ebw=0 sl2_spl=0 sl2_bmr=-1 sl2_mrg=0 sl2_k5=0
         if @exists "f.selflearn-1"; then
             @get sl1_fr="f.selflearn-1.out.frames" sl1_up="f.selflearn-1.out.updates" \
-                 sl1_gr="f.selflearn-1.out.gric_active" sl1_nc="f.selflearn-1.out.n_clusters" \
-                 sl1_a0="f.selflearn-1.out.alpha_l0" sl1_a1="f.selflearn-1.out.alpha_l1" \
-                 sl1_v0="f.selflearn-1.out.oos_vr_l0_pct" sl1_vt="f.selflearn-1.out.oos_vr_tot_pct" \
+                 sl1_gr="f.selflearn-1.out.atlas_active" sl1_nc="f.selflearn-1.out.n_clusters" \
+                 sl1_a0="f.selflearn-1.out.safety_gate_l0" sl1_a1="f.selflearn-1.out.safety_gate_l1" \
+                 sl1_v0="f.selflearn-1.out.heldout_vr_l0_pct" sl1_vt="f.selflearn-1.out.heldout_vr_tot_pct" \
                  sl1_tr="f.selflearn-1.out.tweak_rms" sl1_l1="f.selflearn-1.out.l1_rms" \
                  sl1_ebw="f.selflearn-1.out.eff_bw" sl1_spl="f.selflearn-1.out.split_score" \
                  sl1_bmr="f.selflearn-1.out.best_merge_ratio" sl1_mrg="f.selflearn-1.out.merges_done" \
@@ -5802,9 +6114,9 @@ EOF
         fi
         if @exists "f.selflearn-2"; then
             @get sl2_fr="f.selflearn-2.out.frames" sl2_up="f.selflearn-2.out.updates" \
-                 sl2_gr="f.selflearn-2.out.gric_active" sl2_nc="f.selflearn-2.out.n_clusters" \
-                 sl2_a0="f.selflearn-2.out.alpha_l0" sl2_a1="f.selflearn-2.out.alpha_l1" \
-                 sl2_v0="f.selflearn-2.out.oos_vr_l0_pct" sl2_vt="f.selflearn-2.out.oos_vr_tot_pct" \
+                 sl2_gr="f.selflearn-2.out.atlas_active" sl2_nc="f.selflearn-2.out.n_clusters" \
+                 sl2_a0="f.selflearn-2.out.safety_gate_l0" sl2_a1="f.selflearn-2.out.safety_gate_l1" \
+                 sl2_v0="f.selflearn-2.out.heldout_vr_l0_pct" sl2_vt="f.selflearn-2.out.heldout_vr_tot_pct" \
                  sl2_tr="f.selflearn-2.out.tweak_rms" sl2_l1="f.selflearn-2.out.l1_rms" \
                  sl2_ebw="f.selflearn-2.out.eff_bw" sl2_spl="f.selflearn-2.out.split_score" \
                  sl2_bmr="f.selflearn-2.out.best_merge_ratio" sl2_mrg="f.selflearn-2.out.merges_done" \
@@ -6055,8 +6367,8 @@ PY
             "${_unit}.inDMbuff=${_dm_arg}" \
             "${_unit}.latency_fr=${_lat}" \
             "${_unit}.NBwin=${_nbwin}" \
-            "${_unit}.K_lags=16" \
-            "${_unit}.P_recov=8" \
+            "${_unit}.corr_lags=16" \
+            "${_unit}.pred_order=8" \
             "${_unit}.P_ctrl=${PF_ORDER:-14}" \
             "${_unit}.blocksize=${PF_BLOCKSIZE:-128}" \
             "${_unit}.procinfo.triggermode=0" \
@@ -6064,17 +6376,69 @@ PY
         milk-fps-runstart -q "${_unit}"
         milk-fps-wait -q -t 25 "${_unit}" >/dev/null 2>&1 || true
         local _ns=0 _dc=0 _wrms=0 _rwfe=0 _rvar=0 _b0r=0 _qall=0 _qb0=0 _qlo=0 _qby=0 _qxm=0 _qxb=0 _rhod=0 _clf=0 _rwu=0 _qwu=0 _wur=0 _af=0
-        @get _ns="f.${_unit}.out.n_samples" _dc="f.${_unit}.out.d_ceil" \
-             _wrms="f.${_unit}.out.wfs_rms_nm" _rwfe="f.${_unit}.out.recov_wfe_nm" \
-             _rvar="f.${_unit}.out.recov_var_pct" _b0r="f.${_unit}.out.b0_recov_wfe_nm" \
-             _qall="f.${_unit}.out.Q_vw_all" _qb0="f.${_unit}.out.Q_vw_b0" \
-             _qlo="f.${_unit}.out.Q_lo20" _qby="f.${_unit}.out.Q_beyond_b0" \
-             _qxm="f.${_unit}.out.Q_xmode_b0" _qxb="f.${_unit}.out.Q_xblk_b01" \
-             _rhod="f.${_unit}.out.rho_d_b0" _clf="f.${_unit}.out.cliff_ratio_b0" \
-             _rwu="f.${_unit}.out.rwu_d_lo20" _qwu="f.${_unit}.out.Q_wu_lo20" \
-             _wur="f.${_unit}.out.wu_recov_wfe_nm" _af="f.${_unit}.out.alert_flags" \
+        @get _ns="f.${_unit}.out.n_samples" _dc="f.${_unit}.out.causal_lag" \
+             _wrms="f.${_unit}.out.wfs_rms_nm" _rwfe="f.${_unit}.out.pred_wfe_nm" \
+             _rvar="f.${_unit}.out.pred_var_pct" _b0r="f.${_unit}.out.b0_pred_wfe_nm" \
+             _qall="f.${_unit}.out.tcorr_all" _qb0="f.${_unit}.out.tcorr_b0" \
+             _qlo="f.${_unit}.out.tcorr_lo20" _qby="f.${_unit}.out.tcorr_longlag_b0" \
+             _qxm="f.${_unit}.out.xmode_b0" _qxb="f.${_unit}.out.xblk_b01" \
+             _rhod="f.${_unit}.out.acf_lagd_b0" _clf="f.${_unit}.out.lag_drop_b0" \
+             _rwu="f.${_unit}.out.wfs_dm_corr_lo20" _qwu="f.${_unit}.out.wfs_dm_leak_lo20" \
+             _wur="f.${_unit}.out.dm_pred_wfe_nm" _af="f.${_unit}.out.alert_flags" \
              2>/dev/null || true
         milk-fps-info "${_unit}" > "${OUT_DIR}/modalwhite_stg${_stg}_info.txt" 2>/dev/null || true
+        "${PYTHON_BIN:-python3}" - "${_stg}" "${WORK_ROOT}/mw_prof_stg${_stg}.json" \
+            "${_ns:-0}" "${_dc:-3}" "${PF_BLOCKSIZE:-128}" <<'PY' >/dev/null 2>&1 || true
+import json, math, os, sys
+import numpy as np
+from pyMilk.interfacing.shm import SHM
+
+stg, out_p, n_samp, causal_lag, blk = int(sys.argv[1]), sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
+def _rd(name):
+    try:
+        s = SHM(name, symCode=0)
+        return np.asarray(s.get_data(check=False), dtype=np.float64)
+    except Exception:
+        return None
+
+acf = _rd(f"aol{stg}_mwhite_acf")
+q = _rd(f"aol{stg}_mwhite_tcorr")
+rhod = _rd(f"aol{stg}_mwhite_acf_lagd")
+recov = _rd(f"aol{stg}_mwhite_pred_wfe")
+if acf is None or q is None:
+    raise SystemExit(0)
+q = q.reshape(-1)
+m_cnt = int(q.shape[0])
+# SHM [64, M] in C -> pyMilk shape (M, 64) or (64, M)
+if acf.ndim == 2 and acf.shape[0] == m_cnt and acf.shape[1] == 64:
+    acf_m = acf
+elif acf.ndim == 2 and acf.shape[1] == m_cnt and acf.shape[0] == 64:
+    acf_m = acf.T
+else:
+    raise SystemExit(0)
+b0 = min(m_cnt, max(2, blk))
+max_lag = 20
+rho_b0_signed = np.mean(acf_m[:b0, 1 : max_lag + 1], axis=0)
+rho_b0_rms = np.sqrt(np.mean(acf_m[:b0, 1 : max_lag + 1] ** 2, axis=0))
+v_b0 = 1.0 + 2.0 * np.sum(acf_m[:b0, 1:causal_lag] ** 2, axis=1)
+rec_nm = (1000.0 * recov.reshape(-1)[:m_cnt]).tolist() if recov is not None else [0.0] * m_cnt
+rhod_l = rhod.reshape(-1)[:m_cnt].tolist() if rhod is not None else acf_m[:, causal_lag].tolist()
+payload = {
+    "n_samples": n_samp,
+    "n_modes": m_cnt,
+    "blocksize": b0,
+    "causal_lag": causal_lag,
+    "lags": list(range(1, max_lag + 1)),
+    "rho_b0_signed": rho_b0_signed.tolist(),
+    "rho_b0_rms": rho_b0_rms.tolist(),
+    "v_b0_mean": float(np.mean(v_b0)),
+    "tcorr_mode": q[:m_cnt].tolist(),
+    "acf_lagd_mode": rhod_l,
+    "pred_mode_nm": rec_nm,
+}
+with open(out_p, "w", encoding="utf-8") as fh:
+    json.dump(payload, fh)
+PY
         milk-fps-rm -f -q --ignore-missing "${_unit}" >/dev/null 2>&1 || true
         if (( _tmp_loaded )); then
             milk-stream-rm -f -q --ignore-missing "mw${_stg}_wfs" "mw${_stg}_dm" >/dev/null 2>&1 || true
@@ -6084,35 +6448,37 @@ PY
   "stage": ${_stg},
   "latency_fr": ${_lat},
   "n_samples": ${_ns:-0},
-  "d_ceil": ${_dc:-0},
+  "causal_lag": ${_dc:-0},
   "wfs_rms_nm": ${_wrms:-0},
-  "recov_wfe_nm": ${_rwfe:-0},
-  "recov_var_pct": ${_rvar:-0},
-  "b0_recov_wfe_nm": ${_b0r:-0},
-  "Q_vw_all": ${_qall:-0},
-  "Q_vw_b0": ${_qb0:-0},
-  "Q_lo20": ${_qlo:-0},
-  "Q_beyond_b0": ${_qby:-0},
-  "Q_xmode_b0": ${_qxm:-0},
-  "Q_xblk_b01": ${_qxb:-0},
-  "rho_d_b0": ${_rhod:-0},
-  "cliff_ratio_b0": ${_clf:-0},
-  "rwu_d_lo20": ${_rwu:-0},
-  "Q_wu_lo20": ${_qwu:-0},
-  "wu_recov_wfe_nm": ${_wur:-0},
+  "pred_wfe_nm": ${_rwfe:-0},
+  "pred_var_pct": ${_rvar:-0},
+  "b0_pred_wfe_nm": ${_b0r:-0},
+  "tcorr_all": ${_qall:-0},
+  "tcorr_b0": ${_qb0:-0},
+  "tcorr_lo20": ${_qlo:-0},
+  "tcorr_longlag_b0": ${_qby:-0},
+  "xmode_b0": ${_qxm:-0},
+  "xblk_b01": ${_qxb:-0},
+  "acf_lagd_b0": ${_rhod:-0},
+  "lag_drop_b0": ${_clf:-0},
+  "wfs_dm_corr_lo20": ${_rwu:-0},
+  "wfs_dm_leak_lo20": ${_qwu:-0},
+  "dm_pred_wfe_nm": ${_wur:-0},
   "alert_flags": ${_af:-0}
 }
 MWEOF
-        echo "[ao3k-scexao]      modalwhite Stg${_stg}: N=${_ns} d=${_dc} Q_vw_b0=${_qb0} Q_xmode_b0=${_qxm} rho_d=${_rhod} recov=${_rwfe}nm (${_rvar}%) Q_wu_lo20=${_qwu} alerts=${_af}"
+        echo "[ao3k-scexao]      modalwhite Stg${_stg}: N=${_ns} d=${_dc} tcorr_b0=${_qb0} xmode_b0=${_qxm} acf_lagd=${_rhod} pred_wfe=${_rwfe}nm (${_rvar}%) wfs_dm_leak=${_qwu} alerts=${_af}"
     }
     _mw_run_stage 1 "${tol1_lat:-2.5}" "${WORK_ROOT}/mw_stg1.json"
     if (( ENABLE_STAGE2 )); then
         _mw_run_stage 2 "${tol2_lat:-2.0}" "${WORK_ROOT}/mw_stg2.json"
     fi
     "${PYTHON_BIN:-python3}" - "${OUT_DIR}/modalwhite_stats.json" \
-        "${WORK_ROOT}/mw_stg1.json" "${WORK_ROOT}/mw_stg2.json" <<'PY'
+        "${WORK_ROOT}/mw_stg1.json" "${WORK_ROOT}/mw_stg2.json" \
+        "${OUT_DIR}/modalwhite_profiles.json" \
+        "${WORK_ROOT}/mw_prof_stg1.json" "${WORK_ROOT}/mw_prof_stg2.json" <<'PY'
 import json, os, sys
-out_p, s1_p, s2_p = sys.argv[1], sys.argv[2], sys.argv[3]
+out_p, s1_p, s2_p, prof_out, p1_p, p2_p = sys.argv[1:7]
 res = {"enabled": True, "stages": {}}
 for k, p in (("stage1", s1_p), ("stage2", s2_p)):
     if os.path.isfile(p):
@@ -6121,6 +6487,14 @@ for k, p in (("stage1", s1_p), ("stage2", s2_p)):
 with open(out_p, "w", encoding="utf-8") as fh:
     json.dump(res, fh, indent=2)
     fh.write("\n")
+prof = {"stages": {}}
+for k, p in (("stage1", p1_p), ("stage2", p2_p)):
+    if os.path.isfile(p):
+        with open(p, "r", encoding="utf-8") as fh:
+            prof["stages"][k] = json.load(fh)
+if prof["stages"]:
+    with open(prof_out, "w", encoding="utf-8") as fh:
+        json.dump(prof, fh)
 PY
 fi
 
@@ -6483,9 +6857,14 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "fft_gamma=${FFT_GAMMA}" \
     "fft_eof_beta=${FFT_EOF_BETA}" \
     "fft_chi2_thr=${FFT_CHI2_THR}" \
+    "fft_dict1=${FFT_DICT1}" \
+    "fft_dict2=${FFT_DICT2}" \
+    "petal_use_fftres=${PETAL_USE_FFTRES}" \
+    "petal_fftres_fresh=${PETAL_FFTRES_FRESH}" \
     "pyrwfs_tlm=${PYRWFS_TLM}" \
     "pyrwfs_stride=${PYRWFS_STRIDE}" \
     "petal_ctrl=${PETAL_CTRL}" \
+    "petal_engine=${PETAL_ENGINE}" \
     "petal_use_sign=${PETAL_USE_SIGN_EFF}" \
     "petal_alpha=${PETAL_ALPHA}" \
     "petal_warmup=${PETAL_WARMUP}" \

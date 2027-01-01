@@ -58,6 +58,8 @@ def _build_grouped_sim_switcher(
             opt_page = "index.html"
         elif opt_page == "eof.html" and not rm.get("has_eof_report"):
             opt_page = "index.html"
+        elif opt_page == "modalwhite.html" and not rm.get("has_modalwhite_report"):
+            opt_page = "index.html"
         raw_role = standard_simulation_role(rm)
         role_lbl = "STAGE 1" if raw_role == "STAGE1" else (raw_role or "DEFAULT")
         short_lbl = format_sim_display_name(rm, compact=True)
@@ -92,6 +94,8 @@ def _build_grouped_sim_switcher(
             if opt_page == "pyrwfs.html" and not rm.get("has_pyrwfs_report"):
                 opt_page = "index.html"
             elif opt_page == "eof.html" and not rm.get("has_eof_report"):
+                opt_page = "index.html"
+            elif opt_page == "modalwhite.html" and not rm.get("has_modalwhite_report"):
                 opt_page = "index.html"
             opts.append(
                 f'<option value="../{html.escape(rs, quote=True)}/{opt_page}"{sel}>'
@@ -259,6 +263,7 @@ def refresh_cross_links(public_dir: Path, hierarchy: dict[str, object]) -> None:
                 f'<a href="../{rs_esc}/optical.html">Optical</a>'
                 + (f'<a href="../{rs_esc}/eof.html">EOF</a>' if rm.get("has_eof_report") else "")
                 + (f'<a href="../{rs_esc}/pyrwfs.html">PyWFS</a>' if rm.get("has_pyrwfs_report") else "")
+                + (f'<a href="../{rs_esc}/modalwhite.html">Whiteness</a>' if rm.get("has_modalwhite_report") else "")
                 + f'<a href="../{rs_esc}/runtime.html">Runtime</a>'
                 f'<a href="../{rs_esc}/how_to_run.html">How to Run</a>'
                 "</div></td></tr>"

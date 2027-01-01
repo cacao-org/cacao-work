@@ -247,7 +247,7 @@ def _render_sec1_motivation(lk: _CalFftLinker) -> str:
         '      F1 --> A1["4. Richardson-Debiased IV Halo EMA<br/>+ Optional Joint Scintillation chi -> outamp"]\n'
         '      A1 --> M1["5. FP16/BF16 AVX-512 GEMV (p2m @ phi)<br/>- mzpo_gain * inmzpo + Async Fisher Engine"]\n'
         "    end\n"
-        '    ENGINE -->|"aolN_modevalWFS + wfsRecGain (1.000)<br/>+ wfsRecVar + wfsFishDiag/Blk"| MFILT["modalfilter PSOL + fgate<br/>'
+        '    ENGINE -->|"aolN_modevalWFS + wfsRecGain (1.000)<br/>+ wfsRecVar + wfsSensDiag/Blk"| MFILT["modalfilter PSOL + fgate<br/>'
         '+ Block-EOF(B=32, P=24) + modalopt + CMODES"]\n'
         '    ENGINE -.->|"outamp (A0 exp chi)"| WL["mlt-windlayers (wfsmode=2)<br/>+ autolag -> EOF physics prior"]\n'
         '    MFILT --> DM["DM1 (64x64) / DM2 (50x50)"]\n'
@@ -301,8 +301,8 @@ def _render_sec1_motivation(lk: _CalFftLinker) -> str:
         "<code>cacao-fpsexec-pywfsfft</code> reads the dark-subtracted positive WFS stream "
         "(<code>aolN_imWFS0</code>, triggered on <code>aolN_imWFS2</code>) and writes "
         "<code>aolN_modevalWFS</code> plus <code>aolN_wfsRecGain</code>, "
-        "<code>aolN_wfsRecVar</code>, optional <code>aolN_wfsFishDiag</code> / "
-        "<code>aolN_wfsFishBlk</code>, and <code>aolN_fft_amp</code>. Downstream "
+        "<code>aolN_wfsRecVar</code>, optional <code>aolN_wfsSensDiag</code> / "
+        "<code>aolN_wfsSensBlk</code>, and <code>aolN_fft_amp</code>. Downstream "
         f"{lk.algo('psol', 'PSOL')}, {lk.algo('eof', 'EOF')}, {lk.algo('selflearn', 'SELFLEARN')}, "
         "<code>modalopt</code>, <code>mlt-cmodes</code>, <code>mlt-windlayers</code>, "
         "Stage-1/2 petaling &amp; Vernier unwrapping, and "
@@ -369,7 +369,7 @@ def _render_sec2_forward_model(lk: _CalFftLinker) -> str:
         "<code>flux_f</code> and readout noise <code>ron_e</code> remain untouched when computing "
         "live <code>aolN_wfsRecVar</code>, <code>aolN_wfsRecGain</code>, and Fisher streams.</li>\n"
         "</ul>\n"
-        "<h3>Richardson-Debiased Instrumental-Variable (IV) Halo <code>&alpha;</code> (<code>fdfda22f</code>)</h3>\n"
+        '<h3>Noise-Debiased Incoherent Halo Estimator (<code>&alpha;</code>)<a href="#cf-fn-1"><sup>[1]</sup></a> (<code>fdfda22f</code>)</h3>\n'
         "<p>Naively regressing <code>(Y/&Phi; &minus; I_coh(&phi;̂))</code> on "
         "<code>(I_inc &minus; I_coh(&phi;̂))</code> suffers from faint-flux phase-noise overfitting: "
         "photon noise fitted into <code>&phi;̂</code> artificially depresses <code>I_coh(&phi;̂)</code> "
@@ -413,8 +413,8 @@ def _render_sec2_forward_model(lk: _CalFftLinker) -> str:
 
 def _render_sec3_multigrid(lk: _CalFftLinker) -> str:
     return (
-        '<h2 id="multigrid-solver">3. Multigrid Preconditioner, Dirichlet Unwrapping, R_null &amp; '
-        f'Async Fisher Engine {render_section_badges(["loop_operation"])}</h2>\n'
+        '<h2 id="multigrid-solver">3. Multigrid Preconditioner, Smoothness-Minimizing Unwrapping, R_null &amp; '
+        f'Live Sensitivity Matrix Engine {render_section_badges(["loop_operation"])}</h2>\n'
         "<p>At every Gauss-Newton outer iteration around current phase estimate <code>&phi;</code>, "
         "Cal-FFT-GN forms the exact Frechet Jacobian <code>J(&phi;)</code> and its Hermitian adjoint "
         "<code>J(&phi;)<sup>T</sup></code> <strong>matrix-free</strong> using two 2D FFT pairs&mdash;"
@@ -427,7 +427,7 @@ def _render_sec3_multigrid(lk: _CalFftLinker) -> str:
         "Jacobi preconditioner:   D_p            = (2 &Phi;(1&minus;&alpha;)&sup2; / N_pup) &middot; A_p&sup2; + &lambda;_null (R_null)_pp + &lambda;_L2"
         "</div>\n"
         "<h3>Smooth Coarse Preconditioner (<code>lam_c = 8.0</code>), Island Isolation &amp; "
-        "Dirichlet Coordinate-Descent 2&pi; Unwrapping</h3>\n"
+        "Smoothness-Minimizing 2&pi; Phase Unwrapping</h3>\n"
         "<p>Subaru's thick V-shaped spiders divide the pupil into four optically isolated islands "
         "(East, North, West, South) encoded via BFS in bits <code>2..4</code> of "
         "<code>pup_mask_{f,c}.fits</code> (<code>uint8</code>). Three geometric upgrades "
@@ -439,7 +439,7 @@ def _render_sec3_multigrid(lk: _CalFftLinker) -> str:
         "grid acts strictly as a smooth low-order multigrid preconditioner instead of aliasing or "
         "wrapping narrow 1&ndash;2 px acute spider corners onto a false <code>&plusmn;2&pi;</code> "
         "branch before prolongation (<code>pywfs_prolong_c2f</code>, strictly intra-island).</li>\n"
-        "<li><strong>Dirichlet coordinate-descent 2&pi; unwrapping (<code>3119f83a</code>, <code>pywfs_fft_solve_lap.c</code>):</strong> "
+        '<li><strong>Smoothness-minimizing 2&pi; phase unwrapping<a href="#cf-fn-2"><sup>[2]</sup></a> (<code>3119f83a</code>, <code>pywfs_fft_solve_lap.c</code>):</strong> '
         "Replaces legacy 1-way BFS unwrapping with iterative intra-island Dirichlet energy "
         "coordinate descent, minimizing <code>&Sigma;_(p~q) (&phi;_p &minus; &phi;_q)&sup2;</code> "
         "over integer <code>2&pi; k_p</code> shifts per pixel while never crossing spider "
@@ -485,25 +485,25 @@ def _render_sec3_multigrid(lk: _CalFftLinker) -> str:
         "adding only <code>15&ndash;38 &mu;s</code> per CG iteration with <code>&lt;1e-5</code> "
         "symmetry error.</li>\n"
         "</ul>\n"
-        '<h3 id="async-fisher-engine">Async Live Nonlinear Fisher Matrix Engine '
+        '<h3 id="async-fisher-engine">Async Live Nonlinear Wavefront-Sensitivity Engine<a href="#cf-fn-3"><sup>[3]</sup></a> '
         "(<code>pywfs_fft_fisher.{h,c}</code>, <code>pywfs_fft_fisher_prop.c</code>)</h3>\n"
         "<p>Merged in <code>d9b71270</code>, <code>pyWFSfft</code> embeds an asynchronous "
-        "unregularized Fisher information engine publishing <code>.outfishdiag</code> "
-        "(<code>aolN_wfsFishDiag [M&times;1]</code>) and <code>.outfishblk</code> "
-        "(<code>aolN_wfsFishBlk [M_lo&times;M_lo]</code>, default <code>M_lo = 64</code>) to drive "
-        "the real-time dynamical information-gate matrix <code>W_k</code> inside "
+        "unregularized modal sensitivity engine publishing <code>.outsensdiag</code> "
+        "(<code>aolN_wfsSensDiag [M&times;1]</code>) and <code>.outsensblk</code> "
+        "(<code>aolN_wfsSensBlk [M_lo&times;M_lo]</code>, default <code>M_lo = 64</code>) to drive "
+        "the real-time dynamical sensitivity-gate matrix <code>W_k</code> inside "
         "<code>modalfilter .comp.fgate.*</code> (<code>modalfilter_fgate.h</code>):</p>\n"
         "<ul>\n"
-        "<li><strong>Three operating modes (<code>.fish_mode</code>):</strong> "
+        "<li><strong>Three operating modes (<code>.sens_mode</code>):</strong> "
         "<code>0</code> = static flat-WF calibrated <code>mode_fish_m.fits</code> &amp; "
         "<code>mode_fish_blk.fits</code> scaled live by <code>&Phi;(1&minus;&alpha;)&sup2; &eta;_phys</code> "
         "(<code>1&ndash;2 &mu;s</code> RT, zero extra threads); "
         "<code>1</code> = async live nonlinear coarse block (<code>&lt;5 &mu;s</code> RT snapshot "
         "of <code>(&phi;, &chi;, &Phi;, &alpha;, ron_e)</code>, parallel single-core-per-mode "
-        "AVX-512 JVP on <code>ctx-&gt;coarse</code> + tiled MT SYRK + <code>.fish_nprobe = 16</code> "
+        "AVX-512 JVP on <code>ctx-&gt;coarse</code> + tiled MT SYRK + <code>.sens_nprobe = 16</code> "
         "fine-grid radial optical-gain probes for <code>m &ge; M_lo</code>); "
         "<code>2</code> = exact fine-grid async live block.</li>\n"
-        "<li><strong>Exact Schur-complement marginal Fisher (<code>.fish_marginal = ON</code>):</strong> "
+        '<li><strong>Coupled low-order marginal sensitivity (<code>.sens_marginal = ON</code>)<a href="#cf-fn-3"><sup>[3]</sup></a>:</strong> '
         "Uses the calibrated null-space basis <code>B_&perp;</code> and lower-triangular congruence "
         "<code>S_cal = L_marg L_flat<sup>&minus;1</sup></code> (built from "
         "<code>mode_cov_marg_blk.fits</code> in <code>pywfs_fftcal_rnull.c</code>) so marginal "
@@ -576,7 +576,7 @@ def _render_sec4_calibration(lk: _CalFftLinker) -> str:
         (".seg_islands", "ON", "INIT", "Generic 4-neighbor BFS pupil-island segmentation (1..7 arbitrary spider islands).", "Zero hardcoded telescope angles; automatically finds 1, 3, 4 (Subaru V-spider), or 6 (ELT) islands."),
         (".gain_cal", "ON", "INIT", "Empirical small-signal Jacobian gain calibration against <code>.incmwfs</code>.", "Keep ON when <code>CMmodesWFS</code> is available; skipped automatically if empty."),
         (".null_islands", "OFF", "INIT", "Oblique island-piston nulling in <code>p2m</code> (only if DM basis does not already null petals).", "<strong>Keep OFF</strong> on both stages (<code>cacao-fpsexec-pywfsfftcal .null_islands=OFF</code>): Stage 1 pins petals explicitly and Stage 2 already incorporates BFS island nulling."),
-        (".fish_blk_nmode", "128", "INIT", "Leading DM modes saved in flat-WF Fisher &amp; marginal covariance blocks (<code>0</code> = off).", "Generates <code>mode_fish_m.fits</code>, <code>mode_fish_blk.fits</code>, and <code>mode_cov_marg_blk.fits</code> for live <code>pyWFSfft</code> Fisher / <code>fgate</code>."),
+        (".sens_blk_nmode", "128", "INIT", "Leading DM modes saved in flat-WF modal sensitivity &amp; marginal covariance blocks (<code>0</code> = off).", "Generates <code>mode_fish_m.fits</code>, <code>mode_fish_blk.fits</code>, and <code>mode_cov_marg_blk.fits</code> for live <code>pyWFSfft</code> sensitivity / <code>fgate</code>."),
         (".out.n_islands", "0", "OUTPUT", "Detected connected pupil islands (<code>1</code> = unsegmented, <code>2..7</code> = spider-segmented).", "Confirms spider topology discovered automatically from pupil amplitude."),
         (".out.flat_corr_f", "0.0", "OUTPUT", "Fine calibrated flat-WF intensity Pearson correlation against <code>wfsref</code>.", "Target <code>&gt; 0.995</code> (AO3k / SCExAO achieves <code>0.99991 / 0.99976</code>)."),
         (".out.cal_sec", "0.0", "OUTPUT", "Calibration wall compute time [s].", "Full <code>R_null</code> + Fisher bundle takes <code>2.3 s</code> (Stg2, 1281 modes) and <code>9.9&ndash;11.9 s</code> (Stg1, 1725&ndash;2301 modes)."),
@@ -680,8 +680,8 @@ def _render_sec5_c_engine(lk: _CalFftLinker) -> str:
         (".outcoeff", "aol1_modevalWFS", "INIT", "Output modal WFS coefficients (<code>M&times;1</code>) drop-in for <code>mfilt</code>.", "Directly replaces <code>wfs2cmodeval-&lt;N&gt;</code>; zero downstream rewiring required."),
         (".outrecgain", "", "INIT", "Optional live modal reconstructor transfer stream (e.g. <code>aolN_wfsRecGain</code>).", "Set to <code>aolN_wfsRecGain</code> in production; consumed by <code>modalfilter .comp.use_recgain=ON</code>, <code>modalog</code>, and <code>mlt.psfrecon</code> (<code>1.000</code> in pure <code>R_null</code>)."),
         (".outrecvar", "", "INIT", "Optional live single-frame Fisher noise variance stream (e.g. <code>aolN_wfsRecVar</code>).", "Set to <code>aolN_wfsRecVar</code>; drives coordinated <code>modalopt</code> Fisher-Wiener cost and exact <code>mlt.psfrecon</code> denoising."),
-        (".outfishdiag", "", "INIT", "Optional unregularized live modal Fisher diagonal stream (<code>aolN_wfsFishDiag [M&times;1]</code>).", "Wire to <code>mfilt .comp.fgate.infishdiag</code> for dynamical information gating."),
-        (".outfishblk", "", "INIT", "Optional unregularized coupled Fisher block stream (<code>aolN_wfsFishBlk [fish_nmode&sup2;]</code>).", "Wire to <code>mfilt .comp.fgate.infishblk</code> for rotated blind-subspace rejection."),
+        (".outsensdiag", "", "INIT", "Optional unregularized live modal sensitivity diagonal stream (<code>aolN_wfsSensDiag [M&times;1]</code>).", "Wire to <code>mfilt .comp.fgate.insensdiag</code> for dynamical sensitivity gating."),
+        (".outsensblk", "", "INIT", "Optional unregularized coupled modal sensitivity block stream (<code>aolN_wfsSensBlk [sens_nmode&sup2;]</code>).", "Wire to <code>mfilt .comp.fgate.insensblk</code> for rotated blind-subspace rejection."),
         (".outphi", "", "INIT", "Optional 2D reconstructed pupil phase stream [rad].", "Enable with <code>.pub_phi=ON</code> for live pupil diagnostics."),
         (".outamp", "", "INIT", "Optional 2D reconstructed pupil beam amplitude stream <code>A_0 exp(&chi;)</code>.", "Wired to <code>aol1_fft_amp</code> with <code>.solve_amp=ON</code> &amp; <code>.pub_amp=ON</code> to feed <code>mlt-windlayers .wfsmode=2</code>."),
         (".inmzpo", "", "INIT", "Optional modal zero-point offset stream (e.g. <code>aol2_mzpo</code>) subtracted from <code>outcoeff</code>.", "Driven by <code>zpo_m-*</code> via <code>dm2m.fits</code> for native modal ZPO without WFS-pixel projection."),
@@ -716,19 +716,19 @@ def _render_sec5_c_engine(lk: _CalFftLinker) -> str:
         (".lam_lap_amp", "30.0", "LIVE", "MAP intra-island Laplacian smoothness prior on log-amplitude scintillation <code>&chi;</code>.", "Default <code>30.0</code> suppresses high-k photon noise in deconvolved scintillation maps."),
         (".lam_l2_amp", "8.0", "LIVE", "MAP L2 shrinkage prior on log-amplitude scintillation <code>&chi;</code>.", "Default <code>8.0</code> keeps scintillation bounded at low SNR."),
         (".gamma_amp", "0.95", "LIVE", "Temporal hot-start decay factor applied to previous log-amplitude <code>&chi;_prev</code>.", "Default <code>0.95</code> for smooth scintillation RTI tracking."),
-        (".fish_mode", "0", "INIT", "Fisher engine mode: <code>0</code>=static flat-WF scaled, <code>1</code>=async live coarse block, <code>2</code>=async live fine block.", "Use <code>1</code> (or <code>2</code>) when driving <code>mfilt .comp.fgate</code> under nonlinear seeing swings."),
-        (".fish_marginal", "ON", "INIT", "Schur-complement marginal Fisher (<code>ON</code> = exact marginal via <code>B_perp+S_cal</code>; <code>OFF</code> = conditional <code>m2p</code>).", "Keep <code>ON</code> for unbiased marginal precision across coupled low-order modes."),
-        (".fish_nmode", "64", "INIT", "Coupled leading modes <code>M_lo</code> in <code>.outfishblk</code> (max <code>256</code>).", "<code>64</code> captures low/mid-order nonlinear coupling in ~10&ndash;40 &mu;s <code>fgate</code> update."),
-        (".fish_nthreads", "4", "INIT", "Background worker threads for async live Fisher (<code>fish_mode = 1</code> or <code>2</code>).", "Runs completely off the critical WFS RT path via snapshot handoff."),
-        (".fish_base_cpu", "-1", "INIT", "Base CPU core for Fisher worker pinning (<code>-1</code> = auto offset from RTI, <code>-2</code> = off).", "Keep <code>-1</code> to isolate Fisher threads from the RTI FFT pool."),
-        (".fish_nprobe", "16", "INIT", "Fine-grid radial optical-gain probe modes for <code>m &ge; fish_nmode</code> (<code>0</code> = off).", "Tracks smooth radial nonlinear OG rolloff across high-order modes."),
-        (".fish_stride", "1", "LIVE", "Minimum frame stride between async Fisher snapshot submissions.", "Increase (e.g. <code>2&ndash;4</code>) to reduce background Fisher CPU on slow-seeing targets."),
+        (".sens_mode", "0", "INIT", "Sensitivity engine mode: <code>0</code>=static flat-WF scaled, <code>1</code>=async live coarse block, <code>2</code>=async live fine block.", "Use <code>1</code> (or <code>2</code>) when driving <code>mfilt .comp.fgate</code> under nonlinear seeing swings."),
+        (".sens_marginal", "ON", "INIT", "Marginal modal sensitivity (<code>ON</code> = accounts for unmodeled modes via <code>B_perp+S_cal</code>; <code>OFF</code> = conditional <code>m2p</code>).", "Keep <code>ON</code> for unbiased marginal precision across coupled low-order modes."),
+        (".sens_nmode", "64", "INIT", "Coupled leading modes <code>M_lo</code> in <code>.outsensblk</code> (max <code>256</code>).", "<code>64</code> captures low/mid-order nonlinear coupling in ~10&ndash;40 &mu;s <code>fgate</code> update."),
+        (".sens_nthreads", "4", "INIT", "Background worker threads for async live sensitivity (<code>sens_mode = 1</code> or <code>2</code>).", "Runs completely off the critical WFS RT path via snapshot handoff."),
+        (".sens_base_cpu", "-1", "INIT", "Base CPU core for sensitivity worker pinning (<code>-1</code> = auto offset from RTI, <code>-2</code> = off).", "Keep <code>-1</code> to isolate sensitivity threads from the RTI FFT pool."),
+        (".sens_nprobe", "16", "INIT", "Fine-grid radial optical-gain probe modes for <code>m &ge; sens_nmode</code> (<code>0</code> = off).", "Tracks smooth radial nonlinear OG rolloff across high-order modes."),
+        (".sens_stride", "1", "LIVE", "Minimum frame stride between async sensitivity snapshot submissions.", "Increase (e.g. <code>2&ndash;4</code>) to reduce background CPU on slow-seeing targets."),
         (".out.chi2", "0.0", "OUTPUT", "Post-solve reduced Poisson&ndash;RON <code>&chi;&sup2;_&nu;</code> (EMA).", "Healthy <code>DEFAULT</code> target: <strong>0.90&ndash;1.05</strong> (at <code>m=6</code> bright-normalized <code>0.17&ndash;0.49</code>)."),
-        (".out.coh_sr", "1.0", "OUTPUT", "Richardson-debiased IV coherent Strehl <code>1 &minus; &alpha;</code>.", "Tracks super-Nyquist halo in real time (<code>0.888</code> Stg1 / <code>0.751</code> Stg2 on <code>DEFAULT</code>)."),
+        (".out.coh_sr", "1.0", "OUTPUT", "Noise-debiased coherent Strehl <code>1 &minus; &alpha;</code>.", "Tracks super-Nyquist halo in real time (<code>0.888</code> Stg1 / <code>0.751</code> Stg2 on <code>DEFAULT</code>)."),
         (".out.recgain_med", "1.0", "OUTPUT", "Median live modal reconstructor transfer <code>H_reg</code> across controlled modes.", "Reads <code>1.0000</code> identically across all 4 maintained <code>DEFAULT</code> presets."),
         (".out.scint_rms", "0.0", "OUTPUT", "RMS of reconstructed pupil log-amplitude scintillation <code>&chi;</code> (~0.5&times; intensity scint.).", "Active when <code>.solve_amp=ON</code> (monitors upper-altitude Fresnel scintillation)."),
         (".out.dt_us", "0.0", "OUTPUT", "EMA per-frame wall solve time [&mu;s].", "Monitors real-time compute headroom in <code>milk-fps-info</code> &amp; <code>COMPUTE_REPORT.md</code>."),
-        (".out.fish_updates", "0", "OUTPUT", "Async Fisher block updates completed (plus <code>.out.fish_dt_us</code> &amp; <code>.out.fish_og_med</code>).", "Verifies live Fisher refresh rate and median nonlinear optical-gain factor."),
+        (".out.sens_updates", "0", "OUTPUT", "Async sensitivity block updates completed (plus <code>.out.sens_dt_us</code> &amp; <code>.out.sens_og_med</code>).", "Verifies live sensitivity refresh rate and median nonlinear optical-gain factor."),
     ]
     return (
         '<h2 id="c-avx512-unit">5. Modular C11 / AVX-512 Engine &amp; FPS Parameter Reference '
@@ -813,7 +813,7 @@ def _render_sec6_synergy(lk: _CalFftLinker) -> str:
         "  </div>\n"
         '  <div class="pcg-card pcg-card-good">'
         "    <h4>3. Live Fisher Gating &amp; Flawless 2-Stage Petaling</h4>"
-        "    <p>Async <code>wfsFishDiag</code>/<code>wfsFishBlk</code> streams feed "
+        "    <p>Async <code>wfsSensDiag</code>/<code>wfsSensBlk</code> streams feed "
         "    <code>mfilt .comp.fgate.*</code> to suppress transient blind subspaces without "
         "    steady-state double-shrinkage. Meanwhile, smooth coarse preconditioning "
         "    (<code>lam_c = 8.0</code>), Dirichlet coordinate-descent unwrapping, and "
@@ -1026,7 +1026,14 @@ def _render_sec9_references(lk: _CalFftLinker) -> str:
         "<code>benches/ao3k_scexao/sim-ao3k-scexao.milk</code>, "
         "<code>benches/ao3k_scexao/petal_unwrap.calc</code>, and "
         "<code>scripts/build-cal-fft-gn-figures.py</code>.</li>\n"
-        "</ul>"
+        "</ul>\n"
+        "<h3>Footnotes &amp; References</h3>\n"
+        '<ol class="muted">\n'
+        '<li id="cf-fn-1">L. F. Richardson (1911), <em>"The approximate arithmetical solution by finite differences of physical problems involving differential equations,"</em> Phil. Trans. R. Soc. A 210, 307&ndash;357 &mdash; two-point Richardson extrapolation combined with deterministic instrumental-variable projection for noise-debiased incoherent halo estimation (<code>&alpha;</code>).</li>\n'
+        '<li id="cf-fn-2">D. C. Ghiglia &amp; M. D. Pritt (1998), <em>Two-Dimensional Phase Unwrapping: Theory, Algorithms, and Software</em>, Wiley &mdash; intra-island Dirichlet energy coordinate-descent 2&pi; phase unwrapping.</li>\n'
+        '<li id="cf-fn-3">R. A. Fisher (1922), <em>"On the mathematical foundations of theoretical statistics,"</em> Phil. Trans. R. Soc. A 222, 309&ndash;368 &mdash; exact Poisson&ndash;RON Fisher information matrix and Schur-complement marginal sensitivity across coupled modes.</li>\n'
+        '<li id="cf-fn-4">R. Ragazzoni (1996), <em>"Pupil plane wavefront sensing with an oscillating prism,"</em> J. Mod. Opt. 43(2), 289&ndash;293; V. Chambouleyron et al. (2020), <em>A&amp;A</em> 644, A6 (Pyramid WFS optical gain and convolutional modeling).</li>\n'
+        "</ol>"
     )
 
 

@@ -73,6 +73,10 @@
         "optical gain",
         "offload",
         "whitening",
+        "whiteness",
+        "modalwhite",
+        "bartlett",
+        "ljung-box",
         "dmpsf",
         "fgate"
       ]

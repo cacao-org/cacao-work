@@ -367,6 +367,11 @@ def build_sim_table_row(
         if m.get("has_pyrwfs_report")
         else ""
     )
+    mw_link = (
+        f'<a href="{base}/{mslug_esc}/modalwhite.html">Whiteness</a>'
+        if m.get("has_modalwhite_report")
+        else ""
+    )
     sub_links = (
         '<div class="sublinks-row">'
         f'<a href="{base}/{mslug_esc}/index.html">Overview</a>'
@@ -374,6 +379,7 @@ def build_sim_table_row(
         f'<a href="{base}/{mslug_esc}/optical.html">Optical</a>'
         f"{eof_link}"
         f"{pyrwfs_link}"
+        f"{mw_link}"
         f'<a href="{base}/{mslug_esc}/runtime.html">{rt_lbl}</a>'
         f'<a href="{base}/{mslug_esc}/how_to_run.html">How to Run</a>'
         "</div>"

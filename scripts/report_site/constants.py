@@ -88,8 +88,14 @@ PYRWFS_IMAGES = {
 EOF_REGIME_IMAGES = {
     "eof_mem_reg_summary_3x2.png",
     "predictive_control_summary_2x2.png",
+    "modalwhite_summary_2x2.png",
     "eof_pf_matrix_3d.png",
     "eof_pf_lag_slices.png",
+}
+
+MODALBUDGET_IMAGES = {
+    "modalbudget_timetrace_3x2.png",
+    "modalbudget_modal_2d.png",
 }
 
 LOOP_CALIB_IMAGES = {
@@ -163,6 +169,18 @@ FRIENDLY_FIG_LABELS: dict[str, str] = {
     "selfrm_summary_2x4.png": "Modal Self-Response Matrix Summary (selfRM)",
     "predictive_control_summary_2x2.png": (
         "PSOL Auto-Regressive Predictive Control Filter & Modal Residual Summary (2x2)"
+    ),
+    "modalwhite_summary_2x2.png": (
+        "Closed-Loop Modal Whiteness Audit (cacao-fpsexec-modalwhite): MA(d-1) Cliff, "
+        "Temporal & Cross-Mode Correlation Scores, OOS Recoverable WFE & WFS-DM Phase Map (2x2)"
+    ),
+    "modalbudget_timetrace_3x2.png": (
+        "Real-Time Modal Residual Variance Time Trace (cacao-modalbudget): Stacked Physical "
+        "Variance, Component RMS vs No-PF Counterfactual & Live Spectral Closure QA (3x2)"
+    ),
+    "modalbudget_modal_2d.png": (
+        "Per-Mode Error Budget, Time x Mode Bottleneck Waterfall & Non-Redundant Half-Plane "
+        "(kx >= 0) 2D Spatial-Frequency Maps of Phot+RON vs Lag/Pred (cacao-modalbudget)"
     ),
     "eof_mem_reg_summary_3x2.png": (
         "EOF/MEM & EOF/REG Multi-Regime Cluster Library, Retrieval Proportions, "

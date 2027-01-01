@@ -299,6 +299,7 @@ def build_sim_optical_html(
     has_compute_report: bool,
     has_pyrwfs_report: bool = False,
     has_eof_report: bool = False,
+    has_modalwhite_report: bool = False,
     updated_utc: str,
     turb_profile: dict[str, object] | None = None,
     eof_md: str = "",
@@ -482,6 +483,12 @@ def build_sim_optical_html(
             "<strong>Pyramid WFS &rarr;</strong> "
             "<span>flux/Strehl proxy, 6-DOF alignment, wind layers &amp; WFS snapshots</span></a>"
         )
+    if has_modalwhite_report:
+        cross_links.append(
+            '<a class="sim-crosslink-chip" href="modalwhite.html">'
+            "<strong>Modal Whiteness &rarr;</strong> "
+            "<span>MA(d&minus;1) cliff, temporal/cross-mode correlation (Q_vw/Q_xmode), OOS recov WFE &amp; alerts</span></a>"
+        )
     if has_loop_calib:
         cross_links.append(
             '<a class="sim-crosslink-chip" href="config.html#loop-calibration-latency-modal-control">'
@@ -544,6 +551,8 @@ def build_sim_optical_html(
         exclude_extra.add("perturb_summary_2x2.png")
     if has_eof_report:
         exclude_extra |= set(EOF_REGIME_IMAGES)
+    if has_modalwhite_report:
+        exclude_extra.add("modalwhite_summary_2x2.png")
     if has_pyrwfs_report:
         exclude_extra |= set(PYRWFS_IMAGES)
     else:
@@ -597,6 +606,7 @@ def build_sim_optical_html(
         has_compute_report=has_compute_report,
         has_pyrwfs_report=has_pyrwfs_report,
         has_eof_report=has_eof_report,
+        has_modalwhite_report=has_modalwhite_report,
         body_html=raw_body,
         toc_items=toc_items,
         page_scripts=tuple(page_scripts),

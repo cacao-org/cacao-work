@@ -16,6 +16,8 @@ from .predictive_control import build_predictive_control_guide_html
 from .sim_config import build_sim_config_html
 from .sim_eof import build_sim_eof_html
 from .sim_how_to_run import build_sim_how_to_run_html
+from .sim_modalbudget import build_sim_modalbudget_html, extract_modalbudget_stage_map
+from .sim_modalwhite import build_sim_modalwhite_html, extract_modalwhite_stage_map
 from .sim_optical import build_sim_optical_html
 from .sim_overview import build_sim_overview_html
 from .sim_pyrwfs import build_sim_pyrwfs_html
@@ -40,7 +42,11 @@ __all__ = [
     "build_sim_config_html",
     "build_sim_eof_html",
     "build_sim_how_to_run_html",
+    "build_sim_modalbudget_html",
+    "extract_modalbudget_stage_map",
+    "build_sim_modalwhite_html",
     "build_sim_optical_html",
+    "extract_modalwhite_stage_map",
     "build_sim_overview_html",
     "build_sim_pyrwfs_html",
     "build_sim_runner_html",

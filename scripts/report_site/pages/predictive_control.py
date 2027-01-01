@@ -163,7 +163,7 @@ def _render_hero_and_toc(lk: _GuideLinker) -> str:
         + kpi_card("Production DEFAULT", "Block-EOF(B=32, P=24)", "Parallel PF + modalopt + CMODES + selflearn + windlayers")
         + kpi_card("Full Control Stack", "10 RT & Online Units", "mfilt, AR/EOF, selflearn, modalopt, mlt-cmodes/windlayers/pfvalid")
         + kpi_card("RT Inference", "24–114 µs / frame", "Fits cleanly inside 1–2 kHz loops with 0 timeouts")
-        + kpi_card("Safety Guarantee", "1.000x Null Noise", "Causal OOS Stein gates, Fisher fgate & modalwhite")
+        + kpi_card("Safety Guarantee", "1.000x Null Noise", "Held-out shrinkage safety gates, live sensitivity gate & modalwhite")
         + "</div>\n"
         '<div class="hero-actions">'
         '<a class="btn" href="#setup-workflow">Step-by-Step Setup &rarr;</a>'
@@ -193,13 +193,13 @@ def _render_sec1_motivation_and_psol(lk: _GuideLinker) -> str:
     mermaid_graph = (
         '<div class="mermaid-wrap"><pre class="mermaid">\n'
         "flowchart LR\n"
-        '    WFS["Cal-FFT-GN PyWFS<br/>modevalWFS + wfsRecGain (1.0)<br/>+ wfsRecVar + wfsFishDiag/Blk<br/>+ outamp (A0 exp chi)"] --> M1["modalfilter (PSOL + fgate + dmclip)<br/>'
+        '    WFS["Cal-FFT-GN PyWFS<br/>modevalWFS + wfsRecGain (1.0)<br/>+ wfsRecVar + wfsSensDiag/Blk<br/>+ outamp (A0 exp chi)"] --> M1["modalfilter (PSOL + fgate + dmclip)<br/>'
         'OL = (WFSfact*mWFSfact/recgain)*WFS - DM_eff"]\n'
-        '    WFS -.->|"outamp (wfsmode=2)"| WL["mlt-windlayers<br/>+ autolag -> physics Gram"]\n'
+        '    WFS -.->|"outamp (wfsmode=2)"| WL["mlt-windlayers<br/>+ autolag -> physics cov"]\n'
         '    WL -->|"wl_layers"| MK\n'
         '    M1 -->|"aolN_modevalOL_buff<br/>(256-fr double buffer)"| MK["Async Solver (mkEOFPF)<br/>'
-        'Block-EOF(B=32, P=24) + ZOH/EWMA<br/>+ Regime Validity (K=8, NNLS, 4-BW)"]\n'
-        '    M1 -->|"WFS & OL buffs + wfsRecVar"| MOPT["modalopt (Fisher-Wiener)<br/>(g, alpha, mu) + .inQ rot"]\n'
+        'Block-EOF(B=32, P=24) + ZOH/EWMA<br/>+ Regime Validity (K=8, adaptive BW)"]\n'
+        '    M1 -->|"WFS & OL buffs + wfsRecVar"| MOPT["modalopt (SNR-Weighted)<br/>(g, alpha, mu) + .inQ rot"]\n'
         '    M1 -->|"CL & OL buffs"| CM["mlt-cmodes (H1hp CL-PCA)<br/>Q rotation + dual-gated AR(P<=128)"]\n'
         '    CM -->|"cmodes_Q (seqlock)"| MOPT\n'
         '    CM -->|"cmodes_Q + params"| BLEND\n'
@@ -207,12 +207,12 @@ def _render_sec1_motivation_and_psol(lk: _GuideLinker) -> str:
         '    MK -->|"eofPFmat"| APP["Real-Time Predictor<br/>applyEOFPF (80-108 us)"]\n'
         '    M1 -->|"aolN_modevalOL (live)"| APP\n'
         '    APP -->|"aolN_modevalPF_eof"| SL["Cascaded Self-Learning<br/>'
-        'cacaopc-selflearn (K=16, nl=1)<br/>Global RLS + libgric + Stein gates"]\n'
+        'cacaopc-selflearn (K=16, nl=1)<br/>Global RLS + Regime Atlas + Safety Gates"]\n'
         '    SL -->|"aolN_modevalPF + outPFstat"| BLEND["modalfilter Parallel PF (mode=1)<br/>'
         'u_int(rot) + mix*(zpo - PF) + notch"]\n'
         '    BLEND -->|"aolN_modevalDM"| DM["DM (+ OPD Pre-Shaper)<br/>dm01actual / dm01deficit"]\n'
         '    DM -.->|"realized OPD/deficit"| M1\n'
-        '    M1 -.->|"WFS & DM buffers"| WH["modalwhite<br/>Q_vw, Q_xmode, Alerts"]\n'
+        '    M1 -.->|"WFS & DM buffers"| WH["modalwhite<br/>tcorr_b0, xmode_b0, Alerts"]\n'
         "</pre></div>"
     )
     return (
@@ -247,7 +247,7 @@ def _render_sec1_motivation_and_psol(lk: _GuideLinker) -> str:
         "1. RecGain-calibrated PSOL:  modevalOL[m](t) = (comp.WFSfact * mWFSfact[m] / wfsRecGain[m]) * modevalWFS[m](t) - DM_eff[m](t)\n"
         "                             [active when .comp.use_recgain=ON; wfsRecGain=1.000 under pure R_null, <1 if faint R_mod engages]\n"
         "2. Realized-OPD / deficit:   DM_eff[m](t)   uses realized actuator surface (.comp.dmclip.actstream / .defstream) projected via\n"
-        "                             exact Tikhonov pseudoinverse P_pinv = (CM CM^T + lam I)^-1 CM, scaled by .comp.dmclip.psol_gain\n"
+        "                             exact damped least-squares pseudoinverse P_pinv = (CM CM^T + lam I)^-1 CM, scaled by .comp.dmclip.psol_gain\n"
         "3. Live Fisher gate W_k:     e_gated = W_k * (zpo - wfs_in),  phi_OL_gated = phi_pred + W_k^psol * (phi_OL_raw - phi_pred)\n"
         "                             [.comp.fgate.* (modalfilter_fgate.h): mode=0 inc, 1 abs, 2 auto; blind leak -leak_blind*(I - W_bar)*u]\n"
         "4. Parallel PF (PF.mode=1):  mixf[m]        = clamp(PF.mixcoeff * mPFmixfact[m] * outPFstat[m], 0, 1)\n"
@@ -288,8 +288,8 @@ def _render_sec1_motivation_and_psol(lk: _GuideLinker) -> str:
         "<code>wfsRecGain = 1.000</code> and near-unity optical gain; enabling "
         "<code>.comp.use_recgain=ON</code> automatically compensates any faint-star modal floor "
         "rolloff (<code>wfsRecGain &lt; 1</code>) in PSOL.</li>"
-        f"<li><strong>Live Fisher dynamical gate (<code>.comp.fgate.*</code>):</strong> "
-        "When <code>pyWFSfft</code> publishes <code>wfsFishDiag</code> / <code>wfsFishBlk</code>, "
+        f"<li><strong>Live wavefront-sensitivity dynamical gate (<code>.comp.fgate.*</code>):</strong> "
+        "When <code>pyWFSfft</code> publishes <code>wfsSensDiag</code> / <code>wfsSensBlk</code>, "
         "<code>modalfilter_fgate.h</code> computes a per-frame Bayesian gate <code>W_k</code> "
         "(<code>mode = 2</code> auto hybrid handoff from <code>W_k^abs</code> at cold-start to "
         "incremental <code>W_k^inc</code> at steady state, where <code>F_k = F_ref &rArr; W_k^inc = I</code> "
@@ -342,7 +342,7 @@ def _render_sec2_ladder(lk: _GuideLinker) -> str:
         "regime validity (<code>K=8</code>), unified <code>.diff_basis</code>, &amp; "
         "<code>mlt-windlayers</code> prior.</td>"
         "<td>Locks in <code>0.25 s</code> via AR(16) bootstrap; full EOF at <code>minsamples=5000/10000</code> "
-        "(<code>gram_halflife=60k/120k</code>; instant with <code>EOF/WIND</code>)</td>"
+        "(<code>cov_halflife=60k/120k</code>; instant with <code>EOF/WIND</code>)</td>"
         "<td><code>76–108 µs</code><br>(<code>0.7–1.0</code> CPU core)</td>"
         "<td class='wrap-cell'>Core spatial-temporal predictor for science ExAO, coronagraphy, "
         "and wind-lag suppression (<code>~3&times;</code> lower noise gain than AR).</td>"
@@ -409,10 +409,10 @@ def _render_sec3_ar(lk: _GuideLinker) -> str:
             "0.25 s startup).",
         ),
         (
-            ".reglambda",
+            ".reg_damping",
             "0.005",
             "LIVE",
-            "Relative Tikhonov ridge damping <code>&lambda; = reglambda * tr(G)/P</code>.",
+            'Relative regularization damping<a href="#pc-fn-5"><sup>[5]</sup></a> <code>&lambda; = reg_damping * tr(G)/P</code>.',
             "<code>1e-4–1e-3</code> on high-SNR Stage 1; <code>5e-3–1e-2</code> on lower-SNR Stage 2.",
         ),
         (
@@ -458,11 +458,11 @@ def _render_sec3_ar(lk: _GuideLinker) -> str:
         '<div class="pcg-eq-box">'
         '<span class="pcg-eq-lbl">Per-Mode Wiener-Ridge AR(P) Formulation (mkARPF.c / applyARPF.c)</span>'
         "Prediction:     y_hat_m(t + d) = sum_{k=0}^{P-1} w_{m,k} * x_m(t - k)\n"
-        "Normal Eq.:     (G_m + lam * I) w_m = rhs_m + lam * w_prior,   lam = reglambda * tr(G_m) / P\n"
+        "Normal Eq.:     (G_m + lam * I) w_m = rhs_m + lam * w_prior,   lam = reg_damping * tr(G_m) / P\n"
         "Safety guards:  ||w_m||_2^2 <= maxnorm2 (auto lam *= 3 backoff),  |sum_k w_{m,k}| <= maxdcgain < 1\n"
         "Live publish:   w_pub = (1 - loopgain) * w_pub + loopgain * w_m   (first update uses 1.0)"
         "</div>\n"
-        "<h3>Why AR(16) Is the Diagonal Sweet Spot (The Cauchy&ndash;Schwarz Intuition)</h3>\n"
+        "<h3>Why AR(16) Is the Diagonal Sweet Spot (History vs. Wind Crossing Time)</h3>\n"
         '<div class="pcg-card-grid">'
         '<div class="pcg-card pcg-card-warn">'
         "<h4>Too Short: AR(4) &amp; AR(8)</h4>"
@@ -547,7 +547,7 @@ def _render_sec4_eof(lk: _GuideLinker) -> str:
             "INIT",
             "Sliding PSOL training window [frames] (up to 65,536).",
             "<strong><code>DEFAULT</code> uses <code>12000</code> (Stg1 @ 1 kHz) / <code>24000</code> "
-            "(Stg2 @ 2 kHz)</strong>, extended by chunk-Gram memory (<code>gram_halflife = 60000 / 120000</code>).",
+            "(Stg2 @ 2 kHz)</strong>, extended by decayed covariance memory (<code>cov_halflife = 60000 / 120000</code>).",
         ),
         (
             ".minsamples",
@@ -560,19 +560,19 @@ def _render_sec4_eof(lk: _GuideLinker) -> str:
             "<code>mlt-windlayers</code> physics prior <code>n_prior = 1024</code>).",
         ),
         (
-            ".reglambda",
+            ".reg_damping",
             "0.04",
             "LIVE",
-            "Relative Tikhonov ridge <code>&lambda; = reglambda * tr(G)/D</code> for cross-mode blocks.",
+            'Relative regularization damping<a href="#pc-fn-5"><sup>[5]</sup></a> <code>&lambda; = reg_damping * tr(G)/D</code> for cross-mode blocks.',
             "<strong><code>DEFAULT</code> uses stage-asymmetric <code>0.04</code> (Stg1) / "
-            "<code>0.06</code> (Stg2)</strong>, paired with DOF Ledoit-Wolf shrinkage and "
+            "<code>0.06</code> (Stg2)</strong>, paired with sample-adaptive covariance shrinkage and "
             "<code>spec_off_ratio = 1.15</code>.",
         ),
         (
-            ".zoh_ridge",
+            ".zoh_prior",
             "ON",
             "LIVE",
-            "Centers ridge penalty toward the unity-DC EWMA ZOH prior "
+            "Centers damping penalty toward the unity-DC EWMA zero-order-hold prior "
             "(<code>.zoh_decay = 0.60</code>) instead of zero.",
             "<strong><code>ON</code> on BOTH Stage 1 AND Stage 2</strong> in all 4 production "
             "<code>DEFAULT</code> presets (<code>PF_ZOH_RIDGE=ON</code>, <code>PF_ZOH_RIDGE2=ON</code>). "
@@ -608,13 +608,13 @@ def _render_sec4_eof(lk: _GuideLinker) -> str:
             "ringing-free noise gain headroom).",
         ),
         (
-            ".gram_halflife",
+            ".cov_halflife",
             "60000",
             "LIVE",
-            "Extended-memory chunk-Gram exponential half-life [frames] (<code>0</code> = sliding "
+            "Exponential covariance-memory half-life [frames] (<code>0</code> = sliding "
             "<code>NBtrain</code> only).",
             "<strong><code>DEFAULT</code> uses <code>60000</code> (Stg1, 60 s) / <code>120000</code> "
-            "(Stg2, 60 s)</strong> inside the <code>K = 8</code> regime-weighted Gram library.",
+            "(Stg2, 60 s)</strong> inside the <code>K = 8</code> regime-weighted covariance library.",
         ),
     ]
     eof_ext_specs = [
@@ -727,10 +727,10 @@ def _render_sec4_eof(lk: _GuideLinker) -> str:
         "memory, <code>regime_kmax</code>, <code>windlayers</code> priors, OOS guards, and "
         "Filtered-X <code>dm_kernel</code>:</p>\n"
         "<ul>\n"
-        "<li><strong>Exact bidiagonal Gram congruence:</strong> Maps every empirical and prior "
-        "position-space Gram <code>(G_blk, R_blk)</code> into temporal-difference coordinates "
+        "<li><strong>Difference-space covariance transform:</strong> Maps every empirical and prior "
+        "position-space covariance <code>(G_blk, R_blk)</code> into temporal-difference coordinates "
         "via <code>T = L &otimes; I_b</code> without extra raw-frame storage.</li>\n"
-        "<li><strong>Exact 1D Schur-complement self-DC solve:</strong> Solves each mode's self-DC "
+        "<li><strong>Decoupled DC-mode solver:</strong> Solves each mode's self-DC "
         "gain exactly while enforcing <strong>identically zero cross-mode DC leakage</strong> "
         "(<code>cross_DC = 0.0000</code> across all modes and stages), preventing slow thermal "
         "petaling or tip/tilt drifts from leaking into neighboring modes.</li>\n"
@@ -756,22 +756,22 @@ def _render_sec4_eof(lk: _GuideLinker) -> str:
         "latency <code>v &middot; &tau;_lat / d_act</code> paired with <code>0.10 &middot; ln(RMS_mid)</code>, "
         "isolating wind/external anchors (<code>desc_mode &ge; 1</code>) from initial modal "
         "bootstrap anchors (<code>desc_mode = 0</code>).</li>\n"
-        "<li><strong><code>K &times; K</code> Gram transfer-loss matrix &amp; closed-form merge "
+        "<li><strong><code>K &times; K</code> cross-regime transfer-loss matrix &amp; automatic merge "
         "(<code>merge = ON</code>, <code>merge_thresh = 1.25</code>):</strong> Evaluates exact "
         "cross-cluster predictive transfer loss <code>&Delta;L(i &rarr; j)</code> using "
-        "ZOH-centered ridge fits directly in Gram space (<code>rv_gram_xfer_block</code> / "
+        "ZOH-centered fits directly from stored covariances (<code>rv_gram_xfer_block</code> / "
         "<code>rv_gram_xfer_permode</code>). When mature pair weights "
         "(<code>w_eff &ge; max(1024, 16 D_sub)</code>) satisfy <code>merge_bias / var_saved &lt; thresh</code>, "
         "redundant anchors merge in closed form; stale immature orphans (<code>w_eff &lt; 1024</code>, "
         "unvisited <code>&ge; 12</code> chunks) are absorbed into their nearest mature neighbor.</li>\n"
-        "<li><strong>4-Bandwidth causal OOS geometric ladder (<code>bw_adapt = ON</code>):</strong> "
+        "<li><strong>Adaptive 4-bandwidth blending (<code>bw_adapt = ON</code>):</strong> "
         "Scores four kernel bandwidth multipliers <code>{0.5, 1.0, 2.0, &infin;}</code> "
-        "relative to base <code>bw = 0.09</code> on strictly causal out-of-sample blocks and "
-        "combines them via <strong>geometric log-space Hedge weighting</strong> (eliminating the "
+        "relative to base <code>bw = 0.09</code> on strictly held-out blocks and "
+        'combines them via <strong>online exponential-weight blending</strong><a href="#pc-fn-2"><sup>[2]</sup></a> (eliminating the '
         "+87.5% neutral widening bias of arithmetic averaging).</li>\n"
-        "<li><strong>Online Lawson-Hanson NNLS metric learning &amp; intrinsic <code>K*(5%)</code> "
+        "<li><strong>Non-negative regime-distance calibration &amp; intrinsic <code>K*(5%)</code> "
         "(<code>metric_adapt = ON</code>):</strong> Fits non-negative anisotropic descriptor "
-        "weights <code>s_a</code> via bounded Lawson-Hanson NNLS against observed transfer loss "
+        'weights <code>s_a</code> via bounded non-negative least squares<a href="#pc-fn-3"><sup>[3]</sup></a> against observed transfer loss '
         "<code>&Delta;L(i &rarr; j)</code> (<code>regime_validity_nnls.c</code>). Offline "
         "<code>mlt-pfvalid</code> additionally computes complete-linkage intrinsic cluster counts "
         "<code>K*(5%)</code> and <code>K*(2%)</code> to calibrate <code>(rlim, K)</code> "
@@ -870,7 +870,7 @@ def _render_sec5_selflearn(lk: _GuideLinker) -> str:
             ".gate_eta",
             "0.995",
             "INIT",
-            "EMA decay of the causal out-of-sample James-Stein shrinkage gates (<code>alpha_l0</code>, <code>alpha_l1</code>).",
+            "EMA decay of the causal held-out shrinkage safety gates (<code>safety_gate_l0</code>, <code>safety_gate_l1</code>).",
             "<code>0.995</code> (~200-frame window) holds at <code>0.00</code> under pure noise.",
         ),
         (
@@ -943,15 +943,15 @@ def _render_sec5_selflearn(lk: _GuideLinker) -> str:
         "<code>||w_AR||_2^2 &le; max_ar_norm2</code> and <code>w_phys &in; [-0.35, +max_wfs_gain]</code>.</p>"
         "</div>"
         '<div class="pcg-card pcg-card-good">'
-        "<h4>3. Independent Causal OOS Stein Gates</h4>"
-        "<p>Scores strictly out-of-sample predictions before updating weights; on pure white noise, "
-        "<code>alpha_l0</code> / <code>alpha_l1</code> shrink automatically to <strong>0.00</strong>.</p>"
+        '<h4>3. Independent Shrinkage Safety Gates<a href="#pc-fn-1"><sup>[1]</sup></a></h4>'
+        "<p>Scores strictly held-out predictions before updating weights; on pure white noise, "
+        "<code>safety_gate_l0</code> / <code>safety_gate_l1</code> shrink automatically to <strong>0.00</strong>.</p>"
         "</div>"
         '<div class="pcg-card pcg-card-good">'
         "<h4>4. Shared Empirical Validity Controls</h4>"
-        "<p>Shares <code>regime_validity*.c</code> with <code>mkEOFPF</code> for closed-form "
-        "cluster Gram merges, 4-BW causal OOS blending, and online Lawson-Hanson NNLS key-metric "
-        "refinement, plus distance fail-safe &amp; outlier skipping.</p>"
+        "<p>Shares <code>regime_validity*.c</code> with <code>mkEOFPF</code> for automatic "
+        "covariance merges, adaptive 4-bandwidth blending<a href=\"#pc-fn-2\"><sup>[2]</sup></a>, and online non-negative distance-weight "
+        "calibration<a href=\"#pc-fn-3\"><sup>[3]</sup></a>, plus distance fail-safe &amp; outlier skipping.</p>"
         "</div>"
         "</div>\n"
         "<h3>Key <code>cacaopc-selflearn</code> Parameters &amp; Live A/B Controls</h3>\n"
@@ -974,18 +974,18 @@ def _render_sec6_coordinated_stack(lk: _GuideLinker) -> str:
         "dynamics, suppress coherent narrowband vibrations, and feed physical frozen-flow priors:</p>\n"
         # Subsection 4: Coordinated modalopt
         '<h3 id="modalopt-physics">6.1 Coordinated <code>cacao-fpsexec-modalopt</code> '
-        "(Fisher-Wiener DC+AC Physics, Parallel PF Dynamics &amp; <code>.inQ</code> CMODES Solver)</h3>\n"
+        "(SNR-Weighted DC+AC Physics, Parallel PF Dynamics &amp; <code>.inQ</code> CMODES Solver)</h3>\n"
         "<p>Refactored into <code>modalopt.c</code> + "
         "<code>modalopt_{plant,psd,cost,select,diag_rot}.c</code> (<code>a7dd8118</code>, "
         "<code>3c4c2932</code>, <code>2330872e</code>) and enabled on both stages "
         "(<code>MODALOPT = 1</code>, <code>--modalopt-alpha-min 0.75</code>, "
         "<code>--modalopt-pf-mix-max 0.98 / 0.75</code>, <code>--modalopt-apply-pfmix</code>):</p>\n"
         "<ul>\n"
-        "<li><strong>Fisher-Wiener DC+AC physics replacing <code>gdc_base</code>:</strong> "
+        "<li><strong>SNR-weighted DC+AC physics replacing <code>gdc_base</code>:</strong> "
         "Eliminates the legacy ad-hoc <code>gdc_base / bar_opt2 / wfs_var_ema</code> heuristic "
-        "in favor of an exact closed-form <strong>Fisher-Wiener DC complementary cost</strong> in "
-        "<code>modalopt_select.c</code> paired with matching Fisher-scaled Tikhonov DM "
-        "regularization <code>&lambda;_dm &middot; max(0, rv / rv_ref &minus; 1)</code> driven "
+        'in favor of an exact closed-form <strong>SNR-weighted DC drift penalty</strong><a href="#pc-fn-4"><sup>[4]</sup></a> in '
+        "<code>modalopt_select.c</code> paired with matching noise-scaled DM-effort "
+        "regularization<a href=\"#pc-fn-5\"><sup>[5]</sup></a> <code>&lambda;_dm &middot; max(0, rv / rv_ref &minus; 1)</code> driven "
         "directly by live <code>aolN_wfsRecVar</code> from <code>pyWFSfft</code> (zero new tuning "
         "knobs).</li>\n"
         "<li><strong>Parallel PF dynamics &amp; unconditional passivity bound:</strong> Jointly "
@@ -1090,9 +1090,9 @@ def _render_sec7_setup_workflow(lk: _GuideLinker) -> str:
         '<div class="pcg-step">'
         '<div class="pcg-step-hdr"><span class="guide-num">3</span>'
         "<strong>Start Block-EOF(B=32, P=24) in Shadow Mode &amp; Audit OOS Diagnostics</strong></div>"
-        f"<p>Start <code>mkEOFPF-N</code> (<code>B=32, P=24, reg=0.04/0.06, zoh_ridge=ON</code> "
+        f"<p>Start <code>mkEOFPF-N</code> (<code>B=32, P=24, reg_damping=0.04/0.06, zoh_prior=ON</code> "
         "on both stages, <code>zoh_decay=0.60, spec_off_ratio=1.15, maxnorm2=1.5, "
-        "gram_halflife=60000/120000, regime_kmax=8</code> + all 4 validity controls ON) + "
+        "cov_halflife=60000/120000, regime_kmax=8</code> + all 4 validity controls ON) + "
         f"<code>applyEOFPF-N</code> while keeping {lk.fps('modalfilter', '.PF.enable')}<code>=OFF</code>. "
         f"Confirm {lk.fps('mkEOFPF', '.out.eof_active')} reaches <code>1 &rarr; 2</code>, "
         f"{lk.fps('mkEOFPF', '.out.var_red_oos_pct')} &gt; +15%, and "
@@ -1116,12 +1116,13 @@ def _render_sec7_setup_workflow(lk: _GuideLinker) -> str:
         f"{lk.fps('selflearn', '.shadow')}<code>=ON</code> for 5&ndash;10 s, verify positive OOS "
         "VR, then set <code>shadow=OFF</code>. Optionally enable "
         "<code>mfilt .comp.fgate.enable=ON .comp.fgate.mode=2</code> fed by "
-        "<code>pyWFSfft .fish_mode=1</code>.</p>"
+        "<code>pyWFSfft .sens_mode=1</code>.</p>"
         "</div>"
         '<div class="pcg-step">'
         '<div class="pcg-step-hdr"><span class="guide-num">6</span>'
         "<strong>Audit Optimality with <code>modalwhite</code> &amp; Offline <code>mlt-pfvalid</code></strong></div>"
-        f"<p>Run {lk.algo('white', 'WHITE', 'analysis')} (<code>cacao-fpsexec-modalwhite</code>) "
+        f"<p>Run {lk.algo('white', 'WHITE', 'analysis')} (<code>cacao-fpsexec-modalwhite</code>; "
+        f"see the {lk.report('modalwhite_report', 'Modal Whiteness Technical Report')}) "
         "to confirm <code>alert_flags == 0</code> and recoverable WFE at the noise floor "
         "(<code>2.96 / 1.14 nm</code> on <code>DEFAULT</code>). Periodically run "
         "<code>milk-fpsexec-mlt-pfvalid</code> on recorded PSOL telemetry to verify intrinsic "
@@ -1177,7 +1178,7 @@ def _render_sec8_presets(lk: _GuideLinker) -> str:
         "<td><strong>Production ExAO — All 4 Maintained Presets (<code>DEFAULT</code>, <code>DEFAULT-BRIGHT</code>, <code>DEFAULT-SLOW</code>, <code>DEFAULT-BRIGHT-SLOW</code>)</strong></td>"
         f"<td>{lk.algo('eof', 'EOF')} (<code>B=32, P=24</code>) + {lk.algo('selflearn', 'SELFLEARN')} + <code>modalopt</code> + <code>mlt-cmodes</code> + {lk.algo('wind', 'WIND', 'online_calib')}</td>"
         "<td class='wrap-cell'><code>blocksize=32, PForder=24, reg=0.04/0.06, maxnorm2=1.5, "
-        "NBtrain=12000/24000, minsamples=5000/10000, gram_halflife=60000/120000, "
+        "NBtrain=12000/24000, minsamples=5000/10000, cov_halflife=60000/120000, "
         "PF_ZOH_RIDGE=ON, PF_ZOH_RIDGE2=ON, zoh_decay=0.60, spec_off_ratio=1.15, "
         "PF_REGIME_KMAX=8</code> (all 4 validity controls ON, <code>bw=0.09, rlim=0.10</code>), "
         "<code>PF.mode=1 (parallel, PF_MIX=1.0), MODALOPT=1, CMODES</code> both stages, "
@@ -1237,9 +1238,9 @@ def _render_sec9_troubleshooting(lk: _GuideLinker) -> str:
         f"<tr><td>{lk.fps('mkEOFPF', '.out.overfit_ratio')}</td>"
         '<td><span class="pcg-tag-ok">1.00 – 1.20</span></td>'
         "<td class='wrap-cell'>Ratio <code>rms_pred_oos / rms_pred_insample</code>; values <code>&gt; 1.30</code> flag under-regularization or small effective DOF.</td></tr>"
-        f"<tr><td>{lk.fps('selflearn', '.out.alpha_l0')} / {lk.fps('selflearn', '.out.alpha_l1')}</td>"
+        f"<tr><td>{lk.fps('selflearn', '.out.safety_gate_l0')} / {lk.fps('selflearn', '.out.safety_gate_l1')}</td>"
         '<td><span class="pcg-tag-ok">0.00 (null) or 0.2–0.9</span></td>'
-        "<td class='wrap-cell'>Causal OOS James-Stein shrinkage gates; stay at <code>0.00</code> on pure white noise.</td></tr>"
+        "<td class='wrap-cell'>Held-out shrinkage safety gates<a href=\"#pc-fn-1\"><sup>[1]</sup></a>; stay at <code>0.00</code> on pure white noise.</td></tr>"
         "<tr><td><code>mfilt .cmodes.orth_err</code> &amp; <code>.swaps</code></td>"
         '<td><span class="pcg-tag-ok">&lt; 1e-4 (0 rejects)</span></td>'
         "<td class='wrap-cell'>Verifies atomic seqlock orthogonality <code>||A_in A_out &minus; I||_F/&radic;M</code> and bumpless CMODES basis swaps.</td></tr>"
@@ -1260,13 +1261,13 @@ def _render_sec9_troubleshooting(lk: _GuideLinker) -> str:
         "</tr></thead><tbody>"
         "<tr>"
         '<td><span class="pcg-tag-bad">Overfitting</span><br><code>overfit_ratio &gt; 1.3</code> or <code>var_red_oos_pct &lt; 0</code></td>'
-        "<td class='wrap-cell'>Too few effective independent samples (e.g., slow wind) or <code>reglambda</code> too small for <code>D = P * B</code>.</td>"
-        "<td class='wrap-cell'>Raise <code>reglambda</code> (0.04/0.06 &rarr; 0.08/0.12), verify DOF Ledoit-Wolf shrinkage &amp; <code>spec_off_ratio = 1.15</code>, raise <code>gram_halflife</code>, or lower <code>blocksize</code>.</td>"
+        "<td class='wrap-cell'>Too few effective independent samples (e.g., slow wind) or <code>reg_damping</code> too small for <code>D = P * B</code>.</td>"
+        "<td class='wrap-cell'>Raise <code>reg_damping</code> (0.04/0.06 &rarr; 0.08/0.12), verify covariance shrinkage &amp; <code>spec_off_ratio = 1.15</code>, raise <code>cov_halflife</code>, or lower <code>blocksize</code>.</td>"
         "</tr>"
         "<tr>"
         '<td><span class="pcg-tag-bad">Ringing</span><br><code>alert_flags &amp; 2</code>, HF Stage-2 bursts</td>'
         "<td class='wrap-cell'>Regularization too weak on lower-SNR Stage-2 modes, loose <code>maxnorm2</code>, or aggressive <code>modalopt</code> mix ceiling.</td>"
-        "<td class='wrap-cell'>Ensure <code>reg2 &ge; 0.06</code>, <code>maxnorm2 &le; 1.5</code>, <code>spec_off_ratio = 1.15</code>, <code>zoh_decay = 0.60</code> (keep <code>zoh_ridge2 = ON</code> with <code>PF.mode = 1</code>), and cap <code>--modalopt-pf-mix-max2 0.75</code>.</td>"
+        "<td class='wrap-cell'>Ensure <code>reg2 &ge; 0.06</code>, <code>maxnorm2 &le; 1.5</code>, <code>spec_off_ratio = 1.15</code>, <code>zoh_decay = 0.60</code> (keep <code>zoh_prior = ON</code> with <code>PF.mode = 1</code>), and cap <code>--modalopt-pf-mix-max2 0.75</code>.</td>"
         "</tr>"
         "<tr>"
         '<td><span class="pcg-tag-warn">Cold-Start Petal Slip</span><br>1 &lambda; island jump in first 1–2 s</td>'
@@ -1353,7 +1354,16 @@ def _render_sec10_references(lk: _GuideLinker) -> str:
         "<code>cmodes_unit.c</code>, <code>cmodes_core.{h,c}</code> (<code>milk-fpsexec-mlt-cmodes</code>), "
         "<code>pf_validity_unit.c</code> (<code>milk-fpsexec-mlt-pfvalid</code>), and "
         "<code>windlayers_unit.c</code>, <code>windlayers_core.h</code> (<code>milk-fpsexec-mlt-windlayers</code>).</li>\n"
-        "</ul>"
+        "</ul>\n"
+        "<h3>Footnotes &amp; Statistical References</h3>\n"
+        '<ol class="muted">\n'
+        '<li id="pc-fn-1">W. James &amp; C. Stein (1961), <em>"Estimation with quadratic loss,"</em> Proc. 4th Berkeley Symp. Math. Stat. Probab. 1, 361&ndash;379 &mdash; empirical-Bayes shrinkage safety gating in <code>selflearn</code> and radial pooling in <code>modalopt</code>.</li>\n'
+        '<li id="pc-fn-2">Y. Freund &amp; R. E. Schapire (1997), <em>"A Decision-Theoretic Generalization of On-Line Learning and an Application to Boosting,"</em> J. Comput. Syst. Sci. 55(1), 119&ndash;139 &mdash; online exponential-weight (Hedge) blending across the 4-bandwidth ladder.</li>\n'
+        '<li id="pc-fn-3">C. L. Lawson &amp; R. J. Hanson (1974), <em>Solving Least Squares Problems</em>, Prentice-Hall &mdash; active-set non-negative least squares (NNLS) for regime-distance calibration.</li>\n'
+        '<li id="pc-fn-4">N. Wiener (1949), <em>Extrapolation, Interpolation, and Smoothing of Stationary Time Series</em>; R. A. Fisher (1922), <em>"On the mathematical foundations of theoretical statistics,"</em> Phil. Trans. R. Soc. A 222, 309&ndash;368 &mdash; SNR-weighted DC+AC cost and optimal linear prediction.</li>\n'
+        '<li id="pc-fn-5">A. N. Tikhonov (1963), <em>"Solution of incorrectly formulated problems and the regularization method,"</em> Dokl. Akad. Nauk SSSR 151, 501&ndash;504; A. E. Hoerl &amp; R. W. Kennard (1970), <em>Technometrics</em> 12(1), 55&ndash;67 &mdash; quadratic regularization damping <code>reg_damping</code>.</li>\n'
+        '<li id="pc-fn-6">O. Guyon &amp; J. R. Males (2017), <em>"Adaptive Optics Predictive Control with Empirical Orthogonal Functions (EOFs),"</em> arXiv:1707.00570; P. H. S. Torr (1998), <em>"Geometric Motion Segmentation and Model Selection,"</em> Phil. Trans. R. Soc. A 356, 1321&ndash;1340 (GRIC regime clustering).</li>\n'
+        "</ol>"
     )
 
 

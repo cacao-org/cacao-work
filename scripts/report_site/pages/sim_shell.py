@@ -16,6 +16,8 @@ SIM_TABS: tuple[tuple[str, str, str], ...] = (
     ("optical", "optical.html", "Optical Performance"),
     ("eof", "eof.html", "EOF Predictor"),
     ("pyrwfs", "pyrwfs.html", "Pyramid WFS"),
+    ("modalwhite", "modalwhite.html", "Modal Whiteness"),
+    ("modalbudget", "modalbudget.html", "Modal Budget"),
     ("runtime", "runtime.html", "Runtime Performance"),
     ("how_to_run", "how_to_run.html", "How to Run It"),
 )
@@ -31,6 +33,8 @@ def render_sim_page_shell(
     has_compute_report: bool,
     has_pyrwfs_report: bool = False,
     has_eof_report: bool = False,
+    has_modalwhite_report: bool = False,
+    has_modalbudget_report: bool = False,
     body_html: str,
     toc_items: list[tuple[str, str]] | tuple[tuple[str, str], ...] = (),
     page_scripts: tuple[str, ...] = (),
@@ -44,6 +48,8 @@ def render_sim_page_shell(
         for t in SIM_TABS
         if (t[0] != "pyrwfs" or has_pyrwfs_report or active_tab == "pyrwfs")
         and (t[0] != "eof" or has_eof_report or active_tab == "eof")
+        and (t[0] != "modalwhite" or has_modalwhite_report or active_tab == "modalwhite")
+        and (t[0] != "modalbudget" or has_modalbudget_report or active_tab == "modalbudget")
     )
     tab_lbls = {k: lbl for k, _, lbl in active_tabs}
     tab_links: list[str] = []
@@ -89,6 +95,8 @@ def render_sim_page_shell(
         has_compute_report=has_compute_report,
         has_pyrwfs_report=has_pyrwfs_report or active_tab == "pyrwfs",
         has_eof_report=has_eof_report or active_tab == "eof",
+        has_modalwhite_report=has_modalwhite_report or active_tab == "modalwhite",
+        has_modalbudget_report=has_modalbudget_report or active_tab == "modalbudget",
         page_kind="simulation",
         breadcrumbs=[
             ("Home", "../index.html"),

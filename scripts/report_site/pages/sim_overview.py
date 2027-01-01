@@ -142,6 +142,7 @@ def build_sim_overview_html(
     has_compute_report: bool,
     has_pyrwfs_report: bool = False,
     has_eof_report: bool = False,
+    has_modalwhite_report: bool = False,
     updated_utc: str,
     turb_profile: dict[str, object] | None = None,
     selfrm_summary: dict[str, object] | None = None,
@@ -299,7 +300,7 @@ def build_sim_overview_html(
                     f'Stg1 OffRMS {float(s1_sr.get("sky_offdiag_rms") or 0):.3f} · '
                     f'N={int(s1_sr.get("n_modes_probed") or 0)}'
                 )
-            kpis.append(kpi_card("selfRM g_opt (S1/S2)", val_s, sub_s))
+            kpis.append(kpi_card("On-Sky Optical Gain (S1/S2)", val_s, f"selfRM · {sub_s}"))
     if runtime_summary.get("wall_duration_s") is not None:
         kpis.append(
             kpi_card(
@@ -334,6 +335,18 @@ def build_sim_overview_html(
             '<span class="subpage-cta">Open Pyramid WFS &rarr;</span></a>\n'
         )
         card_num += 1
+    modalwhite_card = ""
+    if has_modalwhite_report:
+        modalwhite_card = (
+            '<a class="subpage-card" href="modalwhite.html">'
+            f"<div><h3>{card_num}. Modal Whiteness</h3>"
+            "<p>Controller-agnostic post-latency residual temporal correlation "
+            "(<code>tcorr_b0</code>), cross-mode wind coupling (<code>xmode_b0</code>), "
+            "held-out predictable WFE (<code>pred_wfe_nm</code>), WFS&ndash;DM leakage, "
+            "and supervisory alert gate audit.</p></div>"
+            '<span class="subpage-cta">Open Modal Whiteness &rarr;</span></a>\n'
+        )
+        card_num += 1
     rt_num = str(card_num)
     htr_num = str(card_num + 1)
     sub_cards = (
@@ -352,6 +365,7 @@ def build_sim_overview_html(
         '<span class="subpage-cta">Open Optical Performance &rarr;</span></a>\n'
         f"{eof_card}"
         f"{pyrwfs_card}"
+        f"{modalwhite_card}"
         '<a class="subpage-card" href="runtime.html">'
         f'<div><h3>{rt_num}. Runtime Performance</h3>'
         '<p>Phase-by-phase CPU/GPU/VRAM breakdown, per-process <code>PROCESSINFO</code> '
@@ -504,6 +518,7 @@ def build_sim_overview_html(
         has_compute_report=has_compute_report,
         has_pyrwfs_report=has_pyrwfs_report,
         has_eof_report=has_eof_report,
+        has_modalwhite_report=has_modalwhite_report,
         body_html=body,
         toc_items=toc_items,
         page_scripts=("redesign_ui.js",),

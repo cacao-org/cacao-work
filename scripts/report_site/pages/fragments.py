@@ -211,6 +211,7 @@ CURATED_STUDY_HERO_IMAGES: dict[str, str] = {
     "dm_dynamics_report": "dm_poke_actual_vs_sim_20khz_poster.png",
     "dm_preshaper_demo": "dm_preshaper_astrogrid_500hz_sbs_poster.png",
     "framerate_report": "fig2_master_wfe_vs_framerate_2x2.png",
+    "modalwhite_report": "fig1_ma_d1_cliff.png",
     "predictive_control_report": "ar_order_modal_and_psd_2x2.png",
     "unmod_pyrwfs_bias_report": "fig3_unmod_bias_default_sim.png",
     "wfspsf_hessian_report": "fig3_unmod_psfr_gallery_0p4rad_1e5ph.png",

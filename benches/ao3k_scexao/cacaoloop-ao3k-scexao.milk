@@ -282,6 +282,16 @@ CMODES_MIN_SWAP_SEC="${CACAO_CMODES_MIN_SWAP_SEC:-4.0}"
 FFT_CHI2_THR="${CACAO_FFT_CHI2_THR:-3.0}"
 FFT_ALPHA_EMA="${CACAO_FFT_ALPHA_EMA:-0.04}"
 FFT_PUB_PHI="${CACAO_FFT_PUB_PHI:-0}"
+FFT_PUB_RES="${CACAO_FFT_PUB_RES:-0}"
+FFT_RES_FRESH_FWD="${CACAO_FFT_RES_FRESH_FWD:-0}"
+FFT_DICT="${CACAO_FFT_DICT:-0}"
+FFT_DICT_DIR="${CACAO_FFT_DICT_DIR:-}"
+FFT_DICT_K="${CACAO_FFT_DICT_K:-5}"
+FFT_DICT_NGN_C="${CACAO_FFT_DICT_NGN_C:-1}"
+FFT_DICT_NGN_F="${CACAO_FFT_DICT_NGN_F:-1}"
+FFT_DICT_MAX_DIST="${CACAO_FFT_DICT_MAX_DIST:-0.0}"
+FFT_DICT_NPETALS="${CACAO_FFT_DICT_NPETALS:-6000}"
+FFT_DICT_NGUSTS="${CACAO_FFT_DICT_NGUSTS:-2000}"
 
 if [[ "${PF_MODE}" == "eof" ]]; then
     PF_MK_UNIT="mkEOFPF-${N}"
@@ -762,7 +772,7 @@ ${PF_MK_UNIT}.PForder                   = ${PF_ORDER}
 ${PF_MK_UNIT}.PFlatency                 = ${pf_lat}
 ${PF_MK_UNIT}.NBtrain                   = ${PF_NBTRAIN}
 ${PF_MK_UNIT}.minsamples                = ${PF_MINSAMPLES}
-${PF_MK_UNIT}.reglambda                 = ${PF_REG}
+${PF_MK_UNIT}.reg_damping               = ${PF_REG}
 ${PF_MK_UNIT}.procinfo.loopcntMax       = -1
 ${PF_MK_UNIT}.procinfo.triggermode      = 3
 ${PF_MK_UNIT}.procinfo.triggersname     = ${PFX}modevalOL_buff
@@ -961,7 +971,7 @@ EOF
             "modalopt-${N}.pf_leak_start=${PF_LEAK_START}" \
             "modalopt-${N}.tau_fast=${MODALOPT_TAU_FAST}" \
             "modalopt-${N}.tau_faint=${MODALOPT_TAU_FAINT}" \
-            "modalopt-${N}.eb_enable=ON" \
+            "modalopt-${N}.radial_pool_on=ON" \
             "modalopt-${N}.ring_enable=ON" \
             "modalopt-${N}.apply_gain=ON" \
             "modalopt-${N}.apply_mult=ON" \
@@ -1523,6 +1533,86 @@ PYEOF
         (( FFT_PUB_PHI ))       && _pub_phi_str="ON"
         (( FFT_FLUX_CONSERVE )) && _fc_str="ON"
         (( FFT_SOLVE_AMP ))     && _sa_str="ON"
+        local _fft_res_args=()
+        if (( FFT_PUB_RES )); then
+            local _res_fresh_str="OFF"
+            (( FFT_RES_FRESH_FWD )) && _res_fresh_str="ON"
+            _fft_res_args=(
+                "wfs2cmodeval-${N}.outres=${PFX}fft_res"
+                "wfs2cmodeval-${N}.inresmask=${PFX}wfsmask"
+                "wfs2cmodeval-${N}.pub_res=ON"
+                "wfs2cmodeval-${N}.res_fresh_fwd=${_res_fresh_str}"
+            )
+        fi
+        local _fft_dict_args=()
+        if (( FFT_DICT )); then
+            local _dict_ready=0
+            if [[ -n "${FFT_DICT_DIR}" && -f "${FFT_DICT_DIR}/features.bin" && \
+                  -f "${FFT_DICT_DIR}/dict_phi_c.fits" && -d "${FFT_DICT_DIR}/clusterdat" ]]; then
+                local _dict_compat
+                _dict_compat="$(awk '
+                    function get_int(file, key,   line, s) {
+                        while ((getline line < file) > 0) {
+                            if (match(line, "\"" key "\"[[:space:]]*:[[:space:]]*-?[0-9]+")) {
+                                s = substr(line, RSTART, RLENGTH)
+                                sub(/^.*:[[:space:]]*/, "", s)
+                                close(file)
+                                return int(s)
+                            }
+                        }
+                        close(file)
+                        return -999
+                    }
+                    BEGIN {
+                        cm = ARGV[1]; dm = ARGV[2]
+                        c_ncam = get_int(cm, "n_cam"); c_nfft = get_int(cm, "n_fft_f"); c_npup = get_int(cm, "n_pup_c")
+                        if (c_ncam < 0) c_ncam = c_nfft
+                        d_ncam = get_int(dm, "n_cam"); d_nfft = get_int(dm, "n_fft"); d_npup = get_int(dm, "n_pup_c")
+                        print ((c_ncam == d_ncam && c_nfft == d_nfft && c_npup == d_npup && c_nfft > 0) ? "1" : "0")
+                    }' "../conf/pywfsfft/cal_meta.json" "${FFT_DICT_DIR}/dict_meta.json" 2>/dev/null || echo "0")"
+                if [[ "${_dict_compat}" == "1" ]]; then
+                    rm -rf "../conf/pywfsfft_dict"
+                    ln -sfn "$(realpath "${FFT_DICT_DIR}")" "../conf/pywfsfft_dict"
+                    _dict_ready=1
+                    echo "[cacaoloop]      Stage ${N} GRIC dict reused from ${FFT_DICT_DIR}"
+                fi
+            fi
+            if (( ! _dict_ready )); then
+                local _dictbuild_bin
+                _dictbuild_bin="$(command -v cacao-pyrwfs-dictbuild || true)"
+                if [[ -n "${_dictbuild_bin}" ]]; then
+                    rm -rf "../conf/pywfsfft_dict"
+                    echo "[cacaoloop]      Building Stage ${N} GRIC warm-start dict in pure C (${FFT_DICT_NPETALS} petals + ${FFT_DICT_NGUSTS} gusts)..."
+                    local _t_db0 _t_db1
+                    _t_db0="$(date +%s.%N)"
+                    "${_dictbuild_bin}" \
+                        --caldir "../conf/pywfsfft" \
+                        --outdir "../conf/pywfsfft_dict" \
+                        --n-petals "${FFT_DICT_NPETALS}" \
+                        --n-gusts "${FFT_DICT_NGUSTS}" \
+                        --ncpu "${FFT_NTHREADS}"
+                    _t_db1="$(date +%s.%N)"
+                    echo "[cacaoloop]      Stage ${N} GRIC dict built in $(awk -v a="${_t_db0}" -v b="${_t_db1}" 'BEGIN{printf "%.2f", b-a}') s"
+                    _dict_ready=1
+                    if [[ -n "${FFT_DICT_DIR}" ]]; then
+                        mkdir -p "${FFT_DICT_DIR}"
+                        cp -a "../conf/pywfsfft_dict/." "${FFT_DICT_DIR}/"
+                        echo "[cacaoloop]      Cached Stage ${N} GRIC dict to ${FFT_DICT_DIR}"
+                    fi
+                else
+                    echo "[cacaoloop] WARN: cacao-pyrwfs-dictbuild not found; running Stage ${N} without GRIC dict" >&2
+                fi
+            fi
+            if (( _dict_ready )); then
+                _fft_dict_args=(
+                    "wfs2cmodeval-${N}.dictdir=../conf/pywfsfft_dict"
+                    "wfs2cmodeval-${N}.dict_k=${FFT_DICT_K}"
+                    "wfs2cmodeval-${N}.n_gn_c_warm=${FFT_DICT_NGN_C}"
+                    "wfs2cmodeval-${N}.n_gn_f_warm=${FFT_DICT_NGN_F}"
+                    "wfs2cmodeval-${N}.dict_max_dist=${FFT_DICT_MAX_DIST}"
+                )
+            fi
+        fi
         local _fft_mzpo_args=()
         if (( USE_ZPO_MVM )) && [[ -f "../conf/pywfsfft/dm2m.fits" ]]; then
             local _nm_zpo=1
@@ -1563,6 +1653,8 @@ PYEOF
             "wfs2cmodeval-${N}.inpf=${PFX}modevalPF" \
             "wfs2cmodeval-${N}.inpfstat=${PFX}outPFstat" \
             "${_fft_mzpo_args[@]}" \
+            "${_fft_res_args[@]}" \
+            "${_fft_dict_args[@]}" \
             "wfs2cmodeval-${N}.caldir=../conf/pywfsfft" \
             "wfs2cmodeval-${N}.nthreads=${FFT_NTHREADS}" \
             "wfs2cmodeval-${N}.base_cpu=${FFT_BASE_CPU}" \
@@ -2525,7 +2617,7 @@ EOF
         "mfilt-${N}.PF.leak_start=${PF_LEAK_START}" \
         "${PF_MK_UNIT}.PForder=${PF_ORDER}" \
         "${PF_MK_UNIT}.NBtrain=${PF_NBTRAIN}" \
-        "${PF_MK_UNIT}.reglambda=${PF_REG}" \
+        "${PF_MK_UNIT}.reg_damping=${PF_REG}" \
         "${PF_APP_UNIT}.PForder=${PF_ORDER}"
     if [[ "${PF_MODE}" == "eof" ]]; then
         local eff_diagorder="${PF_DIAGORDER}"
@@ -2547,7 +2639,7 @@ EOF
             "${PF_MK_UNIT}.minsamples=${PF_MINSAMPLES}" \
             "${PF_MK_UNIT}.diagminsamples=${PF_DIAGMINSAMPLES}" \
             "${PF_MK_UNIT}.updateperiod=${PF_UPDATEPERIOD}" \
-            "${PF_MK_UNIT}.gram_halflife=${PF_GRAM_HALFLIFE}" \
+            "${PF_MK_UNIT}.cov_halflife=${PF_GRAM_HALFLIFE}" \
             "${PF_MK_UNIT}.regime_kmax=${PF_REGIME_KMAX}" \
             "${PF_MK_UNIT}.regime_kappa=${PF_REGIME_KAPPA}" \
             "${PF_MK_UNIT}.regime_bw=${PF_REGIME_BW}" \
@@ -2581,7 +2673,7 @@ EOF
             milk-fps-set -q "${PF_MK_UNIT}.maxdcgain=${PF_MAXDCGAIN}"
         fi
         if [[ -n "${PF_ZOH_RIDGE}" ]]; then
-            milk-fps-set -q "${PF_MK_UNIT}.zoh_ridge=${PF_ZOH_RIDGE}"
+            milk-fps-set -q "${PF_MK_UNIT}.zoh_prior=${PF_ZOH_RIDGE}"
         fi
         if [[ -n "${PF_ZOH_DECAY}" ]]; then
             milk-fps-set -q "${PF_MK_UNIT}.zoh_decay=${PF_ZOH_DECAY}"

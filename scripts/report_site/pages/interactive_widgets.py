@@ -383,7 +383,7 @@ def render_cal_fft_gn_playground() -> str:
         '<h3 style="display:inline-block;margin-left:0.35rem;">PyWFS Optical Gain g(k) &amp; Null-Space R_null Playground</h3></div>\n'
         '    <div class="filter-chip-row" data-cfg-modes="1">\n'
         '      <button type="button" class="filter-chip active" data-regmode="rnull">Cal-FFT-GN (R_null)</button>\n'
-        '      <button type="button" class="filter-chip" data-regmode="tikhonov">Cal-FFT-GN (Tikhonov)</button>\n'
+        '      <button type="button" class="filter-chip" data-regmode="tikhonov">Cal-FFT-GN (Uniform Damping)</button>\n'
         '      <button type="button" class="filter-chip" data-regmode="mvm">Linear MVM Baseline</button>\n'
         "    </div>\n"
         "  </div>\n"
