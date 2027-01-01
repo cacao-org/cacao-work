@@ -24,6 +24,14 @@ Tests:
           sub-step tracking error relative to ZOH hold.
         - White-noise null safety test (pure i.i.d. Gaussian noise): zero-centered
           regularized velocity weights stay near zero without amplifying noise.
+  18.4  Translation-basis `mkEOFPF (trans_mode=ON, mr_enable=ON, wl_layers)` +
+        `applyEOFPF (outdata_vel)` + `selflearn` + `mvalpacer` integration:
+        - Strictly-future causal velocity stencil at `lat_fr = 1.35` (< 2.5): verifies
+          zero target-to-regressor noise leakage on low-SNR faint-star frozen flow AND
+          confirms wind-anchored velocity prior (`n_prior > 0`) beats unanchored solve.
+        - White-noise + DC offset null safety at `lat_fr = 1.35` with active `wl_layers`.
+        - Full live SHM chain (`applyEOFPF -> selflearn -> mvalpacer` with `K_sub = 5`)
+          confirms `outdata_vel` passthrough alongside `selflearn` and exact ramp pacing.
 """
 
 from __future__ import annotations
@@ -34,6 +42,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+from astropy.io import fits
 
 
 def _run(cmd: str, env: dict[str, str], cwd: Path, timeout: int = 120) -> str:
@@ -769,4 +778,386 @@ sleep 0.1
         f"MR={rmse_mr:.4f} ({100*(1 - rmse_mr/rmse_zoh):.1f}% reduction) | "
         f"White-noise (0.040): pos_rms={pos_wn_rms:.4f}, vel_rms={vel_wn_rms:.4f} "
         f"(W_vel_rms={diag_wn.get('out.mr_vel_rms', 0):.4f})"
+    )
+
+
+def _synth_trans_frozen_flow(
+    ngrid: int = 16,
+    n_modes: int = 16,
+    n_frames: int = 1024,
+    vx_mps: float = 10.0,
+    vy_mps: float = 4.0,
+    frate_hz: float = 200.0,
+    dm_dx: float = 0.5,
+    noise_std: float = 0.0,
+    seed: int = 77,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Generate orthonormal 2D Fourier modes on circular pupil + frozen-flow modal time series."""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[:ngrid, :ngrid]
+    cx = 0.5 * (ngrid - 1)
+    rr = np.hypot(xx - cx, yy - cx)
+    mask = ((rr <= 0.46 * ngrid) & (rr >= 0.14 * ngrid)).astype(np.float32)
+    pup = mask > 0.5
+    npix = int(pup.sum())
+
+    # Smooth 2D Fourier basis modes inside the pupil, QR-orthonormalized
+    raw = []
+    for fy in range(-3, 4):
+        for fx in range(0, 4):
+            if fx == 0 and fy <= 0:
+                continue
+            ph = 2.0 * np.pi * (fx * xx + fy * yy) / float(ngrid)
+            raw.append(np.cos(ph)[pup])
+            raw.append(np.sin(ph)[pup])
+    mat = np.asarray(raw[:n_modes], dtype=np.float64).T
+    q_orth, _ = np.linalg.qr(mat)
+    modes = np.zeros((n_modes, ngrid, ngrid), dtype=np.float32)
+    for m in range(n_modes):
+        modes[m][pup] = q_orth[:, m].astype(np.float32)
+
+    # Advect multi-frequency frozen-flow phase screen at (vx, vy) on periodic 32x32 grid
+    nper = 32
+    L_m = nper * dm_dx
+    dt = 1.0 / frate_hz
+    fgrid = np.fft.fftfreq(nper, d=dm_dx)
+    fxx, fyy = np.meshgrid(fgrid, fgrid)
+    f2 = fxx**2 + fyy**2
+    amp = np.where(f2 > 0.0, (f2 + (1.0 / 25.0) ** 2) ** (-11.0 / 12.0), 0.0)
+    z0 = (rng.normal(size=(nper, nper)) + 1j * rng.normal(size=(nper, nper))) * amp
+    z0[0, 0] = 0.0
+    # Crop centered ngrid x ngrid pupil on each frame
+    c0 = (nper - ngrid) // 2
+    proj = q_orth.T  # [M x npix]
+    a_clean = np.zeros((n_frames, n_modes), dtype=np.float64)
+    for t in range(n_frames):
+        shift = np.exp(-2j * np.pi * (fxx * vx_mps + fyy * vy_mps) * (t * dt))
+        scr = np.real(np.fft.ifft2(z0 * shift))[c0 : c0 + ngrid, c0 : c0 + ngrid]
+        a_clean[t] = proj @ scr[pup]
+    a_clean /= max(1e-12, float(np.sqrt(np.mean(a_clean**2))))
+    a_noisy = a_clean + rng.normal(0.0, noise_std, size=a_clean.shape)
+    return mask, modes, a_clean.astype(np.float32), a_noisy.astype(np.float32)
+
+
+def test_18_4_trans_selflearn_mvalpacer_and_faint_vel_prior(shm_sandbox):
+    """Verify trans_mode + faint wind-anchored vel prior (lat=1.35) + selflearn + mvalpacer."""
+    _shm_dir, work_dir, env = shm_sandbox
+    rng = np.random.default_rng(404)
+
+    ngrid, n_modes, p_ord, k_sp = 16, 16, 8, 12
+    nsl, n_train_sl = 128, 4
+    n_tot = (n_train_sl + 2) * nsl
+    vx, vy, frate, dm_dx, lat = 9.0, 3.5, 150.0, 0.15, 1.35
+
+    mask, modes, a_clean, a_faint = _synth_trans_frozen_flow(
+        ngrid=ngrid,
+        n_modes=n_modes,
+        n_frames=n_tot,
+        vx_mps=vx,
+        vy_mps=vy,
+        frate_hz=frate,
+        dm_dx=dm_dx,
+        noise_std=0.30,
+        seed=77,
+    )
+    fits.writeto(work_dir / "dmmask.fits", mask, overwrite=True)
+    fits.writeto(work_dir / "dmmodes.fits", modes, overwrite=True)
+
+    # Single-layer wind table [1 x 16] matching mlt-windlayers SHM schema
+    wl_tbl = np.zeros((1, 16), dtype=np.float32)
+    wl_tbl[0, 0] = vx
+    wl_tbl[0, 1] = vy
+    wl_tbl[0, 5] = 1.0
+    wl_tbl[0, 8] = 1.0
+    wl_tbl[0, 15] = 1.0
+    fits.writeto(work_dir / "wl_tbl.fits", wl_tbl, overwrite=True)
+
+    for i in range(n_train_sl):
+        sl = a_faint[i * nsl : (i + 1) * nsl].astype(np.float32)
+        fits.writeto(work_dir / f"fs{i}.fits", sl, overwrite=True)
+
+    # Pure white noise + huge static DC offsets (+/- 5.0) for null safety at lat = 1.35
+    dc_off = rng.uniform(-5.0, 5.0, size=(1, n_modes))
+    wn_all = (rng.normal(0.0, 0.5, size=(n_train_sl * nsl, n_modes)) + dc_off).astype(np.float32)
+    for i in range(n_train_sl):
+        fits.writeto(work_dir / f"wn{i}.fits", wn_all[i * nsl : (i + 1) * nsl], overwrite=True)
+
+    copy_fn = """
+copy_inplace() {
+    local src="$1" tmp="$2" dst="$3"
+    milk-FITS2shm --no-procinfo -n "ld_${tmp}" exec "${src}" "@S:${tmp}" >/dev/null
+    milk-fps-init -q "cp_${tmp}" milk-fpsexec-mem-streamcopy >/dev/null
+    milk-fps-set -q \\
+        "cp_${tmp}.in_sname=${tmp}" \\
+        "cp_${tmp}.out_sname=${dst}" \\
+        "cp_${tmp}.procinfo.loopcntMax=1"
+    milk-fps-runstart -q "cp_${tmp}"
+    milk-fps-wait -q -t 10 "cp_${tmp}"
+    milk-fps-rm -f -q "cp_${tmp}"
+    milk-stream-rm -q --ignore-missing "${tmp}" >/dev/null 2>&1 || true
+}
+"""
+
+    def _train_trans(tag: str, prefix: str, n_prior: float) -> np.ndarray:
+        _run(
+            f"""
+{copy_fn}
+milk-stream-rm -q --ignore-missing \\
+    ol_{tag} pf_{tag} pf_{tag}_vel pf_{tag}_trans >/dev/null 2>&1 || true
+milk-FITS2shm --no-procinfo -n l0_{tag} exec {prefix}0.fits @S:ol_{tag} >/dev/null
+milk-fps-rm -f -q --ignore-missing mk_{tag} >/dev/null 2>&1 || true
+milk-fps-init -q mk_{tag} cacao-fpsexec-cacaopc-mkEOFPF >/dev/null
+milk-fps-set -q \\
+    mk_{tag}.inbuff=ol_{tag} \\
+    mk_{tag}.outPF=pf_{tag} \\
+    mk_{tag}.PForder={p_ord} \\
+    mk_{tag}.diagorder={p_ord} \\
+    mk_{tag}.blocksize=16 \\
+    mk_{tag}.PFlatency={lat} \\
+    mk_{tag}.NBtrain=1024 \\
+    mk_{tag}.diagminsamples=64 \\
+    mk_{tag}.minsamples=128 \\
+    mk_{tag}.updateperiod=1 \\
+    mk_{tag}.reg_damping=1e-2 \\
+    mk_{tag}.zoh_prior=ON \\
+    mk_{tag}.heldout_guard=OFF \\
+    mk_{tag}.dmmodes=dmmodes.fits \\
+    mk_{tag}.trans_dmmask=dmmask.fits \\
+    mk_{tag}.wl_layers=wl_t18 \\
+    mk_{tag}.dm_dx={dm_dx} \\
+    mk_{tag}.frate_hz={frate} \\
+    mk_{tag}.n_prior={n_prior} \\
+    mk_{tag}.trans_mode=ON \\
+    mk_{tag}.trans_k={k_sp} \\
+    mk_{tag}.trans_nlo=0 \\
+    mk_{tag}.mr_enable=ON \\
+    mk_{tag}.mr_vel_reg_mult=3.5 \\
+    mk_{tag}.procinfo.triggermode=3 \\
+    mk_{tag}.procinfo.triggersname=ol_{tag} \\
+    mk_{tag}.procinfo.loopcntMax=-1
+milk-fps-runstart -q mk_{tag}
+milk-stream-wait -q -t 20 pf_{tag}_trans && sleep 0.12
+for i in $(seq 0 {n_train_sl - 1}); do
+    copy_inplace "{prefix}${{i}}.fits" "t{tag}_${{i}}" ol_{tag}
+    sleep 0.15
+done
+sleep 0.18
+milk-fps-info mk_{tag} > mk_{tag}.info
+milk-fps-runstop -q mk_{tag}
+milk-fps-wait -q -t 10 mk_{tag}
+milk-fpsexec-iofits-saveFITS --no-procinfo -n sv_{tag} \\
+    exec pf_{tag}_vel "!pf_{tag}_vel.fits" >/dev/null
+milk-fpsexec-iofits-saveFITS --no-procinfo -n st_{tag} \\
+    exec pf_{tag}_trans "!pf_{tag}_trans.fits" >/dev/null
+milk-fps-rm -f -q mk_{tag}
+""",
+            env,
+            work_dir,
+            timeout=90,
+        )
+        return np.asarray(fits.getdata(work_dir / f"pf_{tag}_vel.fits"), dtype=np.float64)
+
+    _run(
+        "milk-FITS2shm --no-procinfo -n lwl exec wl_tbl.fits @S:wl_t18 >/dev/null",
+        env,
+        work_dir,
+    )
+    w_emp = _train_trans("emp", "fs", 0.0)
+    w_phy = _train_trans("phy", "fs", 512.0)
+    w_wn = _train_trans("wn", "wn", 512.0)
+    ops = np.asarray(fits.getdata(work_dir / "pf_phy_trans.fits"), dtype=np.float64)
+
+    # Zero-DC check on all 3 channels
+    for ch in range(3):
+        dc_err = float(np.max(np.abs(np.sum(w_phy[:, ch * p_ord : (ch + 1) * p_ord], axis=1))))
+        assert dc_err < 1e-5, f"Non-zero velocity DC on channel {ch}: {dc_err:.2e}"
+
+    # Evaluate held-out OOS velocity correlation against noiseless ground-truth velocity at t+lat
+    oos_in = a_faint[n_train_sl * nsl :]
+    oos_cl = a_clean[n_train_sl * nsl :]
+    n_oos = len(oos_in)
+    col_idx = ops[0].astype(np.int64)
+    dx_w, dy_w = ops[1], ops[2]
+    gx = np.zeros_like(oos_in, dtype=np.float64)
+    gy = np.zeros_like(oos_in, dtype=np.float64)
+    for m in range(n_modes):
+        gx[:, m] = oos_in[:, col_idx[m]] @ dx_w[m]
+        gy[:, m] = oos_in[:, col_idx[m]] @ dy_w[m]
+
+    def _eval_vel(w_mat: np.ndarray) -> tuple[float, float]:
+        yt, yp = [], []
+        for t in range(p_ord - 1, n_oos - 3):
+            p_vec = np.zeros(n_modes, dtype=np.float64)
+            for k in range(p_ord):
+                p_vec += (
+                    w_mat[:, k] * oos_in[t - k]
+                    + w_mat[:, p_ord + k] * gx[t - k]
+                    + w_mat[:, 2 * p_ord + k] * gy[t - k]
+                )
+            # Noiseless true velocity at t + 1.35 via linear interp of clean ground truth
+            t_hi, t_lo = t + lat + 0.5, t + lat - 0.5
+            i_hi, u_hi = int(np.floor(t_hi)), t_hi - np.floor(t_hi)
+            i_lo, u_lo = int(np.floor(t_lo)), t_lo - np.floor(t_lo)
+            v_true = (oos_cl[i_hi] + u_hi * (oos_cl[i_hi + 1] - oos_cl[i_hi])) - (
+                oos_cl[i_lo] + u_lo * (oos_cl[i_lo + 1] - oos_cl[i_lo])
+            )
+            yt.append(v_true)
+            yp.append(p_vec)
+        yt_a, yp_a = np.asarray(yt), np.asarray(yp)
+        r = float(np.corrcoef(yt_a.ravel(), yp_a.ravel())[0, 1]) if np.std(yp_a) > 1e-12 else 0.0
+        mse = float(np.mean((yt_a - yp_a) ** 2))
+        return r, mse
+
+    r_emp, mse_emp = _eval_vel(w_emp)
+    r_phy, mse_phy = _eval_vel(w_phy)
+    wn_w_rms = float(np.sqrt(np.mean(w_wn**2)))
+    phy_w_rms = float(np.sqrt(np.mean(w_phy**2)))
+    assert r_emp > 0.35, f"lat=1.35 causal stencil failed (r_emp={r_emp:.3f})"
+    assert r_phy > r_emp, (
+        f"Wind-anchored vel prior did not improve corr ({r_phy:.3f} vs {r_emp:.3f})"
+    )
+    assert mse_phy < mse_emp, (
+        f"Wind-anchored vel prior did not reduce MSE ({mse_phy:.4f} vs {mse_emp:.4f})"
+    )
+    assert wn_w_rms < 0.02, f"White-noise + DC + wl_layers vel weights blew up: {wn_w_rms:.4f}"
+
+    # End-to-end live chain: applyEOFPF (outdata_vel) -> selflearn -> mvalpacer (K_sub = 5)
+    for idx in range(20):
+        fits.writeto(
+            work_dir / f"live_{idx}.fits",
+            oos_in[idx : idx + 1].astype(np.float32),
+            overwrite=True,
+        )
+    _run(
+        f"""
+{copy_fn}
+milk-stream-rm -q --ignore-missing \\
+    lv_ol lv_wfs lv_dm lv_pf_eof lv_pf lv_pf_vel \\
+    lv_st_eof lv_st lv_tw lv_tr lv_clk lv_out >/dev/null 2>&1 || true
+milk-script -q -e <<'MS'
+@calc "@S:lv_ol  = zeros({n_modes}, 1)"
+@calc "@S:lv_wfs = zeros({n_modes}, 1)"
+@calc "@S:lv_dm  = zeros({n_modes}, 1)"
+@calc "@S:lv_tr  = zeros({n_modes}, 2)"
+@calc "@S:lv_clk = zeros(4, 1)"
+@calc "@S:lv_out = zeros({n_modes}, 1)"
+MS
+milk-fps-init -q ap_184 cacao-fpsexec-cacaopc-applyEOFPF >/dev/null
+milk-fps-set -q \\
+    ap_184.indata=lv_ol \\
+    ap_184.PFmat=pf_phy \\
+    ap_184.outdata=lv_pf_eof \\
+    ap_184.outdata_vel=lv_pf_vel \\
+    ap_184.outPFstat=lv_st_eof \\
+    ap_184.PForder={p_ord} \\
+    ap_184.diagorder={p_ord} \\
+    ap_184.blocksize=16 \\
+    ap_184.trans_mode=ON \\
+    ap_184.mr_enable=ON \\
+    ap_184.nthreads=2 \\
+    ap_184.procinfo.triggermode=3 \\
+    ap_184.procinfo.triggersname=lv_ol \\
+    ap_184.procinfo.loopcntMax=-1
+milk-fps-runstart -q ap_184
+milk-stream-wait -q -t 15 lv_pf_eof lv_pf_vel lv_st_eof
+
+milk-fps-init -q sl_184 cacao-fpsexec-cacaopc-selflearn >/dev/null
+milk-fps-set -q \\
+    sl_184.AOloopindex=0 \\
+    sl_184.inwfs=lv_wfs \\
+    sl_184.inol=lv_ol \\
+    sl_184.indm=lv_dm \\
+    sl_184.inbasePF=lv_pf_eof \\
+    sl_184.inbaseStat=lv_st_eof \\
+    sl_184.outdata=lv_pf \\
+    sl_184.outPFstat=lv_st \\
+    sl_184.outtweak=lv_tw \\
+    sl_184.NBmodeMax={n_modes} \\
+    sl_184.kmax=4 \\
+    sl_184.latency={lat} \\
+    sl_184.learnON=ON \\
+    sl_184.procinfo.triggermode=3 \\
+    sl_184.procinfo.triggersname=lv_pf_eof \\
+    sl_184.procinfo.loopcntMax=-1
+milk-fps-runstart -q sl_184
+milk-stream-wait -q -t 15 lv_pf lv_tw
+
+milk-fps-init -q mp_184 cacao-fpsexec-mvalpacer >/dev/null
+milk-fps-set -q \\
+    mp_184.streamin=lv_tr \\
+    mp_184.streamout=lv_out \\
+    mp_184.trigstream=lv_clk \\
+    mp_184.trig_decim=2 \\
+    mp_184.k_sub=5 \\
+    mp_184.vel_gain=1.0 \\
+    mp_184.enable=ON \\
+    mp_184.procinfo.loopcntMax=-1
+milk-fps-runstart -q mp_184
+sleep 0.12
+
+for i in $(seq 0 19); do
+    copy_inplace "live_${{i}}.fits" "lv_${{i}}" lv_ol
+    sleep 0.02
+done
+milk-fpsexec-iofits-saveFITS --no-procinfo -n spf exec lv_pf "!lv_pf.fits" >/dev/null
+milk-fpsexec-iofits-saveFITS --no-procinfo -n spv exec lv_pf_vel "!lv_pf_vel.fits" >/dev/null
+""",
+        env,
+        work_dir,
+        timeout=90,
+    )
+    lv_pf = np.asarray(fits.getdata(work_dir / "lv_pf.fits"), dtype=np.float64).ravel()
+    lv_pv = np.asarray(fits.getdata(work_dir / "lv_pf_vel.fits"), dtype=np.float64).ravel()
+    fits.writeto(
+        work_dir / "lv_tr_in.fits",
+        np.vstack([-lv_pf, -lv_pv]).astype(np.float32),
+        overwrite=True,
+    )
+    _run(
+        f"""
+{copy_fn}
+copy_inplace "lv_tr_in.fits" "lv_tr_tmp" lv_tr
+sleep 0.01
+milk-script -q -e <<'MS'
+for _k in 1 2 3 4 5 6 7 8; do
+    @calc "s.lv_clk = s.lv_clk + 1.0"
+    sleep 0.004
+done
+MS
+sleep 0.02
+milk-fpsexec-iofits-saveFITS --no-procinfo -n svo exec lv_out "!lv_out.fits" >/dev/null
+milk-fps-info mp_184 > mp_184.info
+milk-fps-runstop -q mp_184 sl_184 ap_184
+milk-fps-wait -q -t 10 mp_184 sl_184 ap_184
+milk-fps-rm -f -q mp_184 sl_184 ap_184
+""",
+        env,
+        work_dir,
+        timeout=90,
+    )
+    lv_out = np.asarray(fits.getdata(work_dir / "lv_out.fits"), dtype=np.float64).ravel()
+    assert np.all(np.isfinite(lv_pf)) and np.all(np.isfinite(lv_pv))
+    assert float(np.linalg.norm(lv_pf)) > 0.05
+    assert float(np.linalg.norm(lv_pv)) > 0.05
+    # K_sub=5 final sub-step j=4 has centered offset s_4 = (4.5/5 - 0.5) = +0.4
+    exp_last = -lv_pf + 0.4 * (-lv_pv)
+    pace_err = float(np.max(np.abs(lv_out - exp_last)))
+    assert pace_err < 1e-5, f"mvalpacer final sub-step mismatch: {pace_err:.2e}"
+    mp_clean = re.sub(r"\x1b\[[0-9;]*m", "", (work_dir / "mp_184.info").read_text("utf-8"))
+    mp_diag: dict[str, float] = {}
+    for ln in mp_clean.splitlines():
+        pts = ln.split()
+        if len(pts) >= 4 and pts[2] in ("FLOAT32", "FLOAT64", "UINT32", "UINT64", "INT32"):
+            try:
+                mp_diag[pts[1].lstrip(".")] = float(pts[3])
+            except ValueError:
+                pass
+    in_cnt = int(mp_diag.get("out.in_cnt", 0))
+    out_cnt = int(mp_diag.get("out.out_cnt", 0))
+    assert in_cnt == 1 and out_cnt == 5, f"mvalpacer count mismatch: in={in_cnt}, out={out_cnt}"
+    print(
+        f"\n[test_18_4] lat={lat} faint flow: r_emp={r_emp:.3f} (mse={mse_emp:.4f}) -> "
+        f"r_phys={r_phy:.3f} (mse={mse_phy:.4f}) | wn_w_rms={wn_w_rms:.4f} vs "
+        f"phy_w_rms={phy_w_rms:.4f} | live selflearn+vel+pacer OK "
+        f"(in={in_cnt}, out={out_cnt}, err={pace_err:.2e})"
     )
