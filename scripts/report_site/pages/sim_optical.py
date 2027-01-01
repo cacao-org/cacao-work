@@ -13,6 +13,7 @@ from ..constants import (
     EOF_REGIME_IMAGES,
     GUI_CONFIG_IMAGES,
     LOOP_CALIB_IMAGES,
+    MODALBUDGET_IMAGES,
     PYRWFS_IMAGES,
 )
 from ..extractors.common import (
@@ -300,6 +301,7 @@ def build_sim_optical_html(
     has_pyrwfs_report: bool = False,
     has_eof_report: bool = False,
     has_modalwhite_report: bool = False,
+    has_modalbudget_report: bool = False,
     updated_utc: str,
     turb_profile: dict[str, object] | None = None,
     eof_md: str = "",
@@ -489,6 +491,12 @@ def build_sim_optical_html(
             "<strong>Modal Whiteness &rarr;</strong> "
             "<span>MA(d&minus;1) cliff, temporal/cross-mode correlation (Q_vw/Q_xmode), OOS recov WFE &amp; alerts</span></a>"
         )
+    if has_modalbudget_report:
+        cross_links.append(
+            '<a class="sim-crosslink-chip" href="modalbudget.html">'
+            "<strong>Modal Budget &rarr;</strong> "
+            "<span>time-evolving &amp; per-mode Phot/RON/Lag/DC/Vib variance breakdown &amp; half-plane 2D maps</span></a>"
+        )
     if has_loop_calib:
         cross_links.append(
             '<a class="sim-crosslink-chip" href="config.html#loop-calibration-latency-modal-control">'
@@ -553,6 +561,8 @@ def build_sim_optical_html(
         exclude_extra |= set(EOF_REGIME_IMAGES)
     if has_modalwhite_report:
         exclude_extra.add("modalwhite_summary_2x2.png")
+    if has_modalbudget_report:
+        exclude_extra |= set(MODALBUDGET_IMAGES)
     if has_pyrwfs_report:
         exclude_extra |= set(PYRWFS_IMAGES)
     else:
@@ -607,6 +617,7 @@ def build_sim_optical_html(
         has_pyrwfs_report=has_pyrwfs_report,
         has_eof_report=has_eof_report,
         has_modalwhite_report=has_modalwhite_report,
+        has_modalbudget_report=has_modalbudget_report,
         body_html=raw_body,
         toc_items=toc_items,
         page_scripts=tuple(page_scripts),

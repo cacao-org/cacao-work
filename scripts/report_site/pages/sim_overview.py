@@ -143,6 +143,7 @@ def build_sim_overview_html(
     has_pyrwfs_report: bool = False,
     has_eof_report: bool = False,
     has_modalwhite_report: bool = False,
+    has_modalbudget_report: bool = False,
     updated_utc: str,
     turb_profile: dict[str, object] | None = None,
     selfrm_summary: dict[str, object] | None = None,
@@ -347,6 +348,17 @@ def build_sim_overview_html(
             '<span class="subpage-cta">Open Modal Whiteness &rarr;</span></a>\n'
         )
         card_num += 1
+    modalbudget_card = ""
+    if has_modalbudget_report:
+        modalbudget_card = (
+            '<a class="subpage-card" href="modalbudget.html">'
+            f"<div><h3>{card_num}. Modal Budget</h3>"
+            "<p>Time-evolving &amp; per-mode telemetry-only residual variance breakdown "
+            "(photon, RON, lag/prediction, DC/leak, narrowband vibrations, overshoot, "
+            "counterfactual No-PF &amp; half-plane 2D maps).</p></div>"
+            '<span class="subpage-cta">Open Modal Budget &rarr;</span></a>\n'
+        )
+        card_num += 1
     rt_num = str(card_num)
     htr_num = str(card_num + 1)
     sub_cards = (
@@ -366,6 +378,7 @@ def build_sim_overview_html(
         f"{eof_card}"
         f"{pyrwfs_card}"
         f"{modalwhite_card}"
+        f"{modalbudget_card}"
         '<a class="subpage-card" href="runtime.html">'
         f'<div><h3>{rt_num}. Runtime Performance</h3>'
         '<p>Phase-by-phase CPU/GPU/VRAM breakdown, per-process <code>PROCESSINFO</code> '
@@ -444,6 +457,11 @@ def build_sim_overview_html(
             "eof.html#eof-3d-predictive-matrix" if has_eof_report else "optical.html#eof-3d-predictive-matrix",
             "3D Modal Predictive Matrix PF (EOF)",
         ),
+        (
+            "modalbudget_timetrace_3x2.png",
+            "modalbudget.html" if has_modalbudget_report else "optical.html",
+            "Modal Residual Variance Time Trace (Modal Budget)",
+        ),
         ("compute_timeline_4x1.png", "runtime.html", "Compute & Power Timeline (Runtime)"),
     ):
         if (out_slug_dir / fname).is_file():
@@ -519,6 +537,7 @@ def build_sim_overview_html(
         has_pyrwfs_report=has_pyrwfs_report,
         has_eof_report=has_eof_report,
         has_modalwhite_report=has_modalwhite_report,
+        has_modalbudget_report=has_modalbudget_report,
         body_html=body,
         toc_items=toc_items,
         page_scripts=("redesign_ui.js",),

@@ -396,6 +396,7 @@ def build_sim_modalwhite_html(
     has_compute_report: bool,
     has_pyrwfs_report: bool = False,
     has_eof_report: bool = False,
+    has_modalbudget_report: bool = False,
     updated_utc: str,
 ) -> str:
     """Build the dedicated per-simulation Modal Whiteness Report (<slug>/modalwhite.html)."""
@@ -501,6 +502,7 @@ def build_sim_modalwhite_html(
         has_pyrwfs_report=has_pyrwfs_report,
         has_eof_report=has_eof_report,
         has_modalwhite_report=True,
+        has_modalbudget_report=has_modalbudget_report,
         body_html=raw_body,
         toc_items=toc_items,
         page_scripts=(),

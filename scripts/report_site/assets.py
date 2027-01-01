@@ -417,6 +417,8 @@ def write_search_index_js(
             sub_pages.append(("pyrwfs.html", "Pyramid WFS"))
         if rm.get("has_modalwhite_report"):
             sub_pages.append(("modalwhite.html", "Modal Whiteness"))
+        if rm.get("has_modalbudget_report"):
+            sub_pages.append(("modalbudget.html", "Modal Budget"))
         sub_pages.extend(
             [
                 ("runtime.html", "Runtime Performance"),

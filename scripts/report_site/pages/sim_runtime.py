@@ -36,6 +36,7 @@ def build_sim_runtime_html(
     has_pyrwfs_report: bool = False,
     has_eof_report: bool = False,
     has_modalwhite_report: bool = False,
+    has_modalbudget_report: bool = False,
     updated_utc: str,
 ) -> str:
     """Build the simulation Runtime Performance sub-page (runtime.html)."""
@@ -231,6 +232,7 @@ def build_sim_runtime_html(
         has_pyrwfs_report=has_pyrwfs_report,
         has_eof_report=has_eof_report,
         has_modalwhite_report=has_modalwhite_report,
+        has_modalbudget_report=has_modalbudget_report,
         body_html=raw_body,
         toc_items=toc_items,
         page_scripts=tuple(rt_scripts),

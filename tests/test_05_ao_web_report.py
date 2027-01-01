@@ -6467,6 +6467,171 @@ def test_modalwhite_eof_wiring_plots_and_standalone_report(
                 assert (hp.parent / rel).resolve().exists(), f"Broken {ref!r} in {hp}"
 
 
+def test_modalbudget_tab_page_and_subnav(tmp_path: Path) -> None:
+    """Verify per-simulation Modal Budget tab (<slug>/modalbudget.html), subnav & zero broken links."""
+    repo_root = Path(__file__).resolve().parents[1]
+    report_dir = tmp_path / "sim_mb"
+    site_dir = tmp_path / "site"
+    _create_synthetic_report(report_dir)
+
+    mb_stats = {
+        "enabled": True,
+        "engine": "cacao-modalbudget-replay (AOloopControl/modalbudget)",
+        "stages": {
+            "stage1": {
+                "stage": 1,
+                "n_modes": 2301,
+                "n_slices": 117,
+                "n_ss_slices": 106,
+                "t_end_s": 29.952,
+                "t_ss_s": 3.0,
+                "fs_hz": 1000.0,
+                "tot_sky_nm": 50.06,
+                "phot_nm": 28.18,
+                "ron_nm": 15.16,
+                "lag_pred_nm": 36.19,
+                "dc_leak_nm": 7.22,
+                "vib_nm": 10.94,
+                "probe_nm": 0.0,
+                "overshoot_nm": 13.78,
+                "noise_xeof_nm": 4.07,
+                "nopf_tot_nm": 104.53,
+                "nopf_lag_nm": 103.38,
+                "nopf_noise_nm": 15.47,
+                "pf_var_red_pct": 77.06,
+                "wfs_obs_nm": 56.10,
+                "wfs_mod_nm": 56.03,
+                "closure_ratio": 1.0012,
+                "emp_vs_fisher": 0.964,
+                "wfs_rho_d": 0.0128,
+                "eta_phot": 0.776,
+                "g_med": 0.28,
+                "a_med": 0.99,
+                "mu_med": 0.85,
+                "solve_ms_med": 2.88,
+                "solve_ms_p95": 3.30,
+                "bands": [
+                    {"label": "m0–16", "m0": 0, "m1": 16, "tot_nm": 22.1, "phot_nm": 5.4, "ron_nm": 2.9, "lag_nm": 15.2},
+                    {"label": "m16–64", "m0": 16, "m1": 64, "tot_nm": 16.5, "phot_nm": 7.2, "ron_nm": 3.9, "lag_nm": 13.1},
+                ],
+                "csv_file": "modalbudget_stg1.csv",
+            },
+            "stage2": {
+                "stage": 2,
+                "n_modes": 1232,
+                "n_slices": 234,
+                "n_ss_slices": 211,
+                "t_end_s": 29.952,
+                "t_ss_s": 3.0,
+                "fs_hz": 2000.0,
+                "tot_sky_nm": 31.83,
+                "phot_nm": 17.96,
+                "ron_nm": 2.25,
+                "lag_pred_nm": 26.03,
+                "dc_leak_nm": 2.77,
+                "vib_nm": 0.48,
+                "probe_nm": 0.0,
+                "overshoot_nm": 1.53,
+                "noise_xeof_nm": 1.11,
+                "nopf_tot_nm": 46.23,
+                "nopf_lag_nm": 45.69,
+                "nopf_noise_nm": 7.02,
+                "pf_var_red_pct": 52.61,
+                "wfs_obs_nm": 34.10,
+                "wfs_mod_nm": 34.24,
+                "closure_ratio": 0.9960,
+                "emp_vs_fisher": 0.728,
+                "wfs_rho_d": 0.0354,
+                "eta_phot": 0.985,
+                "g_med": 0.31,
+                "a_med": 0.992,
+                "mu_med": 0.79,
+                "solve_ms_med": 1.86,
+                "solve_ms_p95": 2.15,
+                "bands": [
+                    {"label": "m0–16", "m0": 0, "m1": 16, "tot_nm": 12.0, "phot_nm": 4.0, "ron_nm": 0.5, "lag_nm": 10.9},
+                ],
+                "csv_file": "modalbudget_stg2.csv",
+            },
+        },
+    }
+    (report_dir / "modalbudget_stats.json").write_text(json.dumps(mb_stats) + "\n", encoding="utf-8")
+    (report_dir / "modalbudget_timetrace_3x2.png").write_bytes(TINY_PNG)
+    (report_dir / "modalbudget_modal_2d.png").write_bytes(TINY_PNG)
+    (report_dir / "modalbudget_stg1.csv").write_text("update,t_phys_s,tot_sky_nm\n1,0.256,50.0\n", encoding="utf-8")
+    (report_dir / "modalbudget_stg2.csv").write_text("update,t_phys_s,tot_sky_nm\n1,0.128,31.8\n", encoding="utf-8")
+
+    # Add modalbudget summary to metrics JSON and REPORT.md
+    mp = report_dir / "ao3k_scexao_metrics.json"
+    mdata = json.loads(mp.read_text(encoding="utf-8"))
+    mdata["modalbudget"] = mb_stats
+    mp.write_text(json.dumps(mdata) + "\n", encoding="utf-8")
+
+    sys.path.insert(0, str(repo_root / "scripts"))
+    from report_site.builder import build_site
+
+    meta = build_site(
+        report_dir=report_dir,
+        site_dir=site_dir,
+        slug="sim_mb",
+        project_id="test-proj",
+        site_id="test-site",
+        optimize_media=False,
+    )
+    assert meta["has_modalbudget_report"] is True
+
+    pub = site_dir / "public"
+    sdir = pub / "sim_mb"
+    mb_html_p = sdir / "modalbudget.html"
+    assert mb_html_p.is_file()
+    mb_html = mb_html_p.read_text(encoding="utf-8")
+
+    # 1. Subnav & sidebar expose Modal Budget tab across simulation pages
+    for page in ("index.html", "config.html", "optical.html", "modalbudget.html", "runtime.html", "how_to_run.html"):
+        txt = (sdir / page).read_text(encoding="utf-8")
+        assert 'href="modalbudget.html"' in txt and "Modal Budget" in txt, f"Missing Modal Budget tab on {page}"
+
+    # 2. Modal Budget page renders KPIs, figures, steady-state & band tables, artifacts, and half-plane note
+    assert "50.06 nm" in mb_html
+    assert "31.83 nm" in mb_html
+    assert "modalbudget_timetrace_3x2.png" in mb_html
+    assert "modalbudget_modal_2d.png" in mb_html
+    assert "modalbudget_stg1.csv" in mb_html
+    assert "m0–16" in mb_html
+    assert "1.0012" in mb_html
+    assert "Half-Plane" in mb_html
+
+    # 3. optical.html links to modalbudget.html and does not duplicate modalbudget figures
+    opt_html = (sdir / "optical.html").read_text(encoding="utf-8")
+    assert 'href="modalbudget.html"' in opt_html
+    assert "modalbudget_timetrace_3x2.png" not in opt_html
+    assert "modalbudget_modal_2d.png" not in opt_html
+
+    # 4. Zero broken local links across all generated HTML pages
+    from html.parser import HTMLParser
+
+    class _MBLinkCheck(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.refs: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            for k, v in attrs:
+                if k in ("href", "src") and v:
+                    self.refs.append(v)
+
+    for hp in sorted(pub.rglob("*.html")):
+        lc = _MBLinkCheck()
+        lc.feed(hp.read_text(encoding="utf-8"))
+        for ref in lc.refs:
+            if ref.startswith(("http://", "https://", "#", "data:", "javascript:", "mailto:")):
+                continue
+            rel = ref.split("#", 1)[0].split("?", 1)[0]
+            if rel:
+                assert (hp.parent / rel).resolve().exists(), f"Broken {ref!r} in {hp}"
+
+
+
 
 
 

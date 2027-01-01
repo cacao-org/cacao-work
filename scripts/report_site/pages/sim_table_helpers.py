@@ -372,6 +372,11 @@ def build_sim_table_row(
         if m.get("has_modalwhite_report")
         else ""
     )
+    mb_link = (
+        f'<a href="{base}/{mslug_esc}/modalbudget.html">Budget</a>'
+        if m.get("has_modalbudget_report")
+        else ""
+    )
     sub_links = (
         '<div class="sublinks-row">'
         f'<a href="{base}/{mslug_esc}/index.html">Overview</a>'
@@ -380,6 +385,7 @@ def build_sim_table_row(
         f"{eof_link}"
         f"{pyrwfs_link}"
         f"{mw_link}"
+        f"{mb_link}"
         f'<a href="{base}/{mslug_esc}/runtime.html">{rt_lbl}</a>'
         f'<a href="{base}/{mslug_esc}/how_to_run.html">How to Run</a>'
         "</div>"
