@@ -21,27 +21,27 @@ MASK_SLAVE_BIN="$(command -v cacao-calib-maskslave || true)"
 BIAS_CALIB_BIN="$(command -v cacao-pyrwfs-biascal || true)"
 
 run_maskslave() {
-    if [[ -n "${MASK_SLAVE_BIN}" ]]; then
-        OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 "${MASK_SLAVE_BIN}" "$@"
-    else
-        "${PYTHON_BIN:-python3}" "${SCRIPT_DIR}/calib_masks_slave.py" "$@"
+    if [[ -z "${MASK_SLAVE_BIN}" ]]; then
+        echo "${SCRIPT_NAME}: ERROR: cacao-calib-maskslave not found in PATH" >&2
+        return 127
     fi
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 "${MASK_SLAVE_BIN}" "$@"
 }
 
 run_maskslave_mt() {
-    if [[ -n "${MASK_SLAVE_BIN}" ]]; then
-        OPENBLAS_NUM_THREADS=8 OMP_NUM_THREADS=8 "${MASK_SLAVE_BIN}" "$@"
-    else
-        "${PYTHON_BIN:-python3}" "${SCRIPT_DIR}/calib_masks_slave.py" "$@"
+    if [[ -z "${MASK_SLAVE_BIN}" ]]; then
+        echo "${SCRIPT_NAME}: ERROR: cacao-calib-maskslave not found in PATH" >&2
+        return 127
     fi
+    OPENBLAS_NUM_THREADS=8 OMP_NUM_THREADS=8 "${MASK_SLAVE_BIN}" "$@"
 }
 
 run_biascal() {
-    if [[ -n "${BIAS_CALIB_BIN}" ]]; then
-        OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 "${BIAS_CALIB_BIN}" "$@"
-    else
-        "${PYTHON_BIN:-python3}" "${SCRIPT_DIR}/calib_wfs_bias.py" "$@"
+    if [[ -z "${BIAS_CALIB_BIN}" ]]; then
+        echo "${SCRIPT_NAME}: ERROR: cacao-pyrwfs-biascal not found in PATH" >&2
+        return 127
     fi
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 "${BIAS_CALIB_BIN}" "$@"
 }
 
 STAGE="1"
@@ -1916,21 +1916,13 @@ EOF
             cp -f "../conf/wfsmask.fits" "../conf/wfsmask_raw.fits"
         fi
         local _dil_out wmask_changed=0
-        if [[ -n "${MASK_SLAVE_BIN}" ]]; then
-            _dil_out="$(run_maskslave dilate-wfsmask \
-                --in "../conf/wfsmask_raw.fits" \
-                --out "../conf/wfsmask.fits" \
-                --radius "${WFSMASK_DILATE}" \
-                --compare "../conf/wfsmask_loaded.fits")"
-            echo "${_dil_out}"
-            [[ "${_dil_out}" == *"changed=1"* ]] && wmask_changed=1
-        else
-            "${PYTHON_BIN:-python3}" "${SCRIPT_DIR}/calib_masks_slave.py" dilate-wfsmask \
-                --in "../conf/wfsmask_raw.fits" \
-                --out "../conf/wfsmask.fits" \
-                --radius "${WFSMASK_DILATE}"
-            wmask_changed="$("${PYTHON_BIN:-python3}" -c "import numpy as np; from astropy.io import fits; a=fits.getdata('../conf/wfsmask_loaded.fits')>0.5; b=fits.getdata('../conf/wfsmask.fits')>0.5; print(0 if np.array_equal(a,b) else 1)")"
-        fi
+        _dil_out="$(run_maskslave dilate-wfsmask \
+            --in "../conf/wfsmask_raw.fits" \
+            --out "../conf/wfsmask.fits" \
+            --radius "${WFSMASK_DILATE}" \
+            --compare "../conf/wfsmask_loaded.fits")"
+        echo "${_dil_out}"
+        [[ "${_dil_out}" == *"changed=1"* ]] && wmask_changed=1
         if (( wmask_changed )); then
             local flux_pre=0.0 flux_post=0.0
             fpspipe.loadfits wfsmask ../conf/wfsmask_loaded .force=1

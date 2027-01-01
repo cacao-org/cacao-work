@@ -191,7 +191,7 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "details": [
             "Takes a reference WFS image (`takeref`), probes zonal Hadamard or direct Zernike "
             "patterns (`RM`), applies multi-island-bridging spider trimming and harmonic slaving "
-            "(`calib_masks_slave.py`), and performs GPU SVD inversion (`compstrCM`) to build the "
+            "(`cacao-calib-maskslave`), and performs GPU SVD inversion (`compstrCM`) to build the "
             "Track-A WFS-orthogonal modal basis (`DMmodes`), WFS reconstructor (`CM`), and "
             "modal-to-DM projection matrices — or feeds directly into Track-B DM-orthogonal bases "
             "(`DM/BASIS`: `dm-fourier`/`dm-kl` + generic BFS petal pinning) for `PYWFS/FFT`.",
@@ -246,7 +246,7 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "fps_refs": [],
         "sources": [
             ("cacao", "computeCalib/compute_straight_CM.c"),
-            ("cacao-work", "benches/ao3k_scexao/calib_masks_slave.py"),
+            ("cacao", "pyramidWFStools/tools/cacao_calib_maskslave.c"),
             ("cacao-work", "benches/ao3k_scexao/cacaoloop-ao3k-scexao.milk"),
         ],
         "tests": ["test_00_stack_sanity.py", "ao3k_phases1to5_calib.milk", "tests/test_19_cmodes.py"],
@@ -272,12 +272,12 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
             "L2^2) Voronoi dilation across spider shadows powers `.pin_petals` (pinning the K-1 "
             "TT-orthogonal canonical island-piston modes right after Tip/Tilt on Stage 1 while "
             "keeping all continuum modes 0.00% petal-free) and mutually exclusive `.null_petals`. "
-            "`calib_masks_slave.py` restricts spider-slaving trimming strictly to low-sensitivity "
+            "`cacao-calib-maskslave` restricts spider-slaving trimming strictly to low-sensitivity "
             "actuators whose 3x3 neighborhood bridges >= 2 distinct pupil islands, preventing "
             "plate-DM neighbor-stroke clipping across spiders without creating cross-CO harmonic "
             "slaving cliffs on unobstructed rims.",
         ],
-        "units": ["cacao-fpsexec-cacaocc-mkdmmodes", "calib_masks_slave.py"],
+        "units": ["cacao-fpsexec-cacaocc-mkdmmodes", "cacao-calib-maskslave"],
         "variants": [
             {
                 "code": "DM/BASIS-FOUR",
@@ -320,7 +320,7 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "fps_refs": [],
         "sources": [
             ("cacao", "computeCalib/mkdmmodes.c"),
-            ("cacao-work", "benches/ao3k_scexao/calib_masks_slave.py"),
+            ("cacao", "pyramidWFStools/tools/cacao_calib_maskslave.c"),
             ("cacao-work", "benches/ao3k_scexao/cacaoloop-ao3k-scexao.milk"),
         ],
         "tests": ["tests/test_19_cmodes.py (19/19 passed: multi-geometry BFS & rotation-invariance tests)"],
@@ -1175,7 +1175,6 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
             ("cacao", "pyramidWFStools/pywfs_fftcal_io.c"),
             ("cacao", "pyramidWFStools/pywfs_fftcal_optics.c"),
             ("cacao", "pyramidWFStools/pywfs_fftcal_rnull.c"),
-            ("cacao-work", "benches/ao3k_scexao/calib_pywfs_fft.py"),
         ],
         "tests": ["cacao/pyramidWFStools/tests/test_pywfs_fft.py (9/9 passed, incl. Richardson IV alpha)"],
         "metrics": [
@@ -1198,14 +1197,14 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
             "aberrations into `imWFS2`. `acquireWFSim.c` (`.comp.WFSbias`, `.WFSbias_gain`, "
             "`.WFSbias_ema`, `.out.WFSbias_alpha`) projects dark-subtracted pixels strictly outside "
             "`wfsmask` onto an outer-cross matched filter (`wfsbias_out.fits`, built via 8-fold "
-            "dihedral/antithetic high-order pokes in `calib_wfs_bias.py` and orthogonalized against "
+            "dihedral/antithetic high-order pokes in `cacao-pyrwfs-biascal` and orthogonalized against "
             "`petal_wfs_M`) to subtract `wfsbias_in.fits` dynamically in real time.",
             "Architectural note: `PYWFS/FFT` (`pyWFSfft`) reads raw dark-subtracted `imWFS0` natively "
             "and models diffraction nonlinearity directly, while `WFSBIAS` cleans `imWFS2` in "
-            "parallel for `PETAL` (`petal_unwrap.calc`), `PYR/TLM` (`pyrwfstlm`), and linear "
+            "parallel for `PETAL` (`cacao-fpsexec-pywfspetal`), `PYR/TLM` (`pyrwfstlm`), and linear "
             "`DEFAULT-MVM` loops.",
         ],
-        "units": ["cacao-fpsexec-cacaoiot-acquireWFS (.comp.WFSbias)", "calib_wfs_bias.py"],
+        "units": ["cacao-fpsexec-cacaoiot-acquireWFS (.comp.WFSbias)", "cacao-pyrwfs-biascal"],
         "variants": [
             {
                 "code": "WFSBIAS/E2",
@@ -1222,7 +1221,7 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "fps_refs": [],
         "sources": [
             ("cacao", "AOloopControl_IOtools/acquireWFSim.c"),
-            ("cacao-work", "benches/ao3k_scexao/calib_wfs_bias.py"),
+            ("cacao", "pyramidWFStools/tools/cacao_pyrwfs_biascal.c"),
             ("cacao-work", "benches/ao3k_scexao/cacaoloop-ao3k-scexao.milk"),
         ],
         "tests": ["unmod_pyrwfs_bias_report closed-loop verification (WFSbias OFF vs ON)"],
@@ -1607,11 +1606,11 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "role": "loop_operation",
         "status": "verified",
         "stages": ["stg1", "stg2", "2stg"],
-        "summary": "1 kHz @calc passive low-wind-effect petal unwrap controller with Stage-2 Vis Vernier coincidence (`use_v2=2`), continuous-DM LWE offload, and abort/rollback.",
+        "summary": "1 kHz pure-C generic K-island passive low-wind-effect petal unwrap controller with Stage-2 Vis Vernier coincidence (`use_v2=2`), continuous-DM LWE offload, and abort/rollback.",
         "details": [
-            "Runs at 1 kHz inside `milk-fpsexec-milk-calc` (`petal_unwrap.calc`) using calibrated "
-            "zero-mean Voronoi DM1 petal modes `[E, N, W, S]` and symmetry-clean Even/Odd matched "
-            "filters (`calib_petal_ctrl.py`) to detect and unwrap integer-lambda_J low-wind-effect "
+            "Runs at 1 kHz inside `cacao-fpsexec-pywfspetal` using calibrated generic K-island "
+            "zero-mean Voronoi DM1 petal modes and symmetry-clean Even/Odd matched "
+            "filters (`cacao-pyrwfs-petalcal` / `cacao-fpsexec-pywfspetalcal`) to detect and unwrap integer-lambda_J low-wind-effect "
             "(LWE) island phase jumps onto dedicated DM1 channel `dm01disp06` without probing the sky.",
             "Combines four cooperative mechanisms: (1) online quiescent baseline tracking zeroing "
             "static ADC/plate bias; (2) Stage-2 Visible (0.75 um) Vernier coincidence fast branch "
@@ -1621,7 +1620,7 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
             "proactive continuous-DM slow LWE offload (`aol1_dmC -> dm01disp07`) plus post-jump "
             "abort and automatic rollback verification (`petal_abort_win`, `petal_verify_win`).",
         ],
-        "units": ["milk-fpsexec-milk-calc (petal_unwrap.calc)", "calib_petal_ctrl.py"],
+        "units": ["cacao-fpsexec-pywfspetal", "cacao-fpsexec-pywfspetalcal"],
         "variants": [
             {
                 "code": "PETAL/VERN",
@@ -1659,8 +1658,9 @@ ALGORITHMS_RAW: list[dict[str, object]] = [
         "env_vars": [],
         "fps_refs": [],
         "sources": [
-            ("cacao-work", "benches/ao3k_scexao/petal_unwrap.calc"),
-            ("cacao-work", "benches/ao3k_scexao/calib_petal_ctrl.py"),
+            ("cacao", "pyramidWFStools/pyWFSpetal.c"),
+            ("cacao", "pyramidWFStools/pyWFSpetalcal.c"),
+            ("cacao", "pyramidWFStools/pywfs_petal_core.c"),
             ("cacao-work", "benches/ao3k_scexao/sim-ao3k-scexao.milk"),
         ],
         "tests": ["AO3k+SCExAO DEFAULT & STAGE1 live thermal petaling injection (3:1@3.0)"],

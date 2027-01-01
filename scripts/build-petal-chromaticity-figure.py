@@ -5,7 +5,7 @@
 signals and sign resolution via pyramid prism chromaticity (chrom_sep).
 
 Uses the exact 5-channel polychromatic unmodulated J-band PyWFS forward model
-(`PolyPyWFSModel` in `benches/ao3k_scexao/calib_petal_ctrl.py`, matching
+(`PolyPyWFSModel` in `scripts/_petal_chromaticity_model.py`, matching
 `cacaosim_pyrwfs_engine.c`) and calibrated Stage-1 nuisance-orthogonal matched
 filters from the DEFAULT simulation (`ao3k_scexao_2stage_fourier_rnull_mopt`).
 
@@ -33,7 +33,7 @@ from PIL import Image
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORK_DIR = REPO_ROOT / "_work"
 DEFAULT_RUN = WORK_DIR / "ao3k_scexao_2stage_fourier_rnull_mopt"
-BENCH_DIR = REPO_ROOT / "benches" / "ao3k_scexao"
+SCRIPTS_DIR = Path(__file__).resolve().parent
 DEFAULT_OUT = (
     REPO_ROOT
     / "scripts"
@@ -44,8 +44,8 @@ DEFAULT_OUT = (
     / "petal_chromaticity_integer_lambda.png"
 )
 
-sys.path.insert(0, str(BENCH_DIR))
-import calib_petal_ctrl as cpc  # noqa: E402
+sys.path.insert(0, str(SCRIPTS_DIR))
+import _petal_chromaticity_model as cpc  # noqa: E402
 
 # Palette matching cacao-monograph / cacao-work publication style
 NAVY = "#1B365D"

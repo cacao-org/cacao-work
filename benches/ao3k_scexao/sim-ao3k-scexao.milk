@@ -573,7 +573,7 @@ Options:
   --pyrwfs-stride <n> Override Stage-1 PyWFS telemetry frame decimation stride (default: auto ~200 Hz)
   --petal-ctrl        Enable Stage-1 passive petal-unwrap controller (petal-1 -> dm01disp06)
   --no-petal-ctrl     Disable Stage-1 passive petal-unwrap controller (overrides presets)
-  --petal-engine <e>  Petal engine: c (default, generic pure-C pyWFSpetalcal+pyWFSpetal) or legacy (Python+milk.calc)
+  --petal-engine <e>  Petal engine: c (generic pure-C pyWFSpetalcal+pyWFSpetal; legacy retired)
   --petal-c           Enable generic pure-C petal engine (--petal-ctrl --petal-engine c)
   --petal-use-sign <m> Petal sign mode: auto (from chrom_sep), 1 (fused-silica), 0 (achrom trial)
   --petal-alpha <f>   Petal EMA smoothing factor per WFS1 frame (default: ${PETAL_ALPHA})
@@ -1823,36 +1823,25 @@ PETAL_USE_SIGN_EFF="1"
 
 petal_arm_now() {
     (( PETAL_CTRL_ACTIVE )) || return 0
-    if [[ "${PETAL_ENGINE}" == "c" ]]; then
-        local _cur_en=""
-        @get _cur_en="f.petal-1.enable" 2>/dev/null || true
-        if [[ "${_cur_en}" == "ON" || "${_cur_en}" == "1" ]]; then
-            milk-fps-set -q "petal-1.enable=OFF"
-            milk-stream-wait -q -t 5 "${PETAL_IN_WFS:-aol1_fft_res}+2" >/dev/null 2>&1 || true
-        fi
-        milk-fps-set -q "petal-1.enable=ON"
-    else
-        @calc "s.aol1_petal_ema = s.aol1_petal_ema * 0.0"
-        milk-fps-set -q "petal-1.age_fr=0" "petal-1.enable=1"
+    local _cur_en=""
+    @get _cur_en="f.petal-1.enable" 2>/dev/null || true
+    if [[ "${_cur_en}" == "ON" || "${_cur_en}" == "1" ]]; then
+        milk-fps-set -q "petal-1.enable=OFF"
+        milk-stream-wait -q -t 5 "${PETAL_IN_WFS:-aol1_fft_res}+2" >/dev/null 2>&1 || true
     fi
+    milk-fps-set -q "petal-1.enable=ON"
 }
 
 petal_read_live_brief() {
     # Sets: _pj _pv2j _prb _pwe _pwn _pww _pws _pev _psg
     _pj=0 _pv2j=0 _prb=0 _pwe=0 _pwn=0 _pww=0 _pws=0 _pev=0 _psg=0
-    if [[ "${PETAL_ENGINE}" == "c" ]]; then
-        @get _pj="f.petal-1.out.n_jumps" _pv2j="f.petal-1.out.n_v2_jumps" \
-             _prb="f.petal-1.out.n_rollbacks" _pev="f.petal-1.out.max_ev" \
-             _psg="f.petal-1.out.max_sg" 2>/dev/null || true
-        if @exists "s.aol1_petal_cmd"; then
-            @calc -v _pwe,_pwn,_pww,_pws \
-                "aol1_petal_cmd[0,0]; aol1_petal_cmd[1,0]; aol1_petal_cmd[2,0]; aol1_petal_cmd[3,0]" \
-                2>/dev/null || true
-        fi
-    else
-        @get _pj="f.petal-1.n_jumps" _pv2j="f.petal-1.n_v2_jumps" _prb="f.petal-1.n_rollbacks" \
-             _pwe="f.petal-1.w_e" _pwn="f.petal-1.w_n" _pww="f.petal-1.w_w" _pws="f.petal-1.w_s" \
-             _pev="f.petal-1.ev_sn" _psg="f.petal-1.sg_s" 2>/dev/null || true
+    @get _pj="f.petal-1.out.n_jumps" _pv2j="f.petal-1.out.n_v2_jumps" \
+         _prb="f.petal-1.out.n_rollbacks" _pev="f.petal-1.out.max_ev" \
+         _psg="f.petal-1.out.max_sg" 2>/dev/null || true
+    if @exists "s.aol1_petal_cmd"; then
+        @calc -v _pwe,_pwn,_pww,_pws \
+            "aol1_petal_cmd[0,0]; aol1_petal_cmd[1,0]; aol1_petal_cmd[2,0]; aol1_petal_cmd[3,0]" \
+            2>/dev/null || true
     fi
 }
 VISTT_CALC_LINK="/tmp/.vistt_$$.calc"
@@ -2340,14 +2329,7 @@ export CACAO_SELFLEARN_METRIC_ADAPT="${SELFLEARN_METRIC_ADAPT}"
 
 DM1_HAS_SSTAT=0
 if [[ -n "${DM1_PRESHAPER}" && -f "${DM1_PRESHAPER}" ]]; then
-    if command -v cacao-calib-maskslave >/dev/null 2>&1; then
-        DM1_HAS_SSTAT="$(OPENBLAS_NUM_THREADS=1 cacao-calib-maskslave fits-key --in "${DM1_PRESHAPER}" --key SSTATON --default 0 2>/dev/null || echo 0)"
-    else
-        DM1_HAS_SSTAT="$("${PYTHON_BIN:-python3}" -c \
-            "import sys; from astropy.io import fits; \
-print(int(fits.getheader(sys.argv[1]).get('SSTATON', 0)))" \
-            "${DM1_PRESHAPER}" 2>/dev/null || echo 0)"
-    fi
+    DM1_HAS_SSTAT="$(OPENBLAS_NUM_THREADS=1 cacao-calib-maskslave fits-key --in "${DM1_PRESHAPER}" --key SSTATON --default 0 2>/dev/null || echo 0)"
 fi
 _def_amax_hi="0.88"
 if [[ "${CM1_BASIS_EFF}" == "dm-fourier" || "${CM1_BASIS_EFF}" == "dm-kl" ]]; then
@@ -2909,118 +2891,111 @@ if (( PETAL_CTRL )); then
         echo "[ao3k-scexao]      Petal fft_res mode: scaled g_opt1 -> ${PETAL_GOPT_EFF} (x${PETAL_FFTRES_GSCALE})"
     fi
 
-    if [[ "${PETAL_ENGINE}" == "c" ]] && [[ -d "${STG1_ROOT}/conf/pywfsfft" ]] && \
-       command -v cacao-pyrwfs-petalcal >/dev/null 2>&1; then
-        echo "[ao3k-scexao]   -> Calibrating Stage-1 generic K-island petal filter in pure C (cacao-pyrwfs-petalcal)..."
-        _pcal_t0="$(date +%s.%N)"
-        PETAL_C_ARGS=(
-            --caldir "${STG1_ROOT}/conf/pywfsfft"
-            --wfsref "${STG1_ROOT}/conf/wfsref.fits"
-            --wfsmask "${STG1_ROOT}/conf/wfsmask.fits"
-            --outdir "${PETAL_CAL_DIR}"
-            --lambda-um 1.22
-            --bw-frac 0.20
-            --n-lam 5
-            --teff-k 9600
-            --chrom-sep -0.031
-            --mod-rad "${WFS1_MOD_RAD:-3.0}"
-            --lam-v2-um 0.75
-            --gopt "${PETAL_GOPT_EFF}"
-        )
-        [[ -f "${STG1_ROOT}/conf/CMmodesDM.fits" ]]  && PETAL_C_ARGS+=(--cm-dm "${STG1_ROOT}/conf/CMmodesDM.fits")
-        [[ -f "${STG1_ROOT}/conf/CMmodesWFS.fits" ]] && PETAL_C_ARGS+=(--cm-wfs "${STG1_ROOT}/conf/CMmodesWFS.fits")
-        if (( ENABLE_STAGE2 )) && [[ -f "${STG2_ROOT}/conf/CMmodesDM.fits" ]]; then
-            PETAL_C_ARGS+=(--dm2 "${STG2_ROOT}/conf/CMmodesDM.fits")
-        fi
-        (( DM1_HAS_SSTAT )) && PETAL_C_ARGS+=(--opd-preshaped)
-        OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 cacao-pyrwfs-petalcal "${PETAL_C_ARGS[@]}"
-        _pcal_t1="$(date +%s.%N)"
-        if [[ "${PETAL_USE_SIGN}" == "auto" ]]; then
-            PETAL_USE_SIGN_EFF="$(awk '/"use_sign_recommended"/{gsub(/[^0-9]/,"",$0); print $0; exit}' "${PETAL_CAL_DIR}/petal_meta.json" 2>/dev/null || echo 1)"
-            [[ -z "${PETAL_USE_SIGN_EFF}" ]] && PETAL_USE_SIGN_EFF="1"
-        else
-            PETAL_USE_SIGN_EFF="${PETAL_USE_SIGN}"
-        fi
-        if @exists "s.dm01disp06"; then
-            @calc "s.dm01disp06 = s.dm01disp06 * 0.0"
-        fi
-        if @exists "s.dm01disp07"; then
-            @calc "s.dm01disp07 = s.dm01disp07 * 0.0"
-        fi
-        echo "[ao3k-scexao]      Generic pure-C petal calibration done in $(awk -v a="${_pcal_t0}" -v b="${_pcal_t1}" 'BEGIN{printf "%.2f", b-a}') s (use_sign=${PETAL_USE_SIGN_EFF})"
-    else
-        if [[ "${PETAL_ENGINE}" == "c" ]]; then
-            echo "[ao3k-scexao]   NOTE: pure-C petal engine requires pywfsfft caldir (WFS1_RECON=${WFS1_RECON}); using legacy petal calibrator"
-            PETAL_ENGINE="legacy"
-        fi
-        echo "[ao3k-scexao]   -> Calibrating Stage-1 passive petal-unwrap filter (calib_petal_ctrl.py)..."
-        PETAL_CM_ARG=()
-        if [[ -f "${STG1_ROOT}/conf/CMmodesWFS.fits" ]]; then
-            PETAL_CM_ARG+=(--cm-wfs "${STG1_ROOT}/conf/CMmodesWFS.fits")
-        fi
-        if [[ -f "${STG1_ROOT}/conf/CMmodesDM.fits" ]]; then
-            PETAL_CM_ARG+=(--cm-dm "${STG1_ROOT}/conf/CMmodesDM.fits")
-        fi
-        if (( ENABLE_STAGE2 )) && [[ "${WFS2_RECON}" != "fft" ]] && [[ -f "${STG2_ROOT}/conf/wfsmask.fits" ]] && [[ -f "${STG2_ROOT}/conf/wfsref.fits" ]]; then
-            PETAL_GOPT2_EFF="${PETAL_GOPT2:-${ZPO_OG:-0.65}}"
-            PETAL_CM_ARG+=(--wfs2-mask "${STG2_ROOT}/conf/wfsmask.fits" --wfs2-ref "${STG2_ROOT}/conf/wfsref.fits" --gopt2 "${PETAL_GOPT2_EFF}")
-            if [[ -f "${STG2_ROOT}/conf/wfsbias_in.fits" ]]; then
-                PETAL_CM_ARG+=(--wfs2-bias "${STG2_ROOT}/conf/wfsbias_in.fits")
-            fi
-            if [[ -f "${STG2_ROOT}/conf/zrespC.fits" ]]; then
-                PETAL_CM_ARG+=(--wfs2-zresp "${STG2_ROOT}/conf/zrespC.fits")
-                if [[ -f "${STG3_ROOT}/conf/CMmodesDM.fits" ]]; then
-                    PETAL_CM_ARG+=(--wfs2-dm3 "${STG3_ROOT}/conf/CMmodesDM.fits")
-                fi
-                if [[ -f "${STG2_ROOT}/conf/CMmodesDM.fits" ]]; then
-                    PETAL_CM_ARG+=(--wfs2-dm2 "${STG2_ROOT}/conf/CMmodesDM.fits")
-                fi
-            fi
-        fi
-        (( DM1_HAS_SSTAT )) && PETAL_CM_ARG+=(--opd-preshaped)
-        "${PYTHON_BIN:-python3}" "${CACAO_WORK_ROOT}/benches/ao3k_scexao/calib_petal_ctrl.py" \
-            --bench "${ACTIVE_BENCH}" \
-            --pup "${OUT_DIR}/csim_pup.fits" \
-            --wfsref "${STG1_ROOT}/conf/wfsref.fits" \
-            --wfsmask "${STG1_ROOT}/conf/wfsmask.fits" \
-            "${PETAL_CM_ARG[@]}" \
-            --gopt "${PETAL_GOPT_EFF}" \
-            --outdir "${PETAL_CAL_DIR}"
-        if [[ "${PETAL_USE_SIGN}" == "auto" ]]; then
-            PETAL_USE_SIGN_EFF="$("${PYTHON_BIN:-python3}" -c \
-                "import json; print(json.load(open('${PETAL_CAL_DIR}/petal_ctrl_meta.json'))['use_sign_recommended'])")"
-        else
-            PETAL_USE_SIGN_EFF="${PETAL_USE_SIGN}"
-        fi
-        fpspipe.loadfits aol1_petalM "${PETAL_CAL_DIR}/petal_wfs_M.fits"
-        fpspipe.loadfits aol1_petalDM "${PETAL_CAL_DIR}/petal_dm_modes.fits"
-        fpspipe.loadfits aol2_petalV2M "${PETAL_CAL_DIR}/petal_v2_M.fits"
-        fpspipe.loadfits aol1_petalOffM "${PETAL_CAL_DIR}/petal_off1_M.fits"
-        "${PYTHON_BIN:-python3}" -c "import numpy as np; from astropy.io import fits; fits.writeto('${PETAL_CAL_DIR}/petal_eye8.fits', np.eye(8, dtype=np.float32), overwrite=True)"
-        fpspipe.loadfits aol1_petal_eye "${PETAL_CAL_DIR}/petal_eye8.fits"
-        @calc "@S:aol1_petal_raw = zeros(7); @S:aol1_petal_ema = zeros(7); @S:aol1_petal_cmd = zeros(8); @S:aol1_petal_bstate = zeros(8); @S:aol1_petal_v2_raw = zeros(4); @S:aol1_petal_v2 = zeros(4); @S:aol1_petal_off1_raw = zeros(4); @S:aol1_petal_off = zeros(4)"
-        if @exists "s.dm01disp06"; then
-            @calc "s.dm01disp06 = s.dm01disp06 * 0.0"
-        fi
-        if @exists "s.dm01disp07"; then
-            @calc "s.dm01disp07 = s.dm01disp07 * 0.0"
-        fi
-        echo "[ao3k-scexao]      Petal filter loaded to SHM (aol1_petalM, aol1_petalDM, aol2_petalV2M, aol1_petalOffM; use_sign=${PETAL_USE_SIGN_EFF})"
+    if [[ "${PETAL_ENGINE}" != "c" ]]; then
+        echo "[ao3k-scexao]   NOTE: legacy Python/milk.calc petal engine retired; using generic pure-C engine"
+        PETAL_ENGINE="c"
     fi
+    echo "[ao3k-scexao]   -> Calibrating Stage-1 generic K-island petal filter in pure C (cacao-pyrwfs-petalcal)..."
+    _pcal_t0="$(date +%s.%N)"
+    read -r _p_lam _p_bw _p_nlam _p_teff _p_csep _p_sep _p_fst _p_diam _p_ifc _p_k2 _p_k4 < <(
+        awk -v opd_pre="${DM1_HAS_SSTAT}" '
+            { sub(/#.*/, ""); gsub(/^[ \t]+|[ \t]+$/, "") }
+            /^\[.*\]$/ { sec = substr($0, 2, length($0)-2); next }
+            sec != "" && index($0, "=") > 0 {
+                k = substr($0, 1, index($0, "=") - 1); v = substr($0, index($0, "=") + 1)
+                gsub(/^[ \t]+|[ \t]+$/, "", k); gsub(/^[ \t"'"'"']+|[ \t"'"'"']+$/, "", v)
+                cfg[sec ":" k] = v
+            }
+            function bf(s, k, d) { return ((s ":" k) in cfg) ? (cfg[s ":" k] + 0.0) : (d + 0.0) }
+            function bs(s, k, d) { return ((s ":" k) in cfg) ? cfg[s ":" k] : d }
+            END {
+                pi = 3.14159265358979323846
+                dm = "dm.ao3k"; wfs = "pyrwfs.wfs_nir"
+                lam  = bf(wfs, "lambda_um", 1.22)
+                bw   = bf(wfs, "bw_frac", 0.20)
+                nlam = int(bf(wfs, "nlambda", 5) + 0.5)
+                teff = bf("bench", "star_teff", 9600.0)
+                csep = bf(wfs, "chrom_sep", -0.031)
+                sep  = bf(wfs, "pup_sep", 0.50)
+                diam = bf(dm, "dm_diam", 0.984375)
+                ifc  = bf(dm, "if_coupling", 0.08)
+                dyn  = bs(dm, "dyn_mode", "plate"); drv = bs(dm, "plate_drive", "force")
+                if ((dyn == "plate" || dyn == "3") && (drv == "force" || drv == "1")) {
+                    ifc = 0.0
+                    if (opd_pre + 0 != 0) {
+                        k2 = 0.0; k4 = 0.0
+                    } else {
+                        p  = bf(dm, "act_pitch_mm", 1.5) * 1e-3
+                        w0 = 2.0 * pi * bf(dm, "f0_hz", 1355.0)
+                        k2 = (bf(dm, "wave_c", 7.9) / (p * w0)) ^ 2
+                        k4 = (bf(dm, "bend_beta", 0.0132) / (p * p * w0)) ^ 2
+                    }
+                } else { k2 = 0.0; k4 = 0.0 }
+                nwf_sim  = bf("bench", "nwf", 256.0)
+                ncam_wfs = bf(wfs, "ncam", 160.0)
+                if (ncam_wfs < 1.0) ncam_wfs = 1.0
+                fst_eff = bf(wfs, "fstop_frac", 0.45) * (2.0 * nwf_sim / ncam_wfs)
+                if (fst_eff > 0.50) fst_eff = 0.50
+                printf "%.6f %.4f %d %.1f %.6f %.6f %.6f %.7f %.6f %.6f %.6f\n", lam, bw, nlam, teff, csep, sep, fst_eff, diam, ifc, k2, k4
+            }
+        ' "${ACTIVE_BENCH}"
+    )
+    if [[ -d "${STG1_ROOT}/conf/pywfsfft" ]]; then
+        PETAL_C_ARGS=(--caldir "${STG1_ROOT}/conf/pywfsfft")
+        _pcal_mode="caldir"
+    else
+        PETAL_C_ARGS=(
+            --pup "${OUT_DIR}/csim_pup.fits"
+            --pup-sep "${_p_sep}"
+            --fstop-frac "${_p_fst}"
+            --osamp 2
+            --dm-diam "${_p_diam}"
+            --if-coupling "${_p_ifc}"
+            --plate-k2 "${_p_k2}"
+            --plate-k4 "${_p_k4}"
+        )
+        _pcal_mode="pup"
+    fi
+    PETAL_C_ARGS+=(
+        --wfsref "${STG1_ROOT}/conf/wfsref.fits"
+        --wfsmask "${STG1_ROOT}/conf/wfsmask.fits"
+        --outdir "${PETAL_CAL_DIR}"
+        --lambda-um "${_p_lam}"
+        --bw-frac "${_p_bw}"
+        --n-lam "${_p_nlam}"
+        --teff-k "${_p_teff}"
+        --chrom-sep "${_p_csep}"
+        --mod-rad "${WFS1_MOD_RAD:-3.0}"
+        --lam-v2-um 0.75
+        --gopt "${PETAL_GOPT_EFF}"
+    )
+    [[ -f "${STG1_ROOT}/conf/CMmodesDM.fits" ]]  && PETAL_C_ARGS+=(--cm-dm "${STG1_ROOT}/conf/CMmodesDM.fits")
+    [[ -f "${STG1_ROOT}/conf/CMmodesWFS.fits" ]] && PETAL_C_ARGS+=(--cm-wfs "${STG1_ROOT}/conf/CMmodesWFS.fits")
+    if (( ENABLE_STAGE2 )) && [[ -f "${STG2_ROOT}/conf/CMmodesDM.fits" ]]; then
+        PETAL_C_ARGS+=(--dm2 "${STG2_ROOT}/conf/CMmodesDM.fits")
+    fi
+    (( DM1_HAS_SSTAT )) && PETAL_C_ARGS+=(--opd-preshaped)
+    OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 cacao-pyrwfs-petalcal "${PETAL_C_ARGS[@]}"
+    _pcal_t1="$(date +%s.%N)"
+    if [[ "${PETAL_USE_SIGN}" == "auto" ]]; then
+        PETAL_USE_SIGN_EFF="$(awk '/"use_sign_recommended"/{gsub(/[^0-9]/,"",$0); print $0; exit}' "${PETAL_CAL_DIR}/petal_meta.json" 2>/dev/null || echo 1)"
+        [[ -z "${PETAL_USE_SIGN_EFF}" ]] && PETAL_USE_SIGN_EFF="1"
+    else
+        PETAL_USE_SIGN_EFF="${PETAL_USE_SIGN}"
+    fi
+    if @exists "s.dm01disp06"; then
+        @calc "s.dm01disp06 = s.dm01disp06 * 0.0"
+    fi
+    if @exists "s.dm01disp07"; then
+        @calc "s.dm01disp07 = s.dm01disp07 * 0.0"
+    fi
+    echo "[ao3k-scexao]      Generic pure-C petal calibration done in $(awk -v a="${_pcal_t0}" -v b="${_pcal_t1}" 'BEGIN{printf "%.2f", b-a}') s (mode=${_pcal_mode}, use_sign=${PETAL_USE_SIGN_EFF})"
     if (( WFS_BIAS && WFS1_IS_UNMOD )) && [[ -f "${STG1_ROOT}/conf/wfsbias_in.fits" ]]; then
-        if command -v cacao-pyrwfs-biascal >/dev/null 2>&1; then
-            _orth_info="$(OPENBLAS_NUM_THREADS=1 cacao-pyrwfs-biascal orth-template \
-                --bias-in "${STG1_ROOT}/conf/wfsbias_in.fits" \
-                --wfsmask "${STG1_ROOT}/conf/wfsmask.fits" \
-                --basis "${PETAL_CAL_DIR}/petal_wfs_M.fits" \
-                --out "${STG1_ROOT}/conf/wfsbias_in_orth.fits")"
-        else
-            _orth_info="$("${PYTHON_BIN:-python3}" "${CACAO_WORK_ROOT}/benches/ao3k_scexao/calib_wfs_bias.py" orth-template \
-                --bias-in "${STG1_ROOT}/conf/wfsbias_in.fits" \
-                --wfsmask "${STG1_ROOT}/conf/wfsmask.fits" \
-                --basis "${PETAL_CAL_DIR}/petal_wfs_M.fits" \
-                --out "${STG1_ROOT}/conf/wfsbias_in_orth.fits")"
-        fi
+        _orth_info="$(OPENBLAS_NUM_THREADS=1 cacao-pyrwfs-biascal orth-template \
+            --bias-in "${STG1_ROOT}/conf/wfsbias_in.fits" \
+            --wfsmask "${STG1_ROOT}/conf/wfsmask.fits" \
+            --basis "${PETAL_CAL_DIR}/petal_wfs_M.fits" \
+            --out "${STG1_ROOT}/conf/wfsbias_in_orth.fits")"
         fpspipe.loadfits aol1_wfsbias_in "${STG1_ROOT}/conf/wfsbias_in_orth.fits" .force=1
         echo "[ao3k-scexao]      Stage-1 wfsbias_in orthogonalized against petal_wfs_M (${_orth_info})"
     fi
@@ -3108,127 +3083,154 @@ NIR_TTM_CMD_Y="0.0"
 NIR_TTM_RES_X_MAS="0.0"
 NIR_TTM_RES_Y_MAS="0.0"
 NIR_TTM_ACTIVE="0"
-if [[ "${NIR_TTM_MODE}" != "off" ]] && @exists "s.dm_nir_pyrwfs_tt"; then
-    NIRTT_DIR="${WORK_ROOT}/nir_ttm"
-    mkdir -p "${NIRTT_DIR}"
-    NIRTT_FF_OUT="$("${PYTHON_BIN:-python3}" - "${NIRTT_DIR}" "${ZENITH_DEG}" "${DISP_PA_DEG}" \
-        "${ADC_PRESET}" "${ADC_MODE}" "${ADC_OPT_BAND}" "${AO188_HWP}" "${BS1_PRESET}" \
-        "${BS1_ENABLED}" "${LTAO_PICKOFF}" <<'PY'
-import math, os, sys
-import numpy as np
-from astropy.io import fits
-
-out_dir = sys.argv[1]
-z_deg, pa_deg = float(sys.argv[2]), float(sys.argv[3])
-preset, adc_mode, opt_band = sys.argv[4], sys.argv[5].lower(), sys.argv[6].lower()
-hwp_en, bs1_pr, bs1_en, ltao_en = int(sys.argv[7]), sys.argv[8], int(sys.argv[9]), int(sys.argv[10])
-
-fits.writeto(os.path.join(out_dir, "nirtt_bx.fits"), np.array([[1.0, 0.0]], dtype=np.float32), overwrite=True)
-fits.writeto(os.path.join(out_dir, "nirtt_by.fits"), np.array([[0.0, 1.0]], dtype=np.float32), overwrite=True)
-
-rad2mas = 206264806.24709636
-mas_per_um = (4.0e-6 / 7.95) * rad2mas
-
-def n_sell(lam, b1, b2, b3, c1, c2, c3):
-    l2 = lam * lam
-    return math.sqrt(1.0 + b1*l2/(l2-c1) + b2*l2/(l2-c2) + b3*l2/(l2-c3))
-
-def glass_n(mat, lam):
-    if mat == "SiO2":
-        return n_sell(lam, 0.6961663, 0.4079426, 0.8974794, 0.004679148, 0.013512063, 97.9340025)
-    if mat == "CaF2":
-        return n_sell(lam, 0.5675888, 0.4710914, 3.8484723, 0.002526430, 0.010078333, 1200.5560)
-    if mat == "BaF2":
-        return n_sell(lam, 0.6433560, 0.5067620, 3.8261000, 0.003339569, 0.012029702, 2151.6981)
-    return 1.5
-
-def plate_shift_mas(mat, t_mm, aoi_deg, az_deg, fnum, lam_um, ref_um=1.65):
-    if t_mm <= 0.0 or abs(aoi_deg) < 1e-6 or abs(fnum) < 1e-6:
-        return 0.0, 0.0
-    th = math.radians(aoi_deg)
-    si, ci = math.sin(th), math.cos(th)
-    def sh(lam):
+# Pure-awk Ciddor air refractivity + Sellmeier glass plate + AO188 ADC TTM feedforward
+calc_ttm_ff_awk() {
+    local _kind="$1" _z="$2" _pa="$3" _preset="$4" _amode="$5" _oband="$6"
+    local _bs1pr="${7:-}" _bs1en="${8:-0}" _ltaoen="${9:-0}"
+    local _vmode="${10:-}" _src="${11:-stage2}" _niron="${12:-0}"
+    awk -v kind="${_kind}" -v z_deg="${_z}" -v pa_deg="${_pa}" \
+        -v preset="${_preset}" -v adc_mode="${_amode}" -v opt_band="${_oband}" \
+        -v bs1_pr="${_bs1pr}" -v bs1_en="${_bs1en}" -v ltao_en="${_ltaoen}" \
+        -v vis_mode="${_vmode}" -v src="${_src}" -v nir_ttm_on="${_niron}" '
+    function n_sell(lam, b1, b2, b3, c1, c2, c3,    l2) {
+        l2 = lam * lam
+        return sqrt(1.0 + b1*l2/(l2-c1) + b2*l2/(l2-c2) + b3*l2/(l2-c3))
+    }
+    function glass_n(mat, lam) {
+        if (mat == "SiO2") return n_sell(lam, 0.6961663, 0.4079426, 0.8974794, 0.004679148, 0.013512063, 97.9340025)
+        if (mat == "CaF2") return n_sell(lam, 0.5675888, 0.4710914, 3.8484723, 0.002526430, 0.010078333, 1200.5560)
+        if (mat == "BaF2") return n_sell(lam, 0.6433560, 0.5067620, 3.8261000, 0.003339569, 0.012029702, 2151.6981)
+        return 1.5
+    }
+    function plate_shift_1(mat, t_mm, si, ci, lam,    n, t2, cr) {
         n = glass_n(mat, lam)
-        cr = math.sqrt(max(1e-12, 1.0 - (si / n) ** 2))
+        t2 = 1.0 - (si / n) * (si / n)
+        cr = sqrt(t2 > 1e-12 ? t2 : 1e-12)
         return t_mm * si * (1.0 - ci / (n * cr))
-    ds_mm = sh(lam_um) - sh(ref_um)
-    mas = ds_mm * (1.0e-3 / (7.95 * abs(fnum))) * rad2mas
-    az = math.radians(az_deg)
-    return mas * math.cos(az), mas * math.sin(az)
-
-# Upstream transmissive optics ahead of b_nir_wfs (at effective J-band lam=1.211 um vs 1.65 um)
-ox_mas, oy_mas = 0.0, 0.0
-lam_j = 1.211
-if bs1_en:
-    if bs1_pr == "ao188_bs_scexao":
-        dx, dy = plate_shift_mas("SiO2", 3.0, 45.0, 0.0, 13.92, lam_j)
-        ox_mas += dx; oy_mas += dy
-    elif bs1_pr == "ao188_bs_ltao":
-        dx, dy = plate_shift_mas("SiO2", 20.0, 45.0, 0.0, 13.92, lam_j)
-        ox_mas += dx; oy_mas += dy
-    elif bs1_pr == "ao188_bs_ircs":
-        dx, dy = plate_shift_mas("CaF2", 20.43, 45.007, 0.0, 13.92, lam_j)
-        ox_mas += dx; oy_mas += dy
-if ltao_en:
-    dx1, dy1 = plate_shift_mas("SiO2", 10.16, 45.0, 0.0, 13.92, lam_j)
-    dx2, dy2 = plate_shift_mas("BaF2", 11.0, 45.0, 90.0, 13.92, lam_j)
-    ox_mas += dx1 + dx2; oy_mas += dy1 + dy2
-
-# Atmospheric + AO188 ADC J-H residual dispersion (1.211 um vs 1.65 um)
-ax_mas, ay_mas = 0.0, 0.0
-if z_deg > 1e-6:
-    def ciddor_nm1(lam):
+    }
+    function add_plate(mat, t_mm, aoi_deg, az_deg, fnum, lam_um, ref_um,    th, si, ci, ds, mas, az, af) {
+        if (t_mm <= 0.0 || (aoi_deg < 1e-6 && aoi_deg > -1e-6) || (fnum < 1e-6 && fnum > -1e-6)) return
+        th = aoi_deg * pi / 180.0
+        si = sin(th); ci = cos(th)
+        ds = plate_shift_1(mat, t_mm, si, ci, lam_um) - plate_shift_1(mat, t_mm, si, ci, ref_um)
+        af = (fnum < 0 ? -fnum : fnum)
+        mas = ds * (1.0e-3 / (7.95 * af)) * rad2mas
+        az = az_deg * pi / 180.0
+        ox_mas += mas * cos(az)
+        oy_mas += mas * sin(az)
+    }
+    function ciddor_nm1(lam,    s2, tk, ppa, tc, rh, n_as, n_ax, n_ws, svp, pv, xw, pt, zc, ma, mw, rho_axs, rho_ws) {
         s2 = 1.0 / (lam * lam)
-        tk, ppa, tc, rh = 275.15, 61500.0, 2.0, 20.0
+        tk = 275.15; ppa = 61500.0; tc = 2.0; rh = 20.0
         n_as = (5792105.0 / (238.0185 - s2) + 167917.0 / (57.362 - s2)) * 1e-8
         n_ax = n_as * (1.0 + 0.534e-6 * (415.0 - 450.0))
         n_ws = 1.022 * (295.235 + s2 * (2.6422 + s2 * (-0.03238 + s2 * 0.004028))) * 1e-8
-        svp = math.exp(1.2378847e-5 * tk * tk - 1.9121316e-2 * tk + 33.93711047 - 6343.1645 / tk)
-        pv = min(ppa, 0.01 * rh * (1.00062 + 3.14e-8 * ppa + 5.6e-7 * tc * tc) * svp)
-        xw, pt = pv / ppa, ppa / tk
+        svp = exp(1.2378847e-5 * tk * tk - 1.9121316e-2 * tk + 33.93711047 - 6343.1645 / tk)
+        pv = 0.01 * rh * (1.00062 + 3.14e-8 * ppa + 5.6e-7 * tc * tc) * svp
+        if (pv > ppa) pv = ppa
+        xw = pv / ppa; pt = ppa / tk
         zc = 1.0 - pt * (1.58123e-6 - 2.9331e-8 * tc + 1.1043e-10 * tc * tc + (5.707e-6 - 2.051e-8 * tc) * xw + (1.9898e-4 - 2.376e-6 * tc) * xw * xw) + pt * pt * (1.83e-11 - 0.765e-8 * xw * xw)
-        ma, mw = 1e-3 * (28.9635 + 12.011e-6 * 15.0), 0.018015
+        ma = 1e-3 * (28.9635 + 12.011e-6 * 15.0); mw = 0.018015
         rho_axs = (101325.0 * ma) / (0.9995922115 * 8.31451 * 288.15)
         rho_ws = (1333.0 * mw) / (0.999621 * 8.31451 * 293.15)
         return (((ppa * ma) / (zc * 8.31451 * tk)) * (1.0 - xw) / rho_axs) * n_ax + (((ppa * mw) / (zc * 8.31451 * tk)) * xw / rho_ws) * n_ws
-    tz = math.tan(math.radians(min(80.0, z_deg)))
-    fac = tz * (1.0 - 0.001254 * (1.0 + tz * tz))
-    def atm_mas(lam):
-        return (ciddor_nm1(lam) - ciddor_nm1(1.65)) * fac * rad2mas
-    c_eg = (336.8307, 13.2420, 2.9890, -2.1854) if "nom" in preset else (317.5423, 15.9328, -2.6620, -1.8637)
-    def dmax_mas(lam):
-        l2, il2 = lam * lam, 1.0 / (lam * lam)
-        return c_eg[0] * (il2 - 1.0 / 0.49) + c_eg[1] * (il2 * il2 - 1.0 / (0.49 * 0.49)) + c_eg[2] * (l2 - 0.49) + c_eg[3] * (l2 * l2 - 0.49 * 0.49)
-    a_rel = atm_mas(lam_j) - atm_mas(1.65)
-    ax_mas = a_rel * math.sin(math.radians(pa_deg))
-    ay_mas = a_rel * math.cos(math.radians(pa_deg))
-    if adc_mode not in ("retracted", "off", "bypass", "0"):
-        w5 = (1.0 / 6.0, 1.0 / 6.0, 2.0 / 6.0, 1.0 / 6.0, 1.0 / 6.0)
-        grids = [(0.997, 1.015, 1.033, 1.051, 1.070), (1.170, 1.210, 1.250, 1.290, 1.330), (1.480, 1.555, 1.630, 1.705, 1.780), (1.480, 1.685, 1.890, 2.095, 2.300), (1.945, 2.033, 2.120, 2.208, 2.295), (2.030, 2.115, 2.200, 2.285, 2.370), (0.450, 0.563, 0.700, 0.813, 0.900)] if opt_band == "whole" else [(1.500, 1.570, 1.640, 1.710, 1.780)]
-        num, den = 0.0, 0.0
-        for g in grids:
-            av = [atm_mas(l) for l in g]
-            dv = [dmax_mas(l) for l in g]
-            ma = sum(w * a for w, a in zip(w5, av))
-            md = sum(w * d for w, d in zip(w5, dv))
-            for w, a, d in zip(w5, av, dv):
-                num += w * (a - ma) * (d - md)
-                den += w * (d - md) * (d - md)
-        s_opt = max(-1.0, min(1.0, (num / den if den > 1e-30 else 0.0)))
-        drel = dmax_mas(lam_j) - dmax_mas(1.65)
-        ax_mas -= drel * s_opt * math.sin(math.radians(pa_deg))
-        ay_mas -= drel * s_opt * math.cos(math.radians(pa_deg))
+    }
+    function atm_mas(lam) { return (ciddor_nm1(lam) - ciddor_nm1(1.65)) * atm_fac * rad2mas }
+    function dmax_mas(lam,    l2, il2) {
+        l2 = lam * lam; il2 = 1.0 / l2
+        return ce0 * (il2 - 1.0 / 0.49) + ce1 * (il2 * il2 - 1.0 / (0.49 * 0.49)) + ce2 * (l2 - 0.49) + ce3 * (l2 * l2 - 0.49 * 0.49)
+    }
+    function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v) }
+    BEGIN {
+        pi = 3.14159265358979323846
+        rad2mas = 206264806.24709636
+        mas_per_um = (4.0e-6 / 7.95) * rad2mas
+        amode = tolower(adc_mode); oband = tolower(opt_band)
+        ox_mas = 0.0; oy_mas = 0.0
+        if (kind == "nir") {
+            lam_tgt = 1.211; lam_ref = 1.65
+            if (bs1_en + 0 != 0) {
+                if (bs1_pr == "ao188_bs_scexao") add_plate("SiO2", 3.0, 45.0, 0.0, 13.92, lam_tgt, 1.65)
+                else if (bs1_pr == "ao188_bs_ltao") add_plate("SiO2", 20.0, 45.0, 0.0, 13.92, lam_tgt, 1.65)
+                else if (bs1_pr == "ao188_bs_ircs") add_plate("CaF2", 20.43, 45.007, 0.0, 13.92, lam_tgt, 1.65)
+            }
+            if (ltao_en + 0 != 0) {
+                add_plate("SiO2", 10.16, 45.0, 0.0, 13.92, lam_tgt, 1.65)
+                add_plate("BaF2", 11.0, 45.0, 90.0, 13.92, lam_tgt, 1.65)
+            }
+        } else {
+            lam_tgt = 0.75
+            lam_ref = ((nir_ttm_on + 0 != 0) || tolower(src) != "stage2") ? 1.65 : 1.22
+        }
+        ax_mas = 0.0; ay_mas = 0.0
+        do_atm = (z_deg + 0 > 1e-6)
+        if (kind == "vis") {
+            vm = tolower(vis_mode)
+            if (vm != "feedforward" && vm != "ff+closed" && vm != "ff+stage2") do_atm = 0
+        }
+        if (do_atm) {
+            zc_deg = (z_deg + 0 > 80.0) ? 80.0 : (z_deg + 0)
+            zr = zc_deg * pi / 180.0
+            tz = sin(zr) / cos(zr)
+            atm_fac = tz * (1.0 - 0.001254 * (1.0 + tz * tz))
+            if (index(preset, "nom") > 0) { ce0 = 336.8307; ce1 = 13.2420; ce2 = 2.9890; ce3 = -2.1854 }
+            else { ce0 = 317.5423; ce1 = 15.9328; ce2 = -2.6620; ce3 = -1.8637 }
+            pa_rad = (pa_deg + 0) * pi / 180.0
+            a_rel = atm_mas(lam_tgt) - atm_mas(lam_ref)
+            ax_mas = a_rel * sin(pa_rad)
+            ay_mas = a_rel * cos(pa_rad)
+            if (amode != "retracted" && amode != "off" && amode != "bypass" && amode != "0") {
+                w5[1]=1/6; w5[2]=1/6; w5[3]=2/6; w5[4]=1/6; w5[5]=1/6
+                if (oband == "whole") {
+                    ng = 7
+                    gstr[1]="0.997 1.015 1.033 1.051 1.070"
+                    gstr[2]="1.170 1.210 1.250 1.290 1.330"
+                    gstr[3]="1.480 1.555 1.630 1.705 1.780"
+                    gstr[4]="1.480 1.685 1.890 2.095 2.300"
+                    gstr[5]="1.945 2.033 2.120 2.208 2.295"
+                    gstr[6]="2.030 2.115 2.200 2.285 2.370"
+                    gstr[7]="0.450 0.563 0.700 0.813 0.900"
+                } else {
+                    ng = 1
+                    gstr[1]="1.500 1.570 1.640 1.710 1.780"
+                }
+                num = 0.0; den = 0.0
+                for (ig = 1; ig <= ng; ig++) {
+                    split(gstr[ig], gl, " ")
+                    ma = 0.0; md = 0.0
+                    for (j = 1; j <= 5; j++) {
+                        av[j] = atm_mas(gl[j] + 0.0)
+                        dv[j] = dmax_mas(gl[j] + 0.0)
+                        ma += w5[j] * av[j]
+                        md += w5[j] * dv[j]
+                    }
+                    for (j = 1; j <= 5; j++) {
+                        num += w5[j] * (av[j] - ma) * (dv[j] - md)
+                        den += w5[j] * (dv[j] - md) * (dv[j] - md)
+                    }
+                }
+                s_opt = (den > 1e-30) ? clamp(num / den, -1.0, 1.0) : 0.0
+                drel = dmax_mas(lam_tgt) - dmax_mas(lam_ref)
+                ax_mas -= drel * s_opt * sin(pa_rad)
+                ay_mas -= drel * s_opt * cos(pa_rad)
+            }
+        }
+        if (kind == "nir") {
+            printf "%.6f %.6f %.6f %.6f\n", clamp(ox_mas / mas_per_um, -4.8, 4.8), clamp(oy_mas / mas_per_um, -4.8, 4.8), clamp((ox_mas + ax_mas) / mas_per_um, -4.8, 4.8), clamp((oy_mas + ay_mas) / mas_per_um, -4.8, 4.8)
+        } else {
+            printf "%.6f %.6f\n", clamp(ax_mas / mas_per_um, -4.8, 4.8), clamp(ay_mas / mas_per_um, -4.8, 4.8)
+        }
+    }'
+}
 
-opt_x = max(-4.8, min(4.8, ox_mas / mas_per_um))
-opt_y = max(-4.8, min(4.8, oy_mas / mas_per_um))
-ff_x = max(-4.8, min(4.8, (ox_mas + ax_mas) / mas_per_um))
-ff_y = max(-4.8, min(4.8, (oy_mas + ay_mas) / mas_per_um))
-print(f"{opt_x:.6f} {opt_y:.6f} {ff_x:.6f} {ff_y:.6f}")
-PY
-    )"
+if [[ "${NIR_TTM_MODE}" != "off" ]] && @exists "s.dm_nir_pyrwfs_tt"; then
+    NIRTT_DIR="${WORK_ROOT}/nir_ttm"
+    mkdir -p "${NIRTT_DIR}"
+    NIRTT_FF_OUT="$(calc_ttm_ff_awk nir "${ZENITH_DEG}" "${DISP_PA_DEG}" \
+        "${ADC_PRESET}" "${ADC_MODE}" "${ADC_OPT_BAND}" \
+        "${BS1_PRESET}" "${BS1_ENABLED}" "${LTAO_PICKOFF}")"
     read -r NIR_TTM_OPT_X NIR_TTM_OPT_Y NIR_TTM_FF_X NIR_TTM_FF_Y <<< "${NIRTT_FF_OUT}"
-    fpspipe.loadfits aol1_nirtt_bx "${NIRTT_DIR}/nirtt_bx.fits"
-    fpspipe.loadfits aol1_nirtt_by "${NIRTT_DIR}/nirtt_by.fits"
+    @calc "@S:aol1_nirtt_bx = zeros(2, 1); s.aol1_nirtt_bx[0, 0] = 1.0; @S:aol1_nirtt_by = zeros(2, 1); s.aol1_nirtt_by[1, 0] = 1.0"
     # Pre-center Stage-1 NIR PyWFS on static upstream optics for testOL (atm_disp still OFF)
     NIR_TTM_CMD_X="${NIR_TTM_OPT_X}"
     NIR_TTM_CMD_Y="${NIR_TTM_OPT_Y}"
@@ -3317,50 +3319,8 @@ PF_FX1_EFF="${PF_FX1}"
 PF_FX2_EFF="${PF_FX2}"
 align_dm_kernel() {
     local src="$1" target_lat="$2" dst="$3" label="$4"
-    if command -v cacao-calib-maskslave >/dev/null 2>&1; then
-        OPENBLAS_NUM_THREADS=1 cacao-calib-maskslave align-kernel \
-            --in "${src}" --target-lat "${target_lat}" --out "${dst}" --label "${label}"
-        return $?
-    fi
-    "${PYTHON_BIN:-python3}" - "${src}" "${target_lat}" "${dst}" "${label}" <<'PY'
-import sys
-import numpy as np
-from astropy.io import fits
-
-src, target_s, dst, label = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
-target = float(target_s)
-H = fits.getdata(src).astype(np.float64)
-taps = np.arange(H.shape[0], dtype=np.float64)
-if H.ndim == 3:
-    hm = np.array([np.mean(np.diag(H[l])) for l in range(H.shape[0])])
-elif H.ndim == 2:
-    hm = np.mean(H, axis=1)
-else:
-    hm = H.copy()
-c0 = float(np.sum(taps * hm) / np.sum(hm)) if abs(np.sum(hm)) > 1e-9 else target
-shift = target - c0
-if shift > 1e-4:
-    k0 = int(np.floor(shift))
-    alpha = shift - k0
-    max_l = min(24, H.shape[0] + k0 + 2)
-    out = np.zeros((max_l,) + H.shape[1:], dtype=np.float64)
-    for l in range(H.shape[0]):
-        i0 = min(l + k0, max_l - 1)
-        i1 = min(l + k0 + 1, max_l - 1)
-        out[i0] += (1.0 - alpha) * H[l]
-        out[i1] += alpha * H[l]
-else:
-    out = H.copy()
-out[0] = 0.0
-# Preserve exact unity DC gain (sum_l H[l] = I)
-dc = np.sum(out, axis=0)
-if out.ndim == 3:
-    c_new = np.sum(np.arange(out.shape[0]) * np.array([np.mean(np.diag(out[l])) for l in range(out.shape[0])])) / np.mean(np.diag(dc))
-else:
-    c_new = np.sum(np.arange(out.shape[0]) * np.mean(out, axis=1)) / np.mean(dc)
-fits.writeto(dst, out.astype(np.float32), overwrite=True)
-print(f"[ao3k-scexao]      Aligned {label}: centroid {c0:.3f} -> {c_new:.3f} fr (shift {shift:+.3f} fr, L={out.shape[0]})")
-PY
+    OPENBLAS_NUM_THREADS=1 cacao-calib-maskslave align-kernel \
+        --in "${src}" --target-lat "${target_lat}" --out "${dst}" --label "${label}"
 }
 
 if [[ -n "${DYNPSOL1}" && -f "${DYNPSOL1}" ]]; then
@@ -3425,35 +3385,20 @@ if [[ "${NIR_TTM_MODE}" != "off" ]] && @exists "s.dm_nir_pyrwfs_tt"; then
         for _ni in 1 2 3; do
             milk-stream-wait -q -t 30 "csim_wfs_nir+35"
             fpspipe.savefits "aol1_dmC" "${NIRTT_DIR}/dm1_align.fits"
-            _nir_upd="$("${PYTHON_BIN:-python3}" - "${NIRTT_DIR}/dm1_align.fits" \
-                "${NIR_TTM_CMD_X}" "${NIR_TTM_CMD_Y}" "${_ni}" <<'PY'
-import sys
-import numpy as np
-from astropy.io import fits
-
-dm = np.asarray(fits.getdata(sys.argv[1]), dtype=np.float64)
-cx, cy, it = float(sys.argv[2]), float(sys.argv[3]), int(sys.argv[4])
-yy, xx = np.indices(dm.shape, dtype=np.float64)
-ux = (xx - 31.5) / 30.0
-uy = (yy - 31.5) / 30.0
-rr = np.hypot(ux, uy)
-m = (rr >= 0.307) & (rr <= 0.98)
-Z = np.column_stack([
-    np.ones(m.sum()), ux[m], uy[m],
-    (3.0 * rr[m] ** 2 - 2.0) * ux[m],
-    (3.0 * rr[m] ** 2 - 2.0) * uy[m],
-])
-c, *_ = np.linalg.lstsq(Z, dm[m], rcond=None)
-dx_um, dy_um = float(c[1]), float(c[2])
-mas_per_um = (4.0e-6 / 7.95) * 206264806.24709636
-if it < 3:
-    cx = max(-4.8, min(4.8, cx + dx_um))
-    cy = max(-4.8, min(4.8, cy + dy_um))
-print(f"{cx:.6f} {cy:.6f} {dx_um * mas_per_um:.4f} {dy_um * mas_per_um:.4f}")
-PY
-            )"
-            read -r NIR_TTM_CMD_X NIR_TTM_CMD_Y NIR_TTM_RES_X_MAS NIR_TTM_RES_Y_MAS <<< "${_nir_upd}"
+            read -r _nir_dx _nir_dy NIR_TTM_RES_X_MAS NIR_TTM_RES_Y_MAS < <(
+                OPENBLAS_NUM_THREADS=1 cacao-calib-maskslave fit-dm-tt \
+                    --in "${NIRTT_DIR}/dm1_align.fits" \
+                    --pup-diam-act 60.0 --rmin 0.307 --rmax 0.98
+            )
             if (( _ni < 3 )); then
+                read -r NIR_TTM_CMD_X NIR_TTM_CMD_Y < <(
+                    awk -v cx="${NIR_TTM_CMD_X}" -v cy="${NIR_TTM_CMD_Y}" \
+                        -v dx="${_nir_dx}" -v dy="${_nir_dy}" 'BEGIN {
+                            nx = cx + dx; if (nx > 4.8) nx = 4.8; if (nx < -4.8) nx = -4.8
+                            ny = cy + dy; if (ny > 4.8) ny = 4.8; if (ny < -4.8) ny = -4.8
+                            printf "%.6f %.6f\n", nx, ny
+                        }'
+                )
                 @calc "s.dm_nir_pyrwfs_tt = s.aol1_nirtt_bx * ${NIR_TTM_CMD_X} + s.aol1_nirtt_by * ${NIR_TTM_CMD_Y}"
             fi
         done
@@ -3591,193 +3536,20 @@ VIS_TTM_FF_Y="0.0"
 if [[ "${VIS_TTM_MODE}" != "off" ]] && @exists "s.dm_vis_pyrwfs_tt"; then
     VISTT_DIR="${WORK_ROOT}/vis_ttm"
     mkdir -p "${VISTT_DIR}"
-    VISTT_FF_OUT="$("${PYTHON_BIN:-python3}" - "${VISTT_DIR}" "${VIS_TTM_MODE}" \
-        "${VIS_TTM_SOURCE}" "${ZENITH_DEG}" "${DISP_PA_DEG}" "${ADC_PRESET}" "${ADC_MODE}" \
-        "${ADC_OPT_BAND}" "${STG3_ROOT}/conf/CMmodesDM.fits" "${STG3_ROOT}/conf/CMmodesWFS.fits" \
-        "${NIR_TTM_ACTIVE}" <<'PY'
-import math, os, sys
-import numpy as np
-from astropy.io import fits
-
-out_dir, mode, src = sys.argv[1], sys.argv[2].lower(), sys.argv[3].lower()
-z_deg, pa_deg = float(sys.argv[4]), float(sys.argv[5])
-preset, adc_mode, opt_band = sys.argv[6], sys.argv[7].lower(), sys.argv[8].lower()
-cm3_dm_path, cm3_wfs_path = sys.argv[9], sys.argv[10]
-
-# Coma-orthogonalized annular Subaru pupil tilt basis on 50x50 DM2 grid (D=46 act, cobs=0.307):
-yy, xx = np.indices((50, 50), dtype=np.float64)
-ux = (xx - 24.5) / 23.0
-uy = (yy - 24.5) / 23.0
-rr = np.hypot(ux, uy)
-mask = (rr >= 0.307) & (rr <= 0.98)
-Z = np.column_stack([
-    np.ones(mask.sum()),
-    ux[mask],
-    uy[mask],
-    (3.0 * rr[mask] ** 2 - 2.0) * ux[mask],
-    (3.0 * rr[mask] ** 2 - 2.0) * uy[mask],
-])
-pinvZ = np.linalg.pinv(Z)
-
-if src == "stage2":
-    # Petal- & coma-orthogonalized 50x50 Stage-2 DM command TT projector (2 x 2500):
-    # Fitting true entrance-pupil island pistons (via generic BFS on csim_pup.fits) alongside
-    # [ux, uy, coma_x, coma_y] gives zero cross-talk from any Stage-1 LWE petal jump while
-    # recovering 100% of true planar differential tip-tilt (prevents VisTTM wind-up).
-    _xm, _ym = ux[mask], uy[mask]
-    _pup_p = os.path.join(out_dir, "csim_pup.fits")
-    _isl_cols = []
-    if os.path.isfile(_pup_p):
-        from scipy.ndimage import distance_transform_edt as _edt, label as _lbl
-        _pup = np.asarray(fits.getdata(_pup_p), dtype=np.float64)
-        if _pup.ndim == 2 and float(_pup.max()) > 1e-12:
-            _npy, _npx = _pup.shape
-            _bin = _pup > (0.55 * float(_pup.max()))
-            _l, _nc = _lbl(_bin)
-            _ma = max(4, int(0.02 * int(_bin.sum())))
-            _cs = sorted(
-                [(int((_l == c).sum()), c) for c in range(1, _nc + 1) if int((_l == c).sum()) >= _ma],
-                reverse=True,
-            )[:12]
-            if len(_cs) >= 2:
-                _imap = np.zeros((_npy, _npx), dtype=np.int32)
-                for _j, (_, _c) in enumerate(_cs, start=1):
-                    _imap[_l == _c] = _j
-                _, _near = _edt(_imap == 0, return_indices=True)
-                _ifull = _imap[_near[0], _near[1]]
-                _span = 0.9986413 * float(_npx)
-                _px = _span / 49.0
-                _x0 = 0.5 * (_npx - 1) - 0.5 * _span
-                _y0 = 0.5 * (_npy - 1) - 0.5 * _span
-                _ix = np.clip(np.rint(_x0 + xx[mask] * _px).astype(np.int64), 0, _npx - 1)
-                _iy = np.clip(np.rint(_y0 + yy[mask] * _px).astype(np.int64), 0, _npy - 1)
-                _ai = _ifull[_iy, _ix]
-                _isl_cols = [(_ai == _j).astype(np.float64) for _j in range(1, len(_cs) + 1)]
-    if not _isl_cols:
-        _sp_slope = math.tan(math.radians(51.75))
-        _is_ns = np.abs(_xm) < _sp_slope * np.abs(_ym)
-        _isl_cols = [
-            ((~_is_ns) & (_xm >= 0.0)).astype(np.float64),
-            (_is_ns & (_ym >= 0.0)).astype(np.float64),
-            ((~_is_ns) & (_xm < 0.0)).astype(np.float64),
-            (_is_ns & (_ym < 0.0)).astype(np.float64),
-        ]
-    _n_ic = len(_isl_cols)
-    Z_pet = np.column_stack(_isl_cols + [
-        _xm,
-        _ym,
-        (3.0 * rr[mask] ** 2 - 2.0) * _xm,
-        (3.0 * rr[mask] ** 2 - 2.0) * _ym,
-    ])
-    pinvZ_pet = np.linalg.pinv(Z_pet)
-    w_mat = np.zeros((2, 2500), dtype=np.float32)
-    flat_idx = np.flatnonzero(mask.ravel())
-    w_mat[0, flat_idx] = pinvZ_pet[_n_ic].astype(np.float32)
-    w_mat[1, flat_idx] = pinvZ_pet[_n_ic + 1].astype(np.float32)
-else:
-    # Well-conditioned Stage-3 LLOWFS modal TT projector (2 x N_m) [um edge mechanical / mode]:
-    # Exclude ill-conditioned Lyot-stop (Tilt - Coma) near-null-space modes whose WFS-to-DM
-    # sensitivity sigma_k = ||CMmodesWFS[k]|| / ||CMmodesDM[k]|| drops below 65% of peak TT.
-    n_modes = 14
-    if os.path.isfile(cm3_dm_path):
-        cm_dm = np.asarray(fits.getdata(cm3_dm_path), dtype=np.float64)
-        if cm_dm.ndim == 3:
-            n_modes = int(cm_dm.shape[0])
-            tx_m = np.zeros(n_modes, dtype=np.float64)
-            ty_m = np.zeros(n_modes, dtype=np.float64)
-            dm_rms = np.zeros(n_modes, dtype=np.float64)
-            for k in range(n_modes):
-                c = pinvZ @ cm_dm[k][mask]
-                tx_m[k] = c[1]
-                ty_m[k] = c[2]
-                dm_rms[k] = float(np.sqrt(np.mean(cm_dm[k][mask] ** 2))) + 1e-12
-            keep = np.ones(n_modes, dtype=bool)
-            if os.path.isfile(cm3_wfs_path):
-                cm_wfs = np.asarray(fits.getdata(cm3_wfs_path), dtype=np.float64)
-                if cm_wfs.ndim == 3 and cm_wfs.shape[0] == n_modes:
-                    w_norm = np.sqrt(np.sum(cm_wfs ** 2, axis=(1, 2)))
-                    sigma = w_norm / dm_rms
-                    tt_mag = np.hypot(tx_m, ty_m)
-                    tt_sel = tt_mag > 0.25 * float(np.max(tt_mag) + 1e-12)
-                    if np.any(tt_sel):
-                        sig_ref = float(np.max(sigma[tt_sel]))
-                        keep = sigma >= (0.65 * sig_ref)
-                        if not np.any(keep & tt_sel):
-                            keep = np.ones(n_modes, dtype=bool)
-            w_mat = np.vstack([
-                np.where(keep, tx_m, 0.0),
-                np.where(keep, ty_m, 0.0),
-            ]).astype(np.float32)  # (2, N_m)
-        else:
-            w_mat = np.zeros((2, n_modes), dtype=np.float32)
-    else:
-        w_mat = np.zeros((2, n_modes), dtype=np.float32)
-
-# MILK FITS convention: NumPy (N_in, 2) -> MILK (2, N_in), so M @ vec(in) = (2,)
-fits.writeto(os.path.join(out_dir, "vistt_M.fits"), np.ascontiguousarray(w_mat.T), overwrite=True)
-fits.writeto(os.path.join(out_dir, "vistt_bx.fits"), np.array([[1.0, 0.0]], dtype=np.float32), overwrite=True)
-fits.writeto(os.path.join(out_dir, "vistt_by.fits"), np.array([[0.0, 1.0]], dtype=np.float32), overwrite=True)
-
-ff_x, ff_y = 0.0, 0.0
-if mode in ("feedforward", "ff+closed", "ff+stage2") and z_deg > 1e-6:
-    rad2mas = 206264806.24709636
-    def ciddor_nm1(lam):
-        s2 = 1.0 / (lam * lam)
-        tk, ppa, tc, rh = 275.15, 61500.0, 2.0, 20.0
-        n_as = (5792105.0 / (238.0185 - s2) + 167917.0 / (57.362 - s2)) * 1e-8
-        n_ax = n_as * (1.0 + 0.534e-6 * (415.0 - 450.0))
-        n_ws = 1.022 * (295.235 + s2 * (2.6422 + s2 * (-0.03238 + s2 * 0.004028))) * 1e-8
-        svp = math.exp(1.2378847e-5 * tk * tk - 1.9121316e-2 * tk + 33.93711047 - 6343.1645 / tk)
-        pv = min(ppa, 0.01 * rh * (1.00062 + 3.14e-8 * ppa + 5.6e-7 * tc * tc) * svp)
-        xw = pv / ppa
-        pt = ppa / tk
-        zc = 1.0 - pt * (1.58123e-6 - 2.9331e-8 * tc + 1.1043e-10 * tc * tc + (5.707e-6 - 2.051e-8 * tc) * xw + (1.9898e-4 - 2.376e-6 * tc) * xw * xw) + pt * pt * (1.83e-11 - 0.765e-8 * xw * xw)
-        ma = 1e-3 * (28.9635 + 12.011e-6 * 15.0)
-        mw = 0.018015
-        rho_axs = (101325.0 * ma) / (0.9995922115 * 8.31451 * 288.15)
-        rho_ws = (1333.0 * mw) / (0.999621 * 8.31451 * 293.15)
-        return (((ppa * ma) / (zc * 8.31451 * tk)) * (1.0 - xw) / rho_axs) * n_ax + (((ppa * mw) / (zc * 8.31451 * tk)) * xw / rho_ws) * n_ws
-    tz = math.tan(math.radians(min(80.0, z_deg)))
-    fac = tz * (1.0 - 0.001254 * (1.0 + tz * tz))
-    def atm_mas(lam):
-        return (ciddor_nm1(lam) - ciddor_nm1(1.65)) * fac * rad2mas
-    c_eg = (336.8307, 13.2420, 2.9890, -2.1854) if "nom" in preset else (317.5423, 15.9328, -2.6620, -1.8637)
-    def dmax_mas(lam):
-        l2, il2 = lam * lam, 1.0 / (lam * lam)
-        return c_eg[0] * (il2 - 1.0 / 0.49) + c_eg[1] * (il2 * il2 - 1.0 / (0.49 * 0.49)) + c_eg[2] * (l2 - 0.49) + c_eg[3] * (l2 * l2 - 0.49 * 0.49)
-    nir_ttm_on = int(sys.argv[11]) if len(sys.argv) > 11 else 0
-    lam_ref = 1.65 if (nir_ttm_on or src != "stage2") else 1.22
-    a_rel = atm_mas(0.75) - atm_mas(lam_ref)
-    ax = a_rel * math.sin(math.radians(pa_deg))
-    ay = a_rel * math.cos(math.radians(pa_deg))
-    dx, dy = 0.0, 0.0
-    if adc_mode not in ("retracted", "off", "bypass", "0"):
-        w5 = (1.0 / 6.0, 1.0 / 6.0, 2.0 / 6.0, 1.0 / 6.0, 1.0 / 6.0)
-        grids = [(0.997, 1.015, 1.033, 1.051, 1.070), (1.170, 1.210, 1.250, 1.290, 1.330), (1.480, 1.555, 1.630, 1.705, 1.780), (1.480, 1.685, 1.890, 2.095, 2.300), (1.945, 2.033, 2.120, 2.208, 2.295), (2.030, 2.115, 2.200, 2.285, 2.370), (0.450, 0.563, 0.700, 0.813, 0.900)] if opt_band == "whole" else [(1.500, 1.570, 1.640, 1.710, 1.780)]
-        num, den = 0.0, 0.0
-        for g in grids:
-            av = [atm_mas(l) for l in g]
-            dv = [dmax_mas(l) for l in g]
-            ma = sum(w * a for w, a in zip(w5, av))
-            md = sum(w * d for w, d in zip(w5, dv))
-            for w, a, d in zip(w5, av, dv):
-                num += w * (a - ma) * (d - md)
-                den += w * (d - md) * (d - md)
-        s_opt = max(-1.0, min(1.0, (num / den if den > 1e-30 else 0.0)))
-        eff_pa = math.radians(pa_deg)
-        drel = dmax_mas(0.75) - dmax_mas(lam_ref)
-        dx = -drel * s_opt * math.sin(eff_pa)
-        dy = -drel * s_opt * math.cos(eff_pa)
-    mas_per_um = (4.0e-6 / 7.95) * rad2mas
-    ff_x = max(-4.8, min(4.8, (ax + dx) / mas_per_um))
-    ff_y = max(-4.8, min(4.8, (ay + dy) / mas_per_um))
-print(f"{ff_x:.6f} {ff_y:.6f}")
-PY
-    )"
+    _vtt_args=(--dmx 50 --dmy 50 --pup-diam-act 46.0 --rmin 0.307 --rmax 0.98 --out "${VISTT_DIR}/vistt_M.fits")
+    if [[ "${VIS_TTM_SOURCE}" == "stage2" ]]; then
+        [[ -f "${OUT_DIR}/csim_pup.fits" ]] && _vtt_args+=(--pup "${OUT_DIR}/csim_pup.fits" --dm-diam 0.9986413)
+    else
+        _vtt_args+=(--cm-dm "${STG3_ROOT}/conf/CMmodesDM.fits")
+        [[ -f "${STG3_ROOT}/conf/CMmodesWFS.fits" ]] && _vtt_args+=(--cm-wfs "${STG3_ROOT}/conf/CMmodesWFS.fits")
+    fi
+    OPENBLAS_NUM_THREADS=1 cacao-calib-maskslave build-tt-proj "${_vtt_args[@]}" >/dev/null
+    VISTT_FF_OUT="$(calc_ttm_ff_awk vis "${ZENITH_DEG}" "${DISP_PA_DEG}" \
+        "${ADC_PRESET}" "${ADC_MODE}" "${ADC_OPT_BAND}" \
+        "" "0" "0" "${VIS_TTM_MODE}" "${VIS_TTM_SOURCE}" "${NIR_TTM_ACTIVE}")"
     read -r VIS_TTM_FF_X VIS_TTM_FF_Y <<< "${VISTT_FF_OUT}"
     fpspipe.loadfits aol2_visttM "${VISTT_DIR}/vistt_M.fits"
-    fpspipe.loadfits aol2_vistt_bx "${VISTT_DIR}/vistt_bx.fits"
-    fpspipe.loadfits aol2_vistt_by "${VISTT_DIR}/vistt_by.fits"
+    @calc "@S:aol2_vistt_bx = zeros(2, 1); s.aol2_vistt_bx[0, 0] = 1.0; @S:aol2_vistt_by = zeros(2, 1); s.aol2_vistt_by[1, 0] = 1.0"
     @calc "@S:aol2_vistt_err = zeros(2)"
     if [[ "${VIS_TTM_MODE}" == "feedforward" || "${VIS_TTM_MODE}" == "ff+closed" || "${VIS_TTM_MODE}" == "ff+stage2" ]]; then
         @calc "s.dm_vis_pyrwfs_tt = s.aol2_vistt_bx * ${VIS_TTM_FF_X} + s.aol2_vistt_by * ${VIS_TTM_FF_Y}"
@@ -3979,63 +3751,6 @@ if (( PETAL_CTRL )) && [[ "${PETAL_ENGINE}" == "c" ]] && \
     PETAL_CTRL_ACTIVE="1"
     echo "[ao3k-scexao]   -> Stage-1 Generic Pure-C Petal Unwrapper ARMED (cacao-fpsexec-pywfspetal petal-1 <- ${PETAL_IN_WFS} -> dm01disp06/07," \
          "en=${_pet_en_str}, wait_eof=${PETAL_WAIT_EOF}, sign=${PETAL_USE_SIGN_EFF}, base_a=${PETAL_BASE_ALPHA}, fast_a=${PETAL_FAST_ALPHA}, v2=${PETAL_V2_EFF}(th=${PETAL_V2_TH}/${PETAL_V2_EV_TH}), off=${PETAL_OFF_GAIN_EFF})"
-elif (( PETAL_CTRL )) && @exists "s.aol1_petalM" && @exists "s.aol1_petalDM" && @exists "s.dm01disp06"; then
-    @calc "s.dm01disp06 = s.dm01disp06 * 0.0; s.aol1_petal_ema = s.aol1_petal_ema * 0.0; s.aol1_petal_bstate = s.aol1_petal_bstate * 0.0; s.aol1_petal_v2 = s.aol1_petal_v2 * 0.0; s.aol1_petal_off = s.aol1_petal_off * 0.0"
-    if @exists "s.dm01disp07"; then
-        @calc "s.dm01disp07 = s.dm01disp07 * 0.0"
-    fi
-    PETAL_IN_WFS="aol1_imWFS2"
-    if (( PETAL_USE_FFTRES )) && [[ "${WFS1_RECON}" == "fft" ]] && @exists "s.aol1_fft_res"; then
-        PETAL_IN_WFS="aol1_fft_res"
-    fi
-    if (( ENABLE_STAGE2 )) && [[ "${WFS2_RECON}" == "fft" ]] && \
-       { @exists "s.dm02disp" || @exists "s.aol2_dmC"; }; then
-        # Read total physical DM2 command (dm02disp = aol2_dmC + aol3_dmC) so Stage-2 Vernier
-        # captures the full +1.00-wave step even under spider-trimmed STAGE2_NULL_PETALS=1
-        # while Stage-2 DM2 remains immune to +-k*lambda_Vis self-wrapping.
-        _v2_dm2="aol2_dmC"
-        @exists "s.dm02disp" && _v2_dm2="dm02disp"
-        sed -e "s/aol2_imWFS2/${_v2_dm2}/g" -e "s/aol1_imWFS2/${PETAL_IN_WFS}/g" \
-            "${CACAO_WORK_ROOT}/benches/ao3k_scexao/petal_unwrap.calc" > "${PETAL_CALC_LINK}"
-        if (( PETAL_VERNIER )); then
-            PETAL_V2_EFF="2"
-        else
-            PETAL_V2_EFF="0"
-        fi
-    elif (( ENABLE_STAGE2 )) && @exists "s.aol2_imWFS2"; then
-        if [[ "${PETAL_IN_WFS}" == "aol1_imWFS2" ]]; then
-            ln -sfn "${CACAO_WORK_ROOT}/benches/ao3k_scexao/petal_unwrap.calc" "${PETAL_CALC_LINK}"
-        else
-            sed "s/aol1_imWFS2/${PETAL_IN_WFS}/g" \
-                "${CACAO_WORK_ROOT}/benches/ao3k_scexao/petal_unwrap.calc" > "${PETAL_CALC_LINK}"
-        fi
-        PETAL_V2_EFF="${PETAL_VERNIER}"
-    else
-        @calc "@S:aol1_petal_dm2_dummy = zeros(50, 50)"
-        sed -e 's/aol2_imWFS2/aol1_petal_dm2_dummy/g' -e "s/aol1_imWFS2/${PETAL_IN_WFS}/g" \
-            "${CACAO_WORK_ROOT}/benches/ao3k_scexao/petal_unwrap.calc" > "${PETAL_CALC_LINK}"
-        PETAL_V2_EFF="0"
-    fi
-    if (( PETAL_LWE_OFFLOAD )) && @exists "s.dm01disp07"; then
-        PETAL_OFF_GAIN_EFF="${PETAL_OFF_GAIN}"
-    fi
-    PETAL_INIT_EN=1
-    if [[ "${PETAL_ENABLE_AT}" == "science" ]]; then
-        PETAL_INIT_EN=0
-    elif (( PREDICTIVE )) && awk -v s="${PF_WARMUP_SEC:-0}" 'BEGIN { exit !(s > 0) }'; then
-        # Defer arming during cold-start pure-integrator training until Stage-1 EOF engages (state=2)
-        PETAL_INIT_EN=0
-        PETAL_WAIT_EOF="1"
-    fi
-    PETAL_PARAMS="enable:int=${PETAL_INIT_EN} use_sign:int=${PETAL_USE_SIGN_EFF} alpha:float=${PETAL_ALPHA} min_warmup:int=${PETAL_WARMUP} settle_fr:int=20 th_even:float=${PETAL_TH_EVEN} th_adj:float=1.15 th_waf:float=1.45 th_sign:float=${PETAL_TH_SIGN} alpha_fast:float=${PETAL_FAST_ALPHA} fast_warmup:int=${PETAL_FAST_WARMUP} fast_th_even:float=${PETAL_FAST_TH_EVEN} fast_th_sign:float=${PETAL_FAST_TH_SIGN} fast_th_con:float=${PETAL_FAST_TH_CON} fast_dwell:int=${PETAL_FAST_DWELL} th_abort:float=2.90 abort_win:int=${PETAL_ABORT_WIN} verify_win:int=${PETAL_VERIFY_WIN} max_waves:int=4 step_scale:float=1.0 age_fr:int=0 n_jumps:int=0 n_aborts:int=0 n_rollbacks:int=0 last_petal:int=-1 last_dir:int=0 trial_p:int=-1 trial_dir:int=0 trial_ev0:float=0 fast_cand:int=-1 fast_streak:int=0 ev_sn:float=0 ev_ew:float=0 ev_adj:float=0 sg_e:float=0 sg_n:float=0 sg_w:float=0 sg_s:float=0 fev_sn:float=0 fev_ew:float=0 fsg_e:float=0 fsg_n:float=0 fsg_w:float=0 fsg_s:float=0 w_e:float=0 w_n:float=0 w_w:float=0 w_s:float=0 base_alpha:float=${PETAL_BASE_ALPHA} base_n:int=0 ev_base_sn:float=0 ev_base_ew:float=0 use_v2:int=${PETAL_V2_EFF} v2_th:float=${PETAL_V2_TH} v2_ev_th:float=${PETAL_V2_EV_TH} v2_dwell:int=${PETAL_V2_DWELL} v2_cand:int=-1 v2_streak:int=0 n_v2_jumps:int=0 n_fast_jumps:int=0 off_gain:float=${PETAL_OFF_GAIN_EFF}"
-    milk-fps-rm -f -q --ignore-missing petal-1 >/dev/null 2>&1 || true
-    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
-        milk-fpsexec-milk-calc -n petal-1 -t "${PETAL_IN_WFS}" -p "${PETAL_PARAMS}" -f "${PETAL_CALC_LINK}" fpsinit >/dev/null
-    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
-        milk-fpsexec-milk-calc -n petal-1 runstart >/dev/null
-    PETAL_CTRL_ACTIVE="1"
-    echo "[ao3k-scexao]   -> Stage-1 Petal Unwrapper ARMED (petal-1 <- ${PETAL_IN_WFS} -> dm01disp06/07," \
-         "en=${PETAL_INIT_EN}, wait_eof=${PETAL_WAIT_EOF}, sign=${PETAL_USE_SIGN_EFF}, base_a=${PETAL_BASE_ALPHA}, fast_a=${PETAL_FAST_ALPHA}, v2=${PETAL_V2_EFF}(th=${PETAL_V2_TH}/${PETAL_V2_EV_TH}), off=${PETAL_OFF_GAIN_EFF})"
 fi
 
 # Optional Phase 3: Stage-1 live online optical gain via closed-loop DM pokes (modalog-1)
@@ -4842,12 +4557,7 @@ if [[ -n "${PETAL_INJ_P}" ]] && \
     # Inject +w * p_eq directly onto the entrance-pupil thermal LWE engine (csim_htsim/csim_mkbeam)
     @set "f.${MASTER_UNIT}.petal_off${PETAL_INJ_P}_nm=${PETAL_INJ_NM}"
     if (( PETAL_CTRL_ACTIVE )); then
-        if [[ "${PETAL_ENGINE}" == "c" ]]; then
-            petal_arm_now
-        else
-            @calc "s.aol1_petal_ema = s.aol1_petal_ema * 0.0"
-            milk-fps-set -q "petal-1.age_fr=0"
-        fi
+        petal_arm_now
     fi
     PETAL_INJ_DONE="1"
     echo "[ao3k-scexao]      Injected deterministic ${PETAL_INJ_W} lambda_J (${PETAL_INJ_NM} nm) LWE petal step on petal ${PETAL_INJ_P} at t_phys = 0.00 s via ${MASTER_UNIT}.petal_off${PETAL_INJ_P}_nm"
@@ -5065,43 +4775,12 @@ if (( VIS_TTM_LOG_ACTIVE )); then
     milk-fps-rm -f -q --ignore-missing vistt_log >/dev/null 2>&1 || true
     VIS_TTM_LOG_ACTIVE="0"
     if [[ -d "${WORK_ROOT}/vistt_log" ]]; then
-        "${PYTHON_BIN:-python3}" - "${WORK_ROOT}/vistt_log" "${OUT_DIR}/vis_ttm_timeseries.csv" \
-            "${VTT_STEPS_SCI_START}" "${VIS_TTM_PERIOD}" <<'PY'
-import csv, glob, os, sys
-import numpy as np
-from astropy.io import fits
-
-log_dir, out_csv, sci_start_s, period_s = sys.argv[1], sys.argv[2], int(float(sys.argv[3])), float(sys.argv[4])
-files = sorted(glob.glob(os.path.join(log_dir, "aol2_vistt_step_*.fits")))
-rows = []
-for fp in files:
-    arr = np.asarray(fits.getdata(fp), dtype=np.float64)
-    if arr.ndim == 1:
-        arr = arr[None, :]
-    elif arr.ndim == 3:
-        arr = arr.reshape(arr.shape[0], -1)
-    for r in arr:
-        if r.size >= 7 and r[0] > 0.5:
-            step = int(round(r[0]))
-            rows.append((step, r[1], r[2], r[3], r[4], r[5], r[6]))
-rows.sort(key=lambda x: x[0])
-if rows:
-    with open(out_csv, "w", newline="", encoding="utf-8") as fh:
-        w = csv.writer(fh)
-        w.writerow([
-            "step", "phase", "t_offload_s", "t_science_s",
-            "mean_dm2_tt_x_mas", "mean_dm2_tt_y_mas",
-            "ttm_cmd_x_mas", "ttm_cmd_y_mas", "step_dx_mas", "step_dy_mas",
-        ])
-        for step, mx, my, cx, cy, dx, dy in rows:
-            phase = "science" if step > sci_start_s else ("settle" if step <= 5 else "warmup")
-            t_off = step * period_s
-            t_sci = (step - sci_start_s) * period_s
-            w.writerow([
-                step, phase, f"{t_off:.3f}", f"{t_sci:.3f}",
-                f"{mx:.4f}", f"{my:.4f}", f"{cx:.4f}", f"{cy:.4f}", f"{dx:.4f}", f"{dy:.4f}",
-            ])
-PY
+        OPENBLAS_NUM_THREADS=1 cacao-calib-maskslave fits-concat \
+            --dir "${WORK_ROOT}/vistt_log" \
+            --prefix "aol2_vistt_step_" \
+            --csv-vistt "${OUT_DIR}/vis_ttm_timeseries.csv" \
+            --sci-start "${VTT_STEPS_SCI_START}" \
+            --period "${VIS_TTM_PERIOD}" >/dev/null
     fi
 fi
 if @exists "s.dm_nir_pyrwfs_tt"; then
@@ -5112,108 +4791,91 @@ if @exists "s.dm_vis_pyrwfs_tt"; then
 fi
 if @exists "s.ao188_adc_state"; then
     fpspipe.savefits "ao188_adc_state" "${OUT_DIR}/ao188_adc_state.fits"
-    "${PYTHON_BIN:-python3}" - "${OUT_DIR}/ao188_adc_state.fits" "${OUT_DIR}/adc_meta.json" \
-        "${ZENITH_DEG}" "${DISP_PA_DEG}" "${IMR_MODE}" "${PARALLACTIC_RATE_DPS}" \
-        "${ADC_PRESET}" "${ADC_MODE}" "${ADC_OPT_BAND}" "${ADC_MECH}" \
-        "${ADC_LUT_SC_ERR:-0.0}" "${ADC_LUT_PA_ERR:-0.0}" \
-        "${CHROM_TURB}" "${CHROM_LAMBDAS}" \
-        "${OUT_DIR}/dm_vis_pyrwfs_tt.fits" "${VIS_TTM_MODE}" "${VIS_TTM_GAIN_EFF}" "${VIS_TTM_ACTIVE}" \
-        "${VTT_ERR_X_MAS}" "${VTT_ERR_Y_MAS}" "${VTT_N_STEPS}" \
-        "${VIS_TTM_SOURCE}" "${VIS_TTM_PERIOD}" "${VIS_TTM_PERIOD_FR}" "${VTT_N_STEPS_SCI}" \
-        "${OUT_DIR}/dm_nir_pyrwfs_tt.fits" "${NIR_TTM_MODE}" "${NIR_TTM_ACTIVE}" \
-        "${NIR_TTM_RES_X_MAS}" "${NIR_TTM_RES_Y_MAS}" <<'PY'
-import json, math, os, sys
-import numpy as np
-from astropy.io import fits
-
-vec = np.asarray(fits.getdata(sys.argv[1]), dtype=np.float64).ravel().tolist()
-while len(vec) < 10:
-    vec.append(0.0)
-ttm_um = [0.0, 0.0]
-if os.path.isfile(sys.argv[15]):
-    tv = np.asarray(fits.getdata(sys.argv[15]), dtype=np.float64).ravel().tolist()
-    if len(tv) >= 2:
-        ttm_um = [float(tv[0]), float(tv[1])]
-nir_um = [0.0, 0.0]
-if len(sys.argv) > 26 and os.path.isfile(sys.argv[26]):
-    nv = np.asarray(fits.getdata(sys.argv[26]), dtype=np.float64).ravel().tolist()
-    if len(nv) >= 2:
-        nir_um = [float(nv[0]), float(nv[1])]
-mas_per_um = (4.0e-6 / 7.95) * 206264806.24709636
-tx_mas = ttm_um[0] * mas_per_um
-ty_mas = ttm_um[1] * mas_per_um
-nx_mas = nir_um[0] * mas_per_um
-ny_mas = nir_um[1] * mas_per_um
-meta = {
-    "schema_version": 1,
-    "zenith_deg": float(sys.argv[3]),
-    "disp_pa_deg": float(sys.argv[4]),
-    "imr_mode": sys.argv[5],
-    "parallactic_rate_dps": float(sys.argv[6]),
-    "preset": sys.argv[7],
-    "mode": sys.argv[8],
-    "opt_band": sys.argv[9],
-    "mech": sys.argv[10],
-    "lut_scale_err": float(sys.argv[11]),
-    "lut_pa_err_deg": float(sys.argv[12]),
-    "chrom_turb": int(sys.argv[13]),
-    "chrom_lambdas": sys.argv[14],
-    "state": {
-        "theta1_deg": vec[0],
-        "theta2_deg": vec[1],
-        "psi_deg": vec[2],
-        "pa_deg": vec[3],
-        "zenith_deg": vec[4],
-        "deployed": int(round(vec[5])),
-        "res_vis_mas": vec[6],
-        "res_j_mas": vec[7],
-        "res_h_mas": vec[8],
-        "res_vis_h_mas": vec[9],
-    },
-    "nir_pyrwfs_ttm": {
-        "mode": sys.argv[27] if len(sys.argv) > 27 else "off",
-        "active": int(sys.argv[28]) if len(sys.argv) > 28 else 0,
-        "cmd_x_um": round(nir_um[0], 6),
-        "cmd_y_um": round(nir_um[1], 6),
-        "cmd_x_mas": round(nx_mas, 3),
-        "cmd_y_mas": round(ny_mas, 3),
-        "cmd_tot_mas": round(math.hypot(nx_mas, ny_mas), 3),
-        "res_dm01_tt_x_mas": round(float(sys.argv[29]), 3) if len(sys.argv) > 29 else 0.0,
-        "res_dm01_tt_y_mas": round(float(sys.argv[30]), 3) if len(sys.argv) > 30 else 0.0,
-    },
-    "vis_pyrwfs_ttm": {
-        "mode": sys.argv[16],
-        "source": sys.argv[22],
-        "gain": float(sys.argv[17]),
-        "period_s": float(sys.argv[23]),
-        "period_fr": int(sys.argv[24]),
-        "active": int(sys.argv[18]),
-        "cmd_x_um": round(ttm_um[0], 6),
-        "cmd_y_um": round(ttm_um[1], 6),
-        "cmd_x_mas": round(tx_mas, 3),
-        "cmd_y_mas": round(ty_mas, 3),
-        "cmd_tot_mas": round(math.hypot(tx_mas, ty_mas), 3),
-        "res_dm02_tt_x_mas": round(float(sys.argv[19]), 3),
-        "res_dm02_tt_y_mas": round(float(sys.argv[20]), 3),
-        "n_steps": int(float(sys.argv[21])),
-        "n_steps_science": int(float(sys.argv[25])),
-    },
-}
-with open(sys.argv[2], "w", encoding="utf-8") as fh:
-    json.dump(meta, fh, indent=2)
-    fh.write("\n")
-PY
+    _a0=0 _a1=0 _a2=0 _a3=0 _a4=0 _a5=0 _a6=0 _a7=0 _a8=0 _a9=0
+    @calc -v _a0,_a1,_a2,_a3,_a4,_a5,_a6,_a7,_a8,_a9 \
+        "ao188_adc_state[0,0]; ao188_adc_state[1,0]; ao188_adc_state[2,0]; ao188_adc_state[3,0]; ao188_adc_state[4,0]; ao188_adc_state[5,0]; ao188_adc_state[6,0]; ao188_adc_state[7,0]; ao188_adc_state[8,0]; ao188_adc_state[9,0]" \
+        2>/dev/null || true
+    _vt0=0 _vt1=0 _nt0=0 _nt1=0
+    if @exists "s.dm_vis_pyrwfs_tt"; then
+        @calc -v _vt0,_vt1 "dm_vis_pyrwfs_tt[0,0]; dm_vis_pyrwfs_tt[1,0]" 2>/dev/null || true
+    fi
+    if @exists "s.dm_nir_pyrwfs_tt"; then
+        @calc -v _nt0,_nt1 "dm_nir_pyrwfs_tt[0,0]; dm_nir_pyrwfs_tt[1,0]" 2>/dev/null || true
+    fi
+    jq -n \
+        --argjson z "${ZENITH_DEG:-0}" --argjson pa "${DISP_PA_DEG:-0}" \
+        --arg imr "${IMR_MODE}" --argjson prate "${PARALLACTIC_RATE_DPS:-0}" \
+        --arg preset "${ADC_PRESET}" --arg mode "${ADC_MODE}" \
+        --arg oband "${ADC_OPT_BAND}" --arg mech "${ADC_MECH}" \
+        --argjson lsc "${ADC_LUT_SC_ERR:-0.0}" --argjson lpa "${ADC_LUT_PA_ERR:-0.0}" \
+        --argjson cturb "${CHROM_TURB:-0}" --arg clams "${CHROM_LAMBDAS}" \
+        --argjson a0 "${_a0:-0}" --argjson a1 "${_a1:-0}" --argjson a2 "${_a2:-0}" \
+        --argjson a3 "${_a3:-0}" --argjson a4 "${_a4:-0}" --argjson a5 "${_a5:-0}" \
+        --argjson a6 "${_a6:-0}" --argjson a7 "${_a7:-0}" --argjson a8 "${_a8:-0}" \
+        --argjson a9 "${_a9:-0}" \
+        --arg nmode "${NIR_TTM_MODE:-off}" --argjson nact "${NIR_TTM_ACTIVE:-0}" \
+        --argjson nt0 "${_nt0:-0}" --argjson nt1 "${_nt1:-0}" \
+        --argjson nrx "${NIR_TTM_RES_X_MAS:-0}" --argjson nry "${NIR_TTM_RES_Y_MAS:-0}" \
+        --arg vmode "${VIS_TTM_MODE:-off}" --arg vsrc "${VIS_TTM_SOURCE:-none}" \
+        --argjson vgain "${VIS_TTM_GAIN_EFF:-0}" --argjson vper "${VIS_TTM_PERIOD:-1}" \
+        --argjson vperfr "${VIS_TTM_PERIOD_FR:-2000}" --argjson vact "${VIS_TTM_ACTIVE:-0}" \
+        --argjson vt0 "${_vt0:-0}" --argjson vt1 "${_vt1:-0}" \
+        --argjson vrx "${VTT_ERR_X_MAS:-0}" --argjson vry "${VTT_ERR_Y_MAS:-0}" \
+        --argjson vns "${VTT_N_STEPS:-0}" --argjson vnss "${VTT_N_STEPS_SCI:-0}" '
+        def r3: (. * 1000 | round) / 1000;
+        def r6: (. * 1000000 | round) / 1000000;
+        ((4.0e-6 / 7.95) * 206264806.24709636) as $mpu |
+        ($nt0 * $mpu) as $nxm | ($nt1 * $mpu) as $nym |
+        ($vt0 * $mpu) as $txm | ($vt1 * $mpu) as $tym |
+        {
+          schema_version: 1,
+          zenith_deg: $z,
+          disp_pa_deg: $pa,
+          imr_mode: $imr,
+          parallactic_rate_dps: $prate,
+          preset: $preset,
+          mode: $mode,
+          opt_band: $oband,
+          mech: $mech,
+          lut_scale_err: $lsc,
+          lut_pa_err_deg: $lpa,
+          chrom_turb: ($cturb | floor),
+          chrom_lambdas: $clams,
+          state: {
+            theta1_deg: $a0, theta2_deg: $a1, psi_deg: $a2, pa_deg: $a3, zenith_deg: $a4,
+            deployed: ($a5 | round),
+            res_vis_mas: $a6, res_j_mas: $a7, res_h_mas: $a8, res_vis_h_mas: $a9
+          },
+          nir_pyrwfs_ttm: {
+            mode: $nmode,
+            active: ($nact | floor),
+            cmd_x_um: ($nt0 | r6), cmd_y_um: ($nt1 | r6),
+            cmd_x_mas: ($nxm | r3), cmd_y_mas: ($nym | r3),
+            cmd_tot_mas: (($nxm * $nxm + $nym * $nym) | sqrt | r3),
+            res_dm01_tt_x_mas: ($nrx | r3), res_dm01_tt_y_mas: ($nry | r3)
+          },
+          vis_pyrwfs_ttm: {
+            mode: $vmode,
+            source: $vsrc,
+            gain: $vgain,
+            period_s: $vper,
+            period_fr: ($vperfr | floor),
+            active: ($vact | floor),
+            cmd_x_um: ($vt0 | r6), cmd_y_um: ($vt1 | r6),
+            cmd_x_mas: ($txm | r3), cmd_y_mas: ($tym | r3),
+            cmd_tot_mas: (($txm * $txm + $tym * $tym) | sqrt | r3),
+            res_dm02_tt_x_mas: ($vrx | r3), res_dm02_tt_y_mas: ($vry | r3),
+            n_steps: ($vns | floor),
+            n_steps_science: ($vnss | floor)
+          }
+        }' > "${OUT_DIR}/adc_meta.json"
 fi
 if (( CPU_WFSTAT )); then
     milk-fps-runstop -q csim_wfstat >/dev/null 2>&1 || true
     milk-fps-wait -q -t 30 csim_wfstat >/dev/null 2>&1 || true
 fi
 if (( PETAL_CTRL_ACTIVE )); then
-    if [[ "${PETAL_ENGINE}" == "c" ]]; then
-        @set "f.petal-1.enable=OFF" >/dev/null 2>&1 || true
-    else
-        @set "f.petal-1.enable=0" >/dev/null 2>&1 || true
-    fi
+    @set "f.petal-1.enable=OFF" >/dev/null 2>&1 || true
     milk-fps-runstop -q petal-1 >/dev/null 2>&1 || true
     milk-fps-wait -q -t 15 petal-1 >/dev/null 2>&1 || true
     p_nj=0 p_na=0 p_nr=0 p_nv2=0 p_nfast=0 p_lp=-1 p_ld=0 p_age=0 p_tp=-1 p_td=0 p_dtus=0
@@ -5221,39 +4883,27 @@ if (( PETAL_CTRL_ACTIVE )); then
     p_bsn=0 p_bew=0 p_bad=0 p_v2e=0 p_v2n=0 p_v2w=0 p_v2s=0
     p_oe=0 p_on=0 p_ow=0 p_os=0
     p_we=0 p_wn=0 p_ww=0 p_ws=0 p_err=""
-    if [[ "${PETAL_ENGINE}" == "c" ]]; then
-        @get p_nj="f.petal-1.out.n_jumps" p_na="f.petal-1.out.n_aborts" p_nr="f.petal-1.out.n_rollbacks" \
-             p_nv2="f.petal-1.out.n_v2_jumps" p_nfast="f.petal-1.out.n_fast_jumps" \
-             p_lp="f.petal-1.out.last_petal" p_ld="f.petal-1.out.last_dir" \
-             p_age="f.petal-1.out.age_fr" p_tp="f.petal-1.out.trial_p" p_td="f.petal-1.out.trial_dir" \
-             p_dtus="f.petal-1.out.dt_us" 2>/dev/null || true
-        if @exists "s.aol1_petal_cmd"; then
-            @calc -v p_we,p_wn,p_ww,p_ws \
-                "aol1_petal_cmd[0,0]; aol1_petal_cmd[1,0]; aol1_petal_cmd[2,0]; aol1_petal_cmd[3,0]" \
-                2>/dev/null || true
+    @get p_nj="f.petal-1.out.n_jumps" p_na="f.petal-1.out.n_aborts" p_nr="f.petal-1.out.n_rollbacks" \
+         p_nv2="f.petal-1.out.n_v2_jumps" p_nfast="f.petal-1.out.n_fast_jumps" \
+         p_lp="f.petal-1.out.last_petal" p_ld="f.petal-1.out.last_dir" \
+         p_age="f.petal-1.out.age_fr" p_tp="f.petal-1.out.trial_p" p_td="f.petal-1.out.trial_dir" \
+         p_dtus="f.petal-1.out.dt_us" 2>/dev/null || true
+    if @exists "s.aol1_petal_cmd"; then
+        @calc -v p_we,p_wn,p_ww,p_ws \
+            "aol1_petal_cmd[0,0]; aol1_petal_cmd[1,0]; aol1_petal_cmd[2,0]; aol1_petal_cmd[3,0]" \
+            2>/dev/null || true
+    fi
+    if @exists "s.aol1_petal_ema"; then
+        _pk_ev=0
+        _ema_sz=6
+        @get _pk_ev="f.petal-1.out.k_ev" _ema_sz="s.aol1_petal_ema.size0" 2>/dev/null || true
+        if (( _pk_ev <= 0 )); then
+            _pk_ev=$(( _ema_sz - 4 ))
+            (( _pk_ev < 1 )) && _pk_ev=2
         fi
-        if @exists "s.aol1_petal_ema"; then
-            _pk_ev=0
-            _ema_sz=6
-            @get _pk_ev="f.petal-1.out.k_ev" _ema_sz="s.aol1_petal_ema.size0" 2>/dev/null || true
-            if (( _pk_ev <= 0 )); then
-                _pk_ev=$(( _ema_sz - 4 ))
-                (( _pk_ev < 1 )) && _pk_ev=2
-            fi
-            @calc -v p_evsn,p_evew,p_sge,p_sgn,p_sgw,p_sgs \
-                "aol1_petal_ema[0,0]; (${_pk_ev} > 1 ? aol1_petal_ema[1,0] : 0.0); aol1_petal_ema[${_pk_ev},0]; aol1_petal_ema[${_pk_ev}+1,0]; aol1_petal_ema[${_pk_ev}+2,0]; aol1_petal_ema[${_pk_ev}+3,0]" \
-                2>/dev/null || true
-        fi
-    else
-        @get p_nj="f.petal-1.n_jumps" p_na="f.petal-1.n_aborts" p_nr="f.petal-1.n_rollbacks" \
-             p_nv2="f.petal-1.n_v2_jumps" p_nfast="f.petal-1.n_fast_jumps" \
-             p_lp="f.petal-1.last_petal" p_ld="f.petal-1.last_dir" \
-             p_age="f.petal-1.age_fr" p_tp="f.petal-1.trial_p" p_td="f.petal-1.trial_dir" \
-             p_evsn="f.petal-1.ev_sn" p_evew="f.petal-1.ev_ew" p_evad="f.petal-1.ev_adj" \
-             p_sge="f.petal-1.sg_e" p_sgn="f.petal-1.sg_n" p_sgw="f.petal-1.sg_w" p_sgs="f.petal-1.sg_s" \
-             p_bsn="f.petal-1.ev_base_sn" p_bew="f.petal-1.ev_base_ew" \
-             p_we="f.petal-1.w_e" p_wn="f.petal-1.w_n" p_ww="f.petal-1.w_w" p_ws="f.petal-1.w_s" \
-             p_err="f.petal-1.unit.error" 2>/dev/null || true
+        @calc -v p_evsn,p_evew,p_sge,p_sgn,p_sgw,p_sgs \
+            "aol1_petal_ema[0,0]; (${_pk_ev} > 1 ? aol1_petal_ema[1,0] : 0.0); aol1_petal_ema[${_pk_ev},0]; aol1_petal_ema[${_pk_ev}+1,0]; aol1_petal_ema[${_pk_ev}+2,0]; aol1_petal_ema[${_pk_ev}+3,0]" \
+            2>/dev/null || true
     fi
     if @exists "s.dm01disp06"; then
         fpspipe.savefits "dm01disp06" "${OUT_DIR}/dm01disp06.fits"
@@ -5269,19 +4919,11 @@ if (( PETAL_CTRL_ACTIVE )); then
     fi
     if @exists "s.aol1_petal_v2"; then
         fpspipe.savefits "aol1_petal_v2" "${OUT_DIR}/aol1_petal_v2.fits"
-        if [[ "${PETAL_ENGINE}" == "c" ]]; then
-            @calc -v p_v2e,p_v2n,p_v2w,p_v2s "aol1_petal_v2[0,0]; aol1_petal_v2[1,0]; aol1_petal_v2[2,0]; aol1_petal_v2[3,0]" 2>/dev/null || true
-        else
-            @calc -v p_v2e,p_v2n,p_v2w,p_v2s "aol1_petal_v2[0]; aol1_petal_v2[1]; aol1_petal_v2[2]; aol1_petal_v2[3]" 2>/dev/null || true
-        fi
+        @calc -v p_v2e,p_v2n,p_v2w,p_v2s "aol1_petal_v2[0,0]; aol1_petal_v2[1,0]; aol1_petal_v2[2,0]; aol1_petal_v2[3,0]" 2>/dev/null || true
     fi
     if @exists "s.aol1_petal_off"; then
         fpspipe.savefits "aol1_petal_off" "${OUT_DIR}/aol1_petal_off.fits"
-        if [[ "${PETAL_ENGINE}" == "c" ]]; then
-            @calc -v p_oe,p_on,p_ow,p_os "aol1_petal_off[0,0]; aol1_petal_off[1,0]; aol1_petal_off[2,0]; aol1_petal_off[3,0]" 2>/dev/null || true
-        else
-            @calc -v p_oe,p_on,p_ow,p_os "aol1_petal_off[0]; aol1_petal_off[1]; aol1_petal_off[2]; aol1_petal_off[3]" 2>/dev/null || true
-        fi
+        @calc -v p_oe,p_on,p_ow,p_os "aol1_petal_off[0,0]; aol1_petal_off[1,0]; aol1_petal_off[2,0]; aol1_petal_off[3,0]" 2>/dev/null || true
     fi
     if @exists "s.aol1_petal_bstate"; then
         fpspipe.savefits "aol1_petal_bstate" "${OUT_DIR}/aol1_petal_bstate.fits"
@@ -5556,104 +5198,55 @@ if (( MODALOPT )); then
     done
     _mopt_tlm_src="${TELEM_DIR}"
     [[ "${SAVE_TELEMETRY}" == "none" ]] && _mopt_tlm_src="${WORK_ROOT}/mopt_tlm"
-    "${PYTHON_BIN}" - "${_mopt_tlm_src}" "${OUT_DIR}" \
-        "${t_int_0}" "${t_int_1}" "${PHYS_TIME}" "${WFS1_RATE}" << 'PYEOF'
-import json, pathlib, sys
-import numpy as np
-from astropy.io import fits
-
-tlm_dir = pathlib.Path(sys.argv[1])
-out_dir = pathlib.Path(sys.argv[2])
-t0, t1, t_phys = float(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5])
-fs1 = float(sys.argv[6])
-wall_span = max(t1 - t0, 1e-6)
-meta = {"phys_time_s": t_phys, "stages": {}}
-
-for stg, fs in ((1, fs1), (2, 2000.0)):
-    st_meta = {"fs_hz": fs, "streams": {}}
-    t_axis = None
-    for sfx in ("mopt_geff", "mopt_bw", "mopt_dcuncorr", "mopt_gain", "mopt_mult", "mopt_pfmix"):
-        prefix = f"aol{stg}_{sfx}_"
-        f_list = sorted(tlm_dir.glob(f"{prefix}*.fits")) if tlm_dir.is_dir() else []
-        if not f_list:
-            continue
-        chunks, ts_all, cnt_all = [], [], []
-        ts_ok = True
-        cnt_ok = True
-        for fp in f_list:
-            try:
-                arr = np.asarray(fits.getdata(fp), dtype=np.float32)
-            except Exception:
-                continue
-            if arr.ndim == 3:
-                arr = arr.reshape(arr.shape[0], -1)
-            elif arr.ndim == 2:
-                arr = arr.reshape(arr.shape[0], arr.shape[1])
-            elif arr.ndim == 1:
-                arr = arr.reshape(1, -1)
-            chunks.append(arr)
-            txt = fp.with_suffix(".txt")
-            t_ch, c_ch = [], []
-            if txt.is_file():
-                for ln in txt.read_text(errors="ignore").splitlines():
-                    s = ln.strip()
-                    if not s or s.startswith("#"):
-                        continue
-                    cols = s.split()
-                    if len(cols) >= 6:
-                        try:
-                            t_ch.append(float(cols[3]))
-                            c_ch.append(int(cols[5]))
-                        except ValueError:
-                            pass
-            if len(t_ch) == arr.shape[0]:
-                ts_all.extend(t_ch)
-            else:
-                ts_ok = False
-            if len(c_ch) == arr.shape[0]:
-                cnt_all.extend(c_ch)
-            else:
-                cnt_ok = False
-        if not chunks:
-            continue
-        cube = np.concatenate(chunks, axis=0)
-        n_fr, n_m = cube.shape
-        c_arr = np.asarray(cnt_all, dtype=np.float64) if cnt_ok and len(cnt_all) == n_fr else None
-        if ts_ok and len(ts_all) == n_fr and n_fr >= 2:
-            t_arr = np.asarray(ts_all, dtype=np.float64)
-            sci_mask = (t_arr >= t0 - 0.25) & (t_arr <= t1 + 1.5)
-            if int(np.sum(sci_mask)) >= 2:
-                cube = cube[sci_mask]
-                t_arr = t_arr[sci_mask]
-                if c_arr is not None:
-                    c_arr = c_arr[sci_mask]
-                n_fr = cube.shape[0]
-        if c_arr is not None and n_fr >= 2 and c_arr[-1] > c_arr[0]:
-            t_rel = ((c_arr - c_arr[0] + 0.5) / (c_arr[-1] - c_arr[0] + 1.0)) * t_phys
-        else:
-            t_rel = ((np.arange(n_fr, dtype=np.float64) + 0.5) / max(n_fr, 1)) * t_phys
-        fits.writeto(out_dir / f"aol{stg}_{sfx}_hist.fits", cube, overwrite=True)
-        if sfx in ("mopt_geff", "mopt_bw", "mopt_dcuncorr"):
-            if t_axis is None:
-                t_axis = t_rel.tolist()
-            st_meta["n_frames"] = int(n_fr)
-            st_meta["n_modes"] = int(n_m)
-            st_meta["streams"][sfx] = {
-                "med_all": float(np.nanmedian(cube)),
-                "med_lo": float(np.nanmedian(cube[:, :min(20, n_m)])),
-                "med_hi": float(np.nanmedian(cube[:, min(20, n_m):])) if n_m > 20 else 0.0,
-                "p10": float(np.nanpercentile(cube, 10)),
-                "p90": float(np.nanpercentile(cube, 90)),
-            }
-    if t_axis is not None:
-        st_meta["t_phys_s"] = [round(float(x), 4) for x in t_axis]
-        meta["stages"][f"stage{stg}"] = st_meta
-
-if meta["stages"]:
-    (out_dir / "mopt_ctrl_diag_meta.json").write_text(
-        json.dumps(meta, indent=2) + "\n", encoding="utf-8"
-    )
-PYEOF
+    if [[ -d "${_mopt_tlm_src}" ]]; then
+        _mopt_stgs_json="{}"
+        for _mstg in 1 2; do
+            _mfs="${WFS1_RATE}"
+            [[ "${_mstg}" == "2" ]] && _mfs="2000.0"
+            _m_has_diag=0
+            _m_streams_json="{}"
+            _m_nfr=0 _m_nm=0 _m_taxis="null"
+            for _msfx in mopt_geff mopt_bw mopt_dcuncorr mopt_gain mopt_mult mopt_pfmix; do
+                _ms_json="${WORK_ROOT}/mopt_s${_mstg}_${_msfx}.json"
+                rm -f "${_ms_json}"
+                _mc_args=(
+                    --dir "${_mopt_tlm_src}"
+                    --prefix "aol${_mstg}_${_msfx}_"
+                    --t0 "${t_int_0}"
+                    --t1 "${t_int_1}"
+                    --phys-time "${PHYS_TIME}"
+                    --out "${OUT_DIR}/aol${_mstg}_${_msfx}_hist.fits"
+                )
+                if [[ "${_msfx}" == "mopt_geff" || "${_msfx}" == "mopt_bw" || "${_msfx}" == "mopt_dcuncorr" ]]; then
+                    _mc_args+=(--stats-json "${_ms_json}")
+                fi
+                OPENBLAS_NUM_THREADS=1 cacao-calib-maskslave fits-concat "${_mc_args[@]}" >/dev/null || true
+                if [[ -f "${_ms_json}" ]]; then
+                    _m_has_diag=1
+                    if [[ "${_m_taxis}" == "null" ]]; then
+                        _m_taxis="$(jq -c '.t_phys_s' "${_ms_json}")"
+                    fi
+                    _m_nfr="$(jq -r '.n_frames' "${_ms_json}")"
+                    _m_nm="$(jq -r '.n_modes' "${_ms_json}")"
+                    _m_streams_json="$(jq -cn --argjson cur "${_m_streams_json}" --arg k "${_msfx}" \
+                        --slurpfile d "${_ms_json}" \
+                        '$cur + {($k): {med_all: $d[0].med_all, med_lo: $d[0].med_lo, med_hi: $d[0].med_hi, p10: $d[0].p10, p90: $d[0].p90}}')"
+                    rm -f "${_ms_json}"
+                fi
+            done
+            if (( _m_has_diag )); then
+                _mopt_stgs_json="$(jq -cn --argjson cur "${_mopt_stgs_json}" \
+                    --arg k "stage${_mstg}" --argjson fs "${_mfs}" \
+                    --argjson nf "${_m_nfr}" --argjson nm "${_m_nm}" \
+                    --argjson st "${_m_streams_json}" --argjson ta "${_m_taxis}" \
+                    '$cur + {($k): {fs_hz: $fs, streams: $st, n_frames: $nf, n_modes: $nm, t_phys_s: $ta}}')"
+            fi
+        done
+        if [[ "${_mopt_stgs_json}" != "{}" ]]; then
+            jq -n --argjson tp "${PHYS_TIME}" --argjson stgs "${_mopt_stgs_json}" \
+                '{phys_time_s: $tp, stages: $stgs}' > "${OUT_DIR}/mopt_ctrl_diag_meta.json"
+        fi
+    fi
     mo1_nu=0 mo1_ac=0 mo1_cg=0 mo1_rs=0 mo1_rg=0 mo1_gm=0 mo1_gl=0 mo1_gh=0
     mo1_am=0 mo1_al=0 mo1_ah=0 mo1_mm=0 mo1_ml=0 mo1_mh=0 mo1_sn=0 mo1_tm=0
     mo1_ge=0 mo1_bw=0 mo1_dc=0 mo1_ol=0 mo1_pr=0 mo1_vr=0 mo1_ms=0
@@ -6382,49 +5975,40 @@ if (( WINDLAYERS1 )); then
         fi
     done
     milk-fps-info wl-1 > "${OUT_DIR}/wl1_info.txt" 2>/dev/null || true
-    "${PYTHON_BIN:-python3}" - "${OUT_DIR}/wl1_meta.json" \
-        "${cnt_wl1_0:-${cnt_wfs1_0:-0}}" "${cnt_wl1_1:-${cnt_wfs1_1:-0}}" "${WFS1_RATE:-1000}" \
-        "${PHYS_TIME:-0}" "${PF_WARMUP_SEC:-0}" "${WL1_SNAP_RECORDS[@]}" <<'PY'
-import json, pathlib, sys
-
-out_p = pathlib.Path(sys.argv[1])
-sci_start = int(float(sys.argv[2]))
-sci_end = int(float(sys.argv[3]))
-frate = float(sys.argv[4])
-phys_time = float(sys.argv[5])
-warmup_sec = float(sys.argv[6])
-snaps = []
-for rec in sys.argv[7:]:
-    parts = rec.split("|")
-    if len(parts) < 5:
-        continue
-    tag = parts[0]
-    snaps.append({
-        "id": tag,
-        "t_phys_s": round(float(parts[1]), 3),
-        "wfs_cnt0": int(float(parts[2])),
-        "tint_s": round(float(parts[3]), 3),
-        "nblocks": int(float(parts[4])),
-        "layers_fits": f"wl1_layers_{tag}.fits",
-        "vmapk_fits": f"wl1_vmapk_{tag}.fits",
-        "vmapi_fits": f"wl1_vmapi_{tag}.fits",
-        "vmapx_fits": f"wl1_vmapx_{tag}.fits",
-    })
-payload = {
-    "schema_version": 1,
-    "sci_start_wfs_cnt0": sci_start,
-    "sci_end_wfs_cnt0": sci_end,
-    "frate_hz": frate,
-    "phys_time_s": phys_time,
-    "warmup_sec": warmup_sec,
-    "tavg_s": 1.8,
-    "tupdate_s": 0.50,
-    "history_csv": "wl1_history.csv",
-    "vmap_hist_bin": "wl1_vmap_hist.bin",
-    "snapshots": snaps,
-}
-out_p.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-PY
+    printf '%s\n' "${WL1_SNAP_RECORDS[@]}" | jq -R -s \
+        --argjson s0 "${cnt_wl1_0:-${cnt_wfs1_0:-0}}" \
+        --argjson s1 "${cnt_wl1_1:-${cnt_wfs1_1:-0}}" \
+        --argjson fr "${WFS1_RATE:-1000}" \
+        --argjson pt "${PHYS_TIME:-0}" \
+        --argjson ws "${PF_WARMUP_SEC:-0}" '
+        def r3: (. * 1000 | round) / 1000;
+        {
+          schema_version: 1,
+          sci_start_wfs_cnt0: ($s0 | floor),
+          sci_end_wfs_cnt0: ($s1 | floor),
+          frate_hz: $fr,
+          phys_time_s: $pt,
+          warmup_sec: $ws,
+          tavg_s: 1.8,
+          tupdate_s: 0.50,
+          history_csv: "wl1_history.csv",
+          vmap_hist_bin: "wl1_vmap_hist.bin",
+          snapshots: [
+            split("\n")[] | select(length > 0) | split("|") | select(length >= 5) |
+            .[0] as $tag |
+            {
+              id: $tag,
+              t_phys_s: (.[1] | tonumber | r3),
+              wfs_cnt0: (.[2] | tonumber | floor),
+              tint_s: (.[3] | tonumber | r3),
+              nblocks: (.[4] | tonumber | floor),
+              layers_fits: "wl1_layers_\($tag).fits",
+              vmapk_fits: "wl1_vmapk_\($tag).fits",
+              vmapi_fits: "wl1_vmapi_\($tag).fits",
+              vmapx_fits: "wl1_vmapx_\($tag).fits"
+            }
+          ]
+        }' > "${OUT_DIR}/wl1_meta.json"
     rm -f "${WL1_LINK}" >/dev/null 2>&1 || true
 fi
 
@@ -6439,39 +6023,28 @@ if (( RUN_MODALWHITE )) && command -v cacao-fpsexec-modalwhite >/dev/null 2>&1; 
             local _mw_wfs_f="${WORK_ROOT}/mw${_stg}_wfs.fits"
             local _mw_dm_f="${WORK_ROOT}/mw${_stg}_dm.fits"
             local _mw_n=""
-            _mw_n="$("${PYTHON_BIN:-python3}" - "${TELEM_DIR}" "${_stg}" "${_mw_wfs_f}" "${_mw_dm_f}" <<'PY'
-import glob, os, sys
-import numpy as np
-from astropy.io import fits
-tdir, stg, out_w, out_d = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
-wf = sorted(glob.glob(os.path.join(tdir, f"aol{stg}_modevalWFS_[0-9]*.fits")))
-tf = sorted(glob.glob(os.path.join(tdir, f"aol{stg}_modevalDM_traj_[0-9]*.fits")))
-df = sorted(glob.glob(os.path.join(tdir, f"aol{stg}_modevalDM_[0-9]*.fits")))
-if not wf:
-    print("0"); raise SystemExit(0)
-def load_cat(paths, row0_only=False):
-    cs = []
-    for p in paths:
-        a = np.asarray(fits.getdata(p), dtype=np.float32)
-        if row0_only and a.ndim == 3 and a.shape[1] >= 1:
-            a = a[:, 0, :]
-        elif a.ndim == 3:
-            a = a.reshape(a.shape[0], -1)
-        if a.ndim == 2 and a.shape[0] > 0:
-            cs.append(a)
-    return np.concatenate(cs, axis=0) if cs else None
-wc = load_cat(wf)
-if wc is None or wc.shape[0] < 64:
-    print("0"); raise SystemExit(0)
-n_fr = min(int(wc.shape[0]), 4096)
-n_m = min(int(wc.shape[1]), 256)
-fits.writeto(out_w, np.ascontiguousarray(wc[-n_fr:, :n_m], dtype=np.float32), overwrite=True)
-dc = load_cat(tf, row0_only=True) if tf else (load_cat(df) if df else None)
-if dc is not None and dc.shape[0] >= n_fr:
-    fits.writeto(out_d, np.ascontiguousarray(dc[-n_fr:, :n_m], dtype=np.float32), overwrite=True)
-print(n_fr)
-PY
-            )"
+            rm -f "${_mw_wfs_f}" "${_mw_dm_f}"
+            _mw_n="$(OPENBLAS_NUM_THREADS=1 cacao-calib-maskslave fits-concat \
+                --dir "${TELEM_DIR}" --prefix "aol${_stg}_modevalWFS_" --digits-only \
+                --tail 4096 --max-cols 256 --out "${_mw_wfs_f}" 2>/dev/null || echo 0)"
+            if [[ -n "${_mw_n}" && "${_mw_n}" -ge 64 && -f "${_mw_wfs_f}" ]]; then
+                local _mw_dn="0"
+                if compgen -G "${TELEM_DIR}/aol${_stg}_modevalDM_traj_[0-9]*.fits" >/dev/null; then
+                    _mw_dn="$(OPENBLAS_NUM_THREADS=1 cacao-calib-maskslave fits-concat \
+                        --dir "${TELEM_DIR}" --prefix "aol${_stg}_modevalDM_traj_" --digits-only \
+                        --row0-only --tail "${_mw_n}" --max-cols 256 --out "${_mw_dm_f}" 2>/dev/null || echo 0)"
+                else
+                    _mw_dn="$(OPENBLAS_NUM_THREADS=1 cacao-calib-maskslave fits-concat \
+                        --dir "${TELEM_DIR}" --prefix "aol${_stg}_modevalDM_" --digits-only \
+                        --tail "${_mw_n}" --max-cols 256 --out "${_mw_dm_f}" 2>/dev/null || echo 0)"
+                fi
+                if [[ -z "${_mw_dn}" || "${_mw_dn}" -lt "${_mw_n}" ]]; then
+                    rm -f "${_mw_dm_f}"
+                fi
+            else
+                rm -f "${_mw_wfs_f}"
+                _mw_n="0"
+            fi
             if [[ -n "${_mw_n}" && "${_mw_n}" -ge 64 && -f "${_mw_wfs_f}" ]]; then
                 fpspipe.loadfits "mw${_stg}_wfs" "${_mw_wfs_f}" .force=1
                 _wfs="mw${_stg}_wfs"
@@ -6520,58 +6093,28 @@ PY
              _wur="f.${_unit}.out.dm_pred_wfe_nm" _af="f.${_unit}.out.alert_flags" \
              2>/dev/null || true
         milk-fps-info "${_unit}" > "${OUT_DIR}/modalwhite_stg${_stg}_info.txt" 2>/dev/null || true
-        "${PYTHON_BIN:-python3}" - "${_stg}" "${WORK_ROOT}/mw_prof_stg${_stg}.json" \
-            "${_ns:-0}" "${_dc:-3}" "${PF_BLOCKSIZE:-128}" <<'PY' >/dev/null 2>&1 || true
-import json, math, os, sys
-import numpy as np
-from pyMilk.interfacing.shm import SHM
-
-stg, out_p, n_samp, causal_lag, blk = int(sys.argv[1]), sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
-def _rd(name):
-    try:
-        s = SHM(name, symCode=0)
-        return np.asarray(s.get_data(check=False), dtype=np.float64)
-    except Exception:
-        return None
-
-acf = _rd(f"aol{stg}_mwhite_acf")
-q = _rd(f"aol{stg}_mwhite_tcorr")
-rhod = _rd(f"aol{stg}_mwhite_acf_lagd")
-recov = _rd(f"aol{stg}_mwhite_pred_wfe")
-if acf is None or q is None:
-    raise SystemExit(0)
-q = q.reshape(-1)
-m_cnt = int(q.shape[0])
-# SHM [64, M] in C -> pyMilk shape (M, 64) or (64, M)
-if acf.ndim == 2 and acf.shape[0] == m_cnt and acf.shape[1] == 64:
-    acf_m = acf
-elif acf.ndim == 2 and acf.shape[1] == m_cnt and acf.shape[0] == 64:
-    acf_m = acf.T
-else:
-    raise SystemExit(0)
-b0 = min(m_cnt, max(2, blk))
-max_lag = 20
-rho_b0_signed = np.mean(acf_m[:b0, 1 : max_lag + 1], axis=0)
-rho_b0_rms = np.sqrt(np.mean(acf_m[:b0, 1 : max_lag + 1] ** 2, axis=0))
-v_b0 = 1.0 + 2.0 * np.sum(acf_m[:b0, 1:causal_lag] ** 2, axis=1)
-rec_nm = (1000.0 * recov.reshape(-1)[:m_cnt]).tolist() if recov is not None else [0.0] * m_cnt
-rhod_l = rhod.reshape(-1)[:m_cnt].tolist() if rhod is not None else acf_m[:, causal_lag].tolist()
-payload = {
-    "n_samples": n_samp,
-    "n_modes": m_cnt,
-    "blocksize": b0,
-    "causal_lag": causal_lag,
-    "lags": list(range(1, max_lag + 1)),
-    "rho_b0_signed": rho_b0_signed.tolist(),
-    "rho_b0_rms": rho_b0_rms.tolist(),
-    "v_b0_mean": float(np.mean(v_b0)),
-    "tcorr_mode": q[:m_cnt].tolist(),
-    "acf_lagd_mode": rhod_l,
-    "pred_mode_nm": rec_nm,
-}
-with open(out_p, "w", encoding="utf-8") as fh:
-    json.dump(payload, fh)
-PY
+        if @exists "s.aol${_stg}_mwhite_acf" && @exists "s.aol${_stg}_mwhite_tcorr"; then
+            local _mp_acf="${WORK_ROOT}/mw${_stg}_acf.fits"
+            local _mp_tc="${WORK_ROOT}/mw${_stg}_tcorr.fits"
+            local _mp_ld="${WORK_ROOT}/mw${_stg}_lagd.fits"
+            local _mp_pr="${WORK_ROOT}/mw${_stg}_pred.fits"
+            fpspipe.savefits "aol${_stg}_mwhite_acf" "${_mp_acf}" >/dev/null 2>&1 || true
+            fpspipe.savefits "aol${_stg}_mwhite_tcorr" "${_mp_tc}" >/dev/null 2>&1 || true
+            local _mp_opt=()
+            if @exists "s.aol${_stg}_mwhite_acf_lagd"; then
+                fpspipe.savefits "aol${_stg}_mwhite_acf_lagd" "${_mp_ld}" >/dev/null 2>&1 && _mp_opt+=(--lagd "${_mp_ld}") || true
+            fi
+            if @exists "s.aol${_stg}_mwhite_pred_wfe"; then
+                fpspipe.savefits "aol${_stg}_mwhite_pred_wfe" "${_mp_pr}" >/dev/null 2>&1 && _mp_opt+=(--pred "${_mp_pr}") || true
+            fi
+            if [[ -f "${_mp_acf}" && -f "${_mp_tc}" ]]; then
+                OPENBLAS_NUM_THREADS=1 cacao-calib-maskslave mwhite-profile \
+                    --acf "${_mp_acf}" --tcorr "${_mp_tc}" "${_mp_opt[@]}" \
+                    --n-samp "${_ns:-0}" --causal-lag "${_dc:-3}" --blocksize "${PF_BLOCKSIZE:-128}" \
+                    --out "${WORK_ROOT}/mw_prof_stg${_stg}.json" >/dev/null 2>&1 || true
+            fi
+            rm -f "${_mp_acf}" "${_mp_tc}" "${_mp_ld}" "${_mp_pr}"
+        fi
         milk-fps-rm -f -q --ignore-missing "${_unit}" >/dev/null 2>&1 || true
         if (( _tmp_loaded )); then
             milk-stream-rm -f -q --ignore-missing "mw${_stg}_wfs" "mw${_stg}_dm" >/dev/null 2>&1 || true
@@ -6606,29 +6149,16 @@ MWEOF
     if (( ENABLE_STAGE2 )); then
         _mw_run_stage 2 "${tol2_lat:-2.0}" "${WORK_ROOT}/mw_stg2.json"
     fi
-    "${PYTHON_BIN:-python3}" - "${OUT_DIR}/modalwhite_stats.json" \
-        "${WORK_ROOT}/mw_stg1.json" "${WORK_ROOT}/mw_stg2.json" \
-        "${OUT_DIR}/modalwhite_profiles.json" \
-        "${WORK_ROOT}/mw_prof_stg1.json" "${WORK_ROOT}/mw_prof_stg2.json" <<'PY'
-import json, os, sys
-out_p, s1_p, s2_p, prof_out, p1_p, p2_p = sys.argv[1:7]
-res = {"enabled": True, "stages": {}}
-for k, p in (("stage1", s1_p), ("stage2", s2_p)):
-    if os.path.isfile(p):
-        with open(p, "r", encoding="utf-8") as fh:
-            res["stages"][k] = json.load(fh)
-with open(out_p, "w", encoding="utf-8") as fh:
-    json.dump(res, fh, indent=2)
-    fh.write("\n")
-prof = {"stages": {}}
-for k, p in (("stage1", p1_p), ("stage2", p2_p)):
-    if os.path.isfile(p):
-        with open(p, "r", encoding="utf-8") as fh:
-            prof["stages"][k] = json.load(fh)
-if prof["stages"]:
-    with open(prof_out, "w", encoding="utf-8") as fh:
-        json.dump(prof, fh)
-PY
+    _mw_stgs="{}"
+    [[ -f "${WORK_ROOT}/mw_stg1.json" ]] && _mw_stgs="$(jq -cn --argjson c "${_mw_stgs}" --slurpfile d "${WORK_ROOT}/mw_stg1.json" '$c + {stage1: $d[0]}')"
+    [[ -f "${WORK_ROOT}/mw_stg2.json" ]] && _mw_stgs="$(jq -cn --argjson c "${_mw_stgs}" --slurpfile d "${WORK_ROOT}/mw_stg2.json" '$c + {stage2: $d[0]}')"
+    jq -n --argjson stgs "${_mw_stgs}" '{enabled: true, stages: $stgs}' > "${OUT_DIR}/modalwhite_stats.json"
+    _mw_profs="{}"
+    [[ -f "${WORK_ROOT}/mw_prof_stg1.json" ]] && _mw_profs="$(jq -cn --argjson c "${_mw_profs}" --slurpfile d "${WORK_ROOT}/mw_prof_stg1.json" '$c + {stage1: $d[0]}')"
+    [[ -f "${WORK_ROOT}/mw_prof_stg2.json" ]] && _mw_profs="$(jq -cn --argjson c "${_mw_profs}" --slurpfile d "${WORK_ROOT}/mw_prof_stg2.json" '$c + {stage2: $d[0]}')"
+    if [[ "${_mw_profs}" != "{}" ]]; then
+        jq -cn --argjson stgs "${_mw_profs}" '{stages: $stgs}' > "${OUT_DIR}/modalwhite_profiles.json"
+    fi
 fi
 
 if (( RUN_SELFRM )); then
@@ -6807,7 +6337,7 @@ fi
 
 sysmon.mark "ao_report" "Compile AO optical report & figures (cacaosim-ao-report)"
 cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
-"${PYTHON_BIN:-python3}" - "${OUT_DIR}/run_options.json" \
+printf '%s\n' \
     "preset=${SIM_PRESET}" \
     "seeing=${SEEING}" \
     "star_mag=${STAR_MAG}" \
@@ -7035,99 +6565,74 @@ cp -f "${ACTIVE_BENCH}" "${OUT_DIR}/ao3k_scexao.bench"
     "ltao_pickoff=${LTAO_PICKOFF}" \
     "nirwfs_pickoff=${NIRWFS_PICKOFF}" \
     "scexao_dm_win=${SCEXAO_DM_WIN}" \
-    "optic_static_wfe=${OPTIC_STATIC_WFE}" <<'PY'
-from datetime import datetime, timezone
-import json, pathlib, sys
-
-out_path = pathlib.Path(sys.argv[1])
-opts = {}
-for item in sys.argv[2:]:
-    k, _, v = item.partition("=")
-    if v == "":
-        opts[k] = None
-    else:
-        try:
-            opts[k] = int(v) if v.isdigit() else float(v)
-        except ValueError:
-            opts[k] = v
-payload = {
-    "schema_version": 1,
-    "runner": "sim-ao3k-scexao.milk",
-    "simulation_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    "options": opts,
-}
-out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-PY
+    "optic_static_wfe=${OPTIC_STATIC_WFE}" | jq -R -s --arg utc "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+    def parse_val:
+      if . == "" then null
+      elif test("^[0-9]+$") then (sub("^0+(?=[0-9])"; "") | tonumber)
+      elif test("^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$") then (sub("^\\+"; "") | sub("^(-?)\\."; "\\10.") | sub("\\.$"; ".0") | tonumber)
+      else . end;
+    {
+      schema_version: 1,
+      runner: "sim-ao3k-scexao.milk",
+      simulation_utc: $utc,
+      options: (
+        [ split("\n")[] | select(length > 0) | index("=") as $i | select($i != null) |
+          { key: .[:$i], value: (.[($i+1):] | parse_val) } ] | from_entries
+      )
+    }' > "${OUT_DIR}/run_options.json"
 if (( REGIME_ACTIVE )); then
-    "${PYTHON_BIN:-python3}" - "${OUT_DIR}/regime_schedule.json" \
-        "${REGIME_PROFILE}" "${EFF_REGIME_RAMP_S}" "${SEEING}" \
-        "${PF_WARMUP_SEC}" "${PHYS_TIME}" "${REG_SCI_ACTUAL_T1}" \
-        "${REG_SCI_ACTUAL_T2}" "${DISTURB_SPEED}" <<'PY'
-import json, pathlib, sys
-
-out_path = pathlib.Path(sys.argv[1])
-profile = sys.argv[2]
-ramp_s = float(sys.argv[3])
-base_seeing = float(sys.argv[4])
-warmup_sec = float(sys.argv[5])
-phys_time = float(sys.argv[6])
-sci_t1 = float(sys.argv[7])
-sci_t2 = float(sys.argv[8])
-d_spd = float(sys.argv[9]) if len(sys.argv) > 9 else 1.0
-if not (d_spd > 0.0):
-    d_spd = 1.0
-eff_ramp_s = round(ramp_s / d_spd, 3)
-
-regimes = [
-    ("R0", "Nominal", 1.00, 0.0, 1.00),
-    ("R1", "Fast +55° / Degraded Seeing", 1.35, 55.0, 1.15),
-    ("R2", "Slow -50° / Good Seeing", 0.65, -50.0, 0.70),
-]
-
-warmup_segs = []
-if warmup_sec > 0.0:
-    wt = [0.0, round(warmup_sec / 3.0, 3), round(2.0 * warmup_sec / 3.0, 3), round(warmup_sec, 3)]
-    for i, (rid, rlab, spd, rot, see_sc) in enumerate(regimes):
-        warmup_segs.append({
-            "id": rid,
-            "label": rlab,
-            "t_start_s": wt[i],
-            "t_end_s": wt[i + 1],
-            "wind_spd_scale": round(spd * d_spd, 4),
-            "wind_rot_deg": rot,
-            "seeing_scale": see_sc,
-            "seeing_arcsec": round(base_seeing * see_sc, 3),
-        })
-
-st = [0.0, round(sci_t1, 3), round(sci_t2, 3), round(phys_time, 3)]
-prev_ids = ["R2" if warmup_sec > 0.0 else "R0", "R0", "R1"]
-science_segs = []
-for i, (rid, rlab, spd, rot, see_sc) in enumerate(regimes):
-    science_segs.append({
-        "id": rid,
-        "label": rlab,
-        "t_start_s": st[i],
-        "t_end_s": st[i + 1],
-        "wind_spd_scale": round(spd * d_spd, 4),
-        "wind_rot_deg": rot,
-        "seeing_scale": see_sc,
-        "seeing_arcsec": round(base_seeing * see_sc, 3),
-        "prev_id": prev_ids[i],
-    })
-
-payload = {
-    "schema_version": 1,
-    "profile": profile,
-    "ramp_s": eff_ramp_s,
-    "disturb_speed_scale": d_spd,
-    "base_seeing_arcsec": base_seeing,
-    "warmup_sec": warmup_sec,
-    "science_sec": phys_time,
-    "warmup_segments": warmup_segs,
-    "science_segments": science_segs,
-}
-out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-PY
+    jq -n \
+        --arg profile "${REGIME_PROFILE}" \
+        --argjson ramp_s "${EFF_REGIME_RAMP_S:-0}" \
+        --argjson base_seeing "${SEEING:-0.6}" \
+        --argjson warmup_sec "${PF_WARMUP_SEC:-0}" \
+        --argjson phys_time "${PHYS_TIME:-0}" \
+        --argjson sci_t1 "${REG_SCI_ACTUAL_T1:-0}" \
+        --argjson sci_t2 "${REG_SCI_ACTUAL_T2:-0}" \
+        --argjson d_spd_in "${DISTURB_SPEED:-1.0}" '
+        def r3: (. * 1000 | round) / 1000;
+        def r4: (. * 10000 | round) / 10000;
+        (if $d_spd_in > 0 then $d_spd_in else 1.0 end) as $d_spd |
+        [
+          {id: "R0", label: "Nominal", spd: 1.00, rot: 0.0, see: 1.00},
+          {id: "R1", label: "Fast +55° / Degraded Seeing", spd: 1.35, rot: 55.0, see: 1.15},
+          {id: "R2", label: "Slow -50° / Good Seeing", spd: 0.65, rot: -50.0, see: 0.70}
+        ] as $regs |
+        [0.0, (($warmup_sec / 3.0) | r3), ((2.0 * $warmup_sec / 3.0) | r3), ($warmup_sec | r3)] as $wt |
+        [0.0, ($sci_t1 | r3), ($sci_t2 | r3), ($phys_time | r3)] as $st |
+        [(if $warmup_sec > 0 then "R2" else "R0" end), "R0", "R1"] as $prevs |
+        {
+          schema_version: 1,
+          profile: $profile,
+          ramp_s: (($ramp_s / $d_spd) | r3),
+          disturb_speed_scale: $d_spd,
+          base_seeing_arcsec: $base_seeing,
+          warmup_sec: $warmup_sec,
+          science_sec: $phys_time,
+          warmup_segments: (
+            if $warmup_sec > 0 then
+              [ range(0; 3) as $i | $regs[$i] as $r | {
+                id: $r.id, label: $r.label,
+                t_start_s: $wt[$i], t_end_s: $wt[$i + 1],
+                wind_spd_scale: (($r.spd * $d_spd) | r4),
+                wind_rot_deg: $r.rot,
+                seeing_scale: $r.see,
+                seeing_arcsec: (($base_seeing * $r.see) | r3)
+              } ]
+            else [] end
+          ),
+          science_segments: [
+            range(0; 3) as $i | $regs[$i] as $r | {
+              id: $r.id, label: $r.label,
+              t_start_s: $st[$i], t_end_s: $st[$i + 1],
+              wind_spd_scale: (($r.spd * $d_spd) | r4),
+              wind_rot_deg: $r.rot,
+              seeing_scale: $r.see,
+              seeing_arcsec: (($base_seeing * $r.see) | r3),
+              prev_id: $prevs[$i]
+            }
+          ]
+        }' > "${OUT_DIR}/regime_schedule.json"
 else
     rm -f "${OUT_DIR}/regime_schedule.json"
 fi

@@ -365,11 +365,11 @@ def test_mkdmmodes_pin_petals_generic(tmp_path: Path, basis: str, n_vanes: int) 
     slv_out = tmp_path / f"CM_slaved_{basis}_{n_vanes}.fits"
     act_mask = (rd <= 15.2).astype(np.float32)
     fits.writeto(tmp_path / "dmmaskext.fits", act_mask, overwrite=True)
-    slave_script = CACAO_WORK_ROOT / "benches" / "ao3k_scexao" / "calib_masks_slave.py"
+    slave_bin = shutil.which("cacao-calib-maskslave")
+    assert slave_bin, "cacao-calib-maskslave not found in PATH"
     subprocess.run(
         [
-            sys.executable,
-            str(slave_script),
+            slave_bin,
             "harmonic-slave-dm",
             "--modes",
             str(out_p),
@@ -868,14 +868,15 @@ def test_cmodes_live_whitenoise_bumpless_and_vibration(tmp_path: Path) -> None:
 
 
 def test_trim_spider_mask_multi_island_generic(tmp_path: Path) -> None:
-    """Generic BFS multi-island spider-bridge trimming in calib_masks_slave.py:
+    """Generic BFS multi-island spider-bridge trimming in cacao-calib-maskslave:
       1. 1-island unobstructed pupil -> exact 0 actuators trimmed (even with low-dmmap CO rim).
       2. 4-vane spider pupil -> trims low-dmmap spider-bridging actuators while sparing
          low-dmmap single-island CO-rim actuators (prevents cross-CO slaving cliffs).
       3. 3-vane (120-deg) spider pupil & 90-deg rotated 4-vane pupil -> exact multi-geometry
          generality and rotation invariance.
     """
-    helper = Path(__file__).resolve().parent.parent / "benches" / "ao3k_scexao" / "calib_masks_slave.py"
+    helper = shutil.which("cacao-calib-maskslave")
+    assert helper, "cacao-calib-maskslave not found in PATH"
     nact = 32
     npup = 128
     yy, xx = np.indices((nact, nact), dtype=np.float64)
@@ -898,8 +899,7 @@ def test_trim_spider_mask_multi_island_generic(tmp_path: Path) -> None:
         fits.writeto(pu_p, pup_mask.astype(np.float32), overwrite=True)
         subprocess.run(
             [
-                sys.executable,
-                str(helper),
+                helper,
                 "trim-spider-mask",
                 "--ctrl-mask",
                 str(cm_p),
@@ -974,7 +974,7 @@ def test_trim_spider_mask_multi_island_generic(tmp_path: Path) -> None:
     fits.writeto(pu_p2, pup_4.astype(np.float32), overwrite=True)
     subprocess.run(
         [
-            sys.executable, str(helper), "trim-spider-mask",
+            helper, "trim-spider-mask",
             "--ctrl-mask", str(cm_p2), "--dmmap", str(dm_p2),
             "--spider-thr", "0.35", "--pup", str(pu_p2),
             "--dm-diam", "0.96", "--out", str(out_p2),
