@@ -46,7 +46,7 @@ WFS_BIAS_EMA="0.02"
 WFS1_RECON="mvm"
 WFS2_RECON="mvm"
 FFT_THREADS="6"
-FFT_HOTSTART="2"
+FFT_HOTSTART="1"
 FFT_REG_MODE="0"
 FFT_LAM_NULL="0.35"
 FFT_FAINT_NOISE_MAX="0.0"
@@ -57,15 +57,16 @@ FFT_SOLVE_AMP="0"
 FFT_LAP1="0.50"
 FFT_LAP2="0.50"
 FFT_L2="0.01"
-FFT_NGN_C="3"
+FFT_NGN_C="2"
 FFT_NCG_C="3"
 FFT_NGN_FC="2"
-FFT_NCG_FC="3"
+FFT_NCG_FC="2"
 FFT_NGN_RTI="1"
 FFT_NCG_RTI="2"
-FFT_GAMMA="0.98"
+FFT_RTI_COARSE="1"
+FFT_GAMMA="0.96"
 FFT_EOF_BETA="1.00"
-FFT_CHI2_THR="3.0"
+FFT_CHI2_THR="2.5"
 FFT_ALPHA_EMA="0.04"
 FFT_PUB_PHI="0"
 FFT_PUB_RES="0"
@@ -80,6 +81,15 @@ FFT_DICT_MAX_DIST="0.0"
 FFT_DICT_NPETALS="6000"
 FFT_DICT_NPETALS2=""
 FFT_DICT_NGUSTS="2000"
+FFT_EARLY_CHI2="0.0"
+FFT_EARLY_STEP="0.0"
+FFT_COARSE_STEP_TOL="0.0"
+FFT_CG_REL_TOL="0.0"
+FFT_REFINE_MAX_GN="3"
+FFT_REFINE_NCG="2"
+FFT_REFINE_COARSE="1"
+FFT_REFINE_STEP_TOL="0.025"
+FFT_REFINE_CHI2_TOL="1.05"
 PETAL_GOPT1=""
 PETAL_GOPT2=""
 USER_PETAL_GOPT1_SET="0"
@@ -356,8 +366,14 @@ Options:
   --fft-lap1 <f>      Stage-1 Fourier spider-aware Laplacian weight (default: ${FFT_LAP1})
   --fft-lap2 <f>      Stage-2 Fourier spider-aware Laplacian weight (default: ${FFT_LAP2})
   --fft-l2 <f>        Fourier weak L2 phase damping weight (default: ${FFT_L2})
+  --fft-ngn-c <n>     Fourier coarse GN iterations per cold frame (default: ${FFT_NGN_C})
+  --fft-ncg-c <n>     Fourier coarse inner CG iterations per cold GN step (default: ${FFT_NCG_C})
+  --fft-ngn-fc <n>    Fourier fine GN iterations per cold frame (default: ${FFT_NGN_FC})
+  --fft-ncg-fc <n>    Fourier fine inner CG iterations per cold GN step (default: ${FFT_NCG_FC})
   --fft-ngn-rti <n>   Fourier fine GN iterations per RTI frame (default: ${FFT_NGN_RTI})
   --fft-ncg-rti <n>   Fourier inner CG iterations per RTI GN step (default: ${FFT_NCG_RTI})
+  --fft-rti-coarse    Run 1 proximal coarse-delta V-cycle before fine RTI in Phase A (default: ON)
+  --fft-no-rti-coarse Disable Phase-A coarse-delta V-cycle before fine RTI
   --fft-gamma <f>     Fourier hot-start phase decay gamma (default: ${FFT_GAMMA})
   --fft-eof-beta <f>  Fourier EOF-guided hot-start step weight (default: ${FFT_EOF_BETA})
   --fft-chi2-thr <f>  Fourier reduced-chi2 Cold TURBO rescue threshold (default: ${FFT_CHI2_THR})
@@ -376,6 +392,15 @@ Options:
   --fft-dict-npetals <n> Synthetic petal training frames when building dict (default: ${FFT_DICT_NPETALS})
   --fft2-dict-npetals <n> Override Stage-2 synthetic petal frames (e.g. 0 for gust-only Vis dict)
   --fft-dict-ngusts <n> Synthetic gust training frames when building dict (default: ${FFT_DICT_NGUSTS})
+  --fft-early-chi2 <f>  Dynamic fine-GN early-stop reduced-chi2 ceiling (0=off, def: ${FFT_EARLY_CHI2})
+  --fft-early-step <f>  Dynamic fine-GN early-stop step RMS [rad] (0=off, def: ${FFT_EARLY_STEP})
+  --fft-coarse-step <f> Dynamic coarse-GN early-stop step RMS [rad] (0=off, def: ${FFT_COARSE_STEP_TOL})
+  --fft-cg-rel-tol <f>  Dynamic inner-CG relative residual tolerance (0=off, def: ${FFT_CG_REL_TOL})
+  --fft-refine-gn <n>   Continuous inter-frame Phase-B max GN polish steps (0=off, def: ${FFT_REFINE_MAX_GN})
+  --fft-refine-ncg <n>  Phase-B inner CG iterations per GN step (default: ${FFT_REFINE_NCG})
+  --fft-no-refine-coarse Disable Phase-B coarse-delta V-cycle before fine polish
+  --fft-refine-step <f> Phase-B convergence step RMS tolerance [rad] (default: ${FFT_REFINE_STEP_TOL})
+  --fft-refine-chi2 <f> Phase-B convergence reduced-chi2 ceiling (0=off, def: ${FFT_REFINE_CHI2_TOL})
   --seeing <arcsec>   Seeing FWHM at 0.50 um (default: ${SEEING})
   --star-mag <mag>    Override guide/science star Vega mag mV=mH (default: bench = 8.0)
   --phys-time <sec>   Physical closed-loop integration time [s] (default: ${PHYS_TIME})
@@ -819,7 +844,7 @@ apply_sim_preset() {
                 PETAL_GOPT1="0.75"
                 PETAL_GOPT2="0.70"
                 FFT_THREADS="12"
-                FFT_HOTSTART="0"
+                FFT_HOTSTART="1"
                 FFT_REG_MODE="1"
                 FFT_LAM_NULL="0.55"
                 FFT_FAINT_NOISE_MAX="0.0"
@@ -833,12 +858,22 @@ apply_sim_preset() {
                 FFT_NGN_C="2"
                 FFT_NCG_C="3"
                 FFT_NGN_FC="2"
-                FFT_NCG_FC="3"
-                FFT_NGN_RTI="2"
-                FFT_NCG_RTI="3"
+                FFT_NCG_FC="2"
+                FFT_NGN_RTI="1"
+                FFT_NCG_RTI="2"
+                FFT_RTI_COARSE="1"
                 FFT_GAMMA="0.96"
                 FFT_EOF_BETA="1.00"
-                FFT_CHI2_THR="2.00"
+                FFT_CHI2_THR="2.50"
+                FFT_EARLY_CHI2="0.0"
+                FFT_EARLY_STEP="0.0"
+                FFT_COARSE_STEP_TOL="0.0"
+                FFT_CG_REL_TOL="0.0"
+                FFT_REFINE_MAX_GN="3"
+                FFT_REFINE_NCG="2"
+                FFT_REFINE_COARSE="1"
+                FFT_REFINE_STEP_TOL="0.025"
+                FFT_REFINE_CHI2_TOL="1.05"
                 FFT_ALPHA_EMA="0.04"
                 LIVE_2WFS1DM_SEC="0"
                 PETAL_VERNIER="1"
@@ -912,6 +947,7 @@ apply_sim_preset() {
                 PETAL_GOPT2="0.70"
                 FFT_THREADS="6"
                 FFT_HOTSTART="0"
+                FFT_REFINE_MAX_GN="0"
                 FFT_REG_MODE="0"
                 FFT_LAP1="2.20"
                 FFT_LAP2="2.20"
@@ -949,6 +985,7 @@ apply_sim_preset() {
                 PETAL_GOPT2="0.70"
                 FFT_THREADS="12"
                 FFT_HOTSTART="0"
+                FFT_REFINE_MAX_GN="0"
                 FFT_REG_MODE="1"
                 FFT_LAM_NULL="0.55"
                 FFT_FAINT_NOISE_MAX="0.0"
@@ -1063,8 +1100,14 @@ while (( $# > 0 )); do
         --fft-lap1)        FFT_LAP1="$2"; shift 2 ;;
         --fft-lap2)        FFT_LAP2="$2"; shift 2 ;;
         --fft-l2)          FFT_L2="$2"; shift 2 ;;
+        --fft-ngn-c)       FFT_NGN_C="$2"; shift 2 ;;
+        --fft-ncg-c)       FFT_NCG_C="$2"; shift 2 ;;
+        --fft-ngn-fc)      FFT_NGN_FC="$2"; shift 2 ;;
+        --fft-ncg-fc)      FFT_NCG_FC="$2"; shift 2 ;;
         --fft-ngn-rti)     FFT_NGN_RTI="$2"; shift 2 ;;
         --fft-ncg-rti)     FFT_NCG_RTI="$2"; shift 2 ;;
+        --fft-rti-coarse)  FFT_RTI_COARSE="1"; shift ;;
+        --fft-no-rti-coarse) FFT_RTI_COARSE="0"; shift ;;
         --fft-gamma)       FFT_GAMMA="$2"; shift 2 ;;
         --fft-eof-beta)    FFT_EOF_BETA="$2"; shift 2 ;;
         --fft-chi2-thr)    FFT_CHI2_THR="$2"; shift 2 ;;
@@ -1083,6 +1126,15 @@ while (( $# > 0 )); do
         --fft-dict-npetals) FFT_DICT_NPETALS="$2"; shift 2 ;;
         --fft2-dict-npetals) FFT_DICT_NPETALS2="$2"; shift 2 ;;
         --fft-dict-ngusts) FFT_DICT_NGUSTS="$2"; shift 2 ;;
+        --fft-early-chi2)  FFT_EARLY_CHI2="$2"; shift 2 ;;
+        --fft-early-step)  FFT_EARLY_STEP="$2"; shift 2 ;;
+        --fft-coarse-step) FFT_COARSE_STEP_TOL="$2"; shift 2 ;;
+        --fft-cg-rel-tol)  FFT_CG_REL_TOL="$2"; shift 2 ;;
+        --fft-refine-gn)   FFT_REFINE_MAX_GN="$2"; shift 2 ;;
+        --fft-refine-ncg)  FFT_REFINE_NCG="$2"; shift 2 ;;
+        --fft-no-refine-coarse) FFT_REFINE_COARSE="0"; shift ;;
+        --fft-refine-step) FFT_REFINE_STEP_TOL="$2"; shift 2 ;;
+        --fft-refine-chi2) FFT_REFINE_CHI2_TOL="$2"; shift 2 ;;
         --wfstat-validate) WFSTAT_VALIDATE="1"; shift ;;
         --gain1)           GAIN1="$2"; shift 2 ;;
         --gain2)           GAIN2="$2"; shift 2 ;;
@@ -2814,6 +2866,7 @@ CACAO_FFT_NGN_FC="${FFT_NGN_FC}" \
 CACAO_FFT_NCG_FC="${FFT_NCG_FC}" \
 CACAO_FFT_NGN_RTI="${FFT_NGN_RTI}" \
 CACAO_FFT_NCG_RTI="${FFT_NCG_RTI}" \
+CACAO_FFT_RTI_COARSE="${FFT_RTI_COARSE}" \
 CACAO_FFT_LAM_LAP="${FFT_LAP1}" \
 CACAO_FFT_LAM_L2="${FFT_L2}" \
 CACAO_FFT_RON_E="0.80" \
@@ -2830,8 +2883,17 @@ CACAO_FFT_DICT_K="${FFT_DICT_K}" \
 CACAO_FFT_DICT_NGN_C="${FFT_DICT_NGN_C}" \
 CACAO_FFT_DICT_NGN_F="${FFT_DICT_NGN_F}" \
 CACAO_FFT_DICT_MAX_DIST="${FFT_DICT_MAX_DIST}" \
-CACAO_FFT_DICT_NPETALS="${FFT_DICT_NPETALS2:-${FFT_DICT_NPETALS}}" \
+CACAO_FFT_DICT_NPETALS="${FFT_DICT_NPETALS}" \
 CACAO_FFT_DICT_NGUSTS="${FFT_DICT_NGUSTS}" \
+CACAO_FFT_EARLY_CHI2="${FFT_EARLY_CHI2}" \
+CACAO_FFT_EARLY_STEP="${FFT_EARLY_STEP}" \
+CACAO_FFT_COARSE_STEP_TOL="${FFT_COARSE_STEP_TOL}" \
+CACAO_FFT_CG_REL_TOL="${FFT_CG_REL_TOL}" \
+CACAO_FFT_REFINE_MAX_GN="${FFT_REFINE_MAX_GN}" \
+CACAO_FFT_REFINE_NCG="${FFT_REFINE_NCG}" \
+CACAO_FFT_REFINE_COARSE="${FFT_REFINE_COARSE}" \
+CACAO_FFT_REFINE_STEP_TOL="${FFT_REFINE_STEP_TOL}" \
+CACAO_FFT_REFINE_CHI2_TOL="${FFT_REFINE_CHI2_TOL}" \
 CACAO_CM_BASIS="${CM1_BASIS_EFF}" \
 CACAO_CM_L0_DIAM="${CM_L0_DIAM}" \
 CACAO_CM_NBMODE="${CM_NBMODE}" \
@@ -2977,6 +3039,7 @@ CACAO_FFT_NGN_FC="${FFT_NGN_FC}" \
 CACAO_FFT_NCG_FC="${FFT_NCG_FC}" \
 CACAO_FFT_NGN_RTI="${FFT_NGN_RTI}" \
 CACAO_FFT_NCG_RTI="${FFT_NCG_RTI}" \
+CACAO_FFT_RTI_COARSE="${FFT_RTI_COARSE}" \
 CACAO_FFT_LAM_LAP="${FFT_LAP2}" \
 CACAO_FFT_LAM_L2="${FFT_L2}" \
 CACAO_FFT_RON_E="0.20" \
@@ -2995,6 +3058,15 @@ CACAO_FFT_DICT_NGN_F="${FFT_DICT_NGN_F}" \
 CACAO_FFT_DICT_MAX_DIST="${FFT_DICT_MAX_DIST}" \
 CACAO_FFT_DICT_NPETALS="${FFT_DICT_NPETALS2:-${FFT_DICT_NPETALS}}" \
 CACAO_FFT_DICT_NGUSTS="${FFT_DICT_NGUSTS}" \
+CACAO_FFT_EARLY_CHI2="${FFT_EARLY_CHI2}" \
+CACAO_FFT_EARLY_STEP="${FFT_EARLY_STEP}" \
+CACAO_FFT_COARSE_STEP_TOL="${FFT_COARSE_STEP_TOL}" \
+CACAO_FFT_CG_REL_TOL="${FFT_CG_REL_TOL}" \
+CACAO_FFT_REFINE_MAX_GN="${FFT_REFINE_MAX_GN}" \
+CACAO_FFT_REFINE_NCG="${FFT_REFINE_NCG}" \
+CACAO_FFT_REFINE_COARSE="${FFT_REFINE_COARSE}" \
+CACAO_FFT_REFINE_STEP_TOL="${FFT_REFINE_STEP_TOL}" \
+CACAO_FFT_REFINE_CHI2_TOL="${FFT_REFINE_CHI2_TOL}" \
 CACAO_CM_BASIS="${CM2_BASIS_EFF}" \
 CACAO_CM_L0_DIAM="${CM_L0_DIAM}" \
 CACAO_CM_NBMODE="${CM_NBMODE}" \
@@ -4809,19 +4881,23 @@ if (( PREDICTIVE )) && [[ "${PF_MODE}" == "eof" ]]; then
     @get PF1_SCI_START_FR="f.${PF_MK_PFX}-1.out.total_frames" \
          PF2_SCI_START_FR="f.${PF_MK_PFX}-2.out.total_frames" 2>/dev/null || true
 fi
-FFT1_SCI_FR0=0 FFT1_SCI_COLD0=0 FFT1_SCI_DHIT0=0 FFT1_SCI_DMISS0=0
-FFT2_SCI_FR0=0 FFT2_SCI_COLD0=0 FFT2_SCI_DHIT0=0 FFT2_SCI_DMISS0=0
+FFT1_SCI_FR0=0 FFT1_SCI_COLD0=0 FFT1_SCI_DHIT0=0 FFT1_SCI_DMISS0=0 FFT1_SCI_DSKIP0=0 FFT1_SCI_RPRE0=0
+FFT2_SCI_FR0=0 FFT2_SCI_COLD0=0 FFT2_SCI_DHIT0=0 FFT2_SCI_DMISS0=0 FFT2_SCI_DSKIP0=0 FFT2_SCI_RPRE0=0
 if [[ "${WFS1_RECON}" == "fft" ]] && @exists "f.wfs2cmodeval-1"; then
     @get FFT1_SCI_FR0="f.wfs2cmodeval-1.out.nframes" \
          FFT1_SCI_COLD0="f.wfs2cmodeval-1.out.n_cold" \
          FFT1_SCI_DHIT0="f.wfs2cmodeval-1.out.n_dict_hit" \
-         FFT1_SCI_DMISS0="f.wfs2cmodeval-1.out.n_dict_miss" 2>/dev/null || true
+         FFT1_SCI_DMISS0="f.wfs2cmodeval-1.out.n_dict_miss" \
+         FFT1_SCI_DSKIP0="f.wfs2cmodeval-1.out.n_dict_skip" \
+         FFT1_SCI_RPRE0="f.wfs2cmodeval-1.out.refine_preempt" 2>/dev/null || true
 fi
 if [[ "${WFS2_RECON}" == "fft" ]] && @exists "f.wfs2cmodeval-2"; then
     @get FFT2_SCI_FR0="f.wfs2cmodeval-2.out.nframes" \
          FFT2_SCI_COLD0="f.wfs2cmodeval-2.out.n_cold" \
          FFT2_SCI_DHIT0="f.wfs2cmodeval-2.out.n_dict_hit" \
-         FFT2_SCI_DMISS0="f.wfs2cmodeval-2.out.n_dict_miss" 2>/dev/null || true
+         FFT2_SCI_DMISS0="f.wfs2cmodeval-2.out.n_dict_miss" \
+         FFT2_SCI_DSKIP0="f.wfs2cmodeval-2.out.n_dict_skip" \
+         FFT2_SCI_RPRE0="f.wfs2cmodeval-2.out.refine_preempt" 2>/dev/null || true
 fi
 cacaosim.reset_long
 sysmon.mark "closed_loop_10s" "${PHYS_TIME}s closed-loop science + coro + wavefront telemetry (${BENCH_MODE})"
@@ -5665,13 +5741,14 @@ EOF
 fi
 
 if [[ "${WFS1_RECON}" == "fft" || "${WFS2_RECON}" == "fft" ]]; then
-    ff1_fr=0 ff1_cold=0 ff1_dhit=0 ff1_dmiss=0 ff1_ddt=0 ff1_dd1=0 ff1_cp=0 ff1_cf=0 ff1_rms=0 ff1_flx=0 ff1_coh=1 ff1_rg=1 ff1_dt=0
-    ff2_fr=0 ff2_cold=0 ff2_dhit=0 ff2_dmiss=0 ff2_ddt=0 ff2_dd1=0 ff2_cp=0 ff2_cf=0 ff2_rms=0 ff2_flx=0 ff2_coh=1 ff2_rg=1 ff2_dt=0
+    ff1_fr=0 ff1_cold=0 ff1_dhit=0 ff1_dmiss=0 ff1_dskip=0 ff1_ddt=0 ff1_dd1=0 ff1_cp=0 ff1_cf=0 ff1_rms=0 ff1_flx=0 ff1_coh=1 ff1_rg=1 ff1_dt=0 ff1_gnc=0 ff1_gnf=0 ff1_cgf=0 ff1_rgn=0 ff1_rdt=0 ff1_rpre=0
+    ff2_fr=0 ff2_cold=0 ff2_dhit=0 ff2_dmiss=0 ff2_dskip=0 ff2_ddt=0 ff2_dd1=0 ff2_cp=0 ff2_cf=0 ff2_rms=0 ff2_flx=0 ff2_coh=1 ff2_rg=1 ff2_dt=0 ff2_gnc=0 ff2_gnf=0 ff2_cgf=0 ff2_rgn=0 ff2_rdt=0 ff2_rpre=0
     if [[ "${WFS1_RECON}" == "fft" ]] && @exists "f.wfs2cmodeval-1"; then
         @get ff1_fr="f.wfs2cmodeval-1.out.nframes" \
              ff1_cold="f.wfs2cmodeval-1.out.n_cold" \
              ff1_dhit="f.wfs2cmodeval-1.out.n_dict_hit" \
              ff1_dmiss="f.wfs2cmodeval-1.out.n_dict_miss" \
+             ff1_dskip="f.wfs2cmodeval-1.out.n_dict_skip" \
              ff1_ddt="f.wfs2cmodeval-1.out.dict_dt_us" \
              ff1_dd1="f.wfs2cmodeval-1.out.dict_dist1" \
              ff1_cp="f.wfs2cmodeval-1.out.chi2_pred" \
@@ -5680,13 +5757,20 @@ if [[ "${WFS1_RECON}" == "fft" || "${WFS2_RECON}" == "fft" ]]; then
              ff1_flx="f.wfs2cmodeval-1.out.flux_ph" \
              ff1_coh="f.wfs2cmodeval-1.out.coh_sr" \
              ff1_rg="f.wfs2cmodeval-1.out.recgain_med" \
-             ff1_dt="f.wfs2cmodeval-1.out.dt_us" 2>/dev/null || true
+             ff1_dt="f.wfs2cmodeval-1.out.dt_us" \
+             ff1_gnc="f.wfs2cmodeval-1.out.gn_c_avg" \
+             ff1_gnf="f.wfs2cmodeval-1.out.gn_f_avg" \
+             ff1_cgf="f.wfs2cmodeval-1.out.cg_f_avg" \
+             ff1_rgn="f.wfs2cmodeval-1.out.refine_gn_avg" \
+             ff1_rdt="f.wfs2cmodeval-1.out.refine_dt_us" \
+             ff1_rpre="f.wfs2cmodeval-1.out.refine_preempt" 2>/dev/null || true
     fi
     if [[ "${WFS2_RECON}" == "fft" ]] && @exists "f.wfs2cmodeval-2"; then
         @get ff2_fr="f.wfs2cmodeval-2.out.nframes" \
              ff2_cold="f.wfs2cmodeval-2.out.n_cold" \
              ff2_dhit="f.wfs2cmodeval-2.out.n_dict_hit" \
              ff2_dmiss="f.wfs2cmodeval-2.out.n_dict_miss" \
+             ff2_dskip="f.wfs2cmodeval-2.out.n_dict_skip" \
              ff2_ddt="f.wfs2cmodeval-2.out.dict_dt_us" \
              ff2_dd1="f.wfs2cmodeval-2.out.dict_dist1" \
              ff2_cp="f.wfs2cmodeval-2.out.chi2_pred" \
@@ -5695,24 +5779,38 @@ if [[ "${WFS1_RECON}" == "fft" || "${WFS2_RECON}" == "fft" ]]; then
              ff2_flx="f.wfs2cmodeval-2.out.flux_ph" \
              ff2_coh="f.wfs2cmodeval-2.out.coh_sr" \
              ff2_rg="f.wfs2cmodeval-2.out.recgain_med" \
-             ff2_dt="f.wfs2cmodeval-2.out.dt_us" 2>/dev/null || true
+             ff2_dt="f.wfs2cmodeval-2.out.dt_us" \
+             ff2_gnc="f.wfs2cmodeval-2.out.gn_c_avg" \
+             ff2_gnf="f.wfs2cmodeval-2.out.gn_f_avg" \
+             ff2_cgf="f.wfs2cmodeval-2.out.cg_f_avg" \
+             ff2_rgn="f.wfs2cmodeval-2.out.refine_gn_avg" \
+             ff2_rdt="f.wfs2cmodeval-2.out.refine_dt_us" \
+             ff2_rpre="f.wfs2cmodeval-2.out.refine_preempt" 2>/dev/null || true
     fi
     ff1_sfr=$(( ${ff1_fr%.*} - ${FFT1_SCI_FR0%.*} ))
     ff1_scold=$(( ${ff1_cold%.*} - ${FFT1_SCI_COLD0%.*} ))
     ff1_sdhit=$(( ${ff1_dhit%.*} - ${FFT1_SCI_DHIT0%.*} ))
     ff1_sdmiss=$(( ${ff1_dmiss%.*} - ${FFT1_SCI_DMISS0%.*} ))
+    ff1_sdskip=$(( ${ff1_dskip%.*} - ${FFT1_SCI_DSKIP0%.*} ))
+    ff1_srpre=$(( ${ff1_rpre%.*} - ${FFT1_SCI_RPRE0%.*} ))
     ff2_sfr=$(( ${ff2_fr%.*} - ${FFT2_SCI_FR0%.*} ))
     ff2_scold=$(( ${ff2_cold%.*} - ${FFT2_SCI_COLD0%.*} ))
     ff2_sdhit=$(( ${ff2_dhit%.*} - ${FFT2_SCI_DHIT0%.*} ))
     ff2_sdmiss=$(( ${ff2_dmiss%.*} - ${FFT2_SCI_DMISS0%.*} ))
+    ff2_sdskip=$(( ${ff2_dskip%.*} - ${FFT2_SCI_DSKIP0%.*} ))
+    ff2_srpre=$(( ${ff2_rpre%.*} - ${FFT2_SCI_RPRE0%.*} ))
     (( ff1_sfr < 0 )) && ff1_sfr=0
     (( ff1_scold < 0 )) && ff1_scold=0
     (( ff1_sdhit < 0 )) && ff1_sdhit=0
     (( ff1_sdmiss < 0 )) && ff1_sdmiss=0
+    (( ff1_sdskip < 0 )) && ff1_sdskip=0
+    (( ff1_srpre < 0 )) && ff1_srpre=0
     (( ff2_sfr < 0 )) && ff2_sfr=0
     (( ff2_scold < 0 )) && ff2_scold=0
     (( ff2_sdhit < 0 )) && ff2_sdhit=0
     (( ff2_sdmiss < 0 )) && ff2_sdmiss=0
+    (( ff2_sdskip < 0 )) && ff2_sdskip=0
+    (( ff2_srpre < 0 )) && ff2_srpre=0
     ff1_spct="$(awk -v c="${ff1_scold}" -v n="${ff1_sfr}" \
         'BEGIN { printf "%.3f", (n > 0 ? 100.0 * c / n : 0.0) }')"
     ff2_spct="$(awk -v c="${ff2_scold}" -v n="${ff2_sfr}" \
@@ -5734,8 +5832,22 @@ if [[ "${WFS1_RECON}" == "fft" || "${WFS2_RECON}" == "fft" ]]; then
   "fft_lap1": ${FFT_LAP1},
   "fft_lap2": ${FFT_LAP2},
   "fft_l2": ${FFT_L2},
+  "fft_ngn_c": ${FFT_NGN_C},
+  "fft_ncg_c": ${FFT_NCG_C},
+  "fft_ngn_fc": ${FFT_NGN_FC},
+  "fft_ncg_fc": ${FFT_NCG_FC},
   "fft_ngn_rti": ${FFT_NGN_RTI},
   "fft_ncg_rti": ${FFT_NCG_RTI},
+  "fft_rti_coarse": ${FFT_RTI_COARSE},
+  "fft_early_chi2": ${FFT_EARLY_CHI2},
+  "fft_early_step": ${FFT_EARLY_STEP},
+  "fft_coarse_step_tol": ${FFT_COARSE_STEP_TOL},
+  "fft_cg_rel_tol": ${FFT_CG_REL_TOL},
+  "fft_refine_max_gn": ${FFT_REFINE_MAX_GN},
+  "fft_refine_ncg": ${FFT_REFINE_NCG},
+  "fft_refine_coarse": ${FFT_REFINE_COARSE},
+  "fft_refine_step_tol": ${FFT_REFINE_STEP_TOL},
+  "fft_refine_chi2_tol": ${FFT_REFINE_CHI2_TOL},
   "fft_gamma": ${FFT_GAMMA},
   "fft_eof_beta": ${FFT_EOF_BETA},
   "fft_chi2_thr": ${FFT_CHI2_THR},
@@ -5752,10 +5864,12 @@ if [[ "${WFS1_RECON}" == "fft" || "${WFS2_RECON}" == "fft" ]]; then
     "n_cold": ${ff1_cold:-0},
     "n_dict_hit": ${ff1_dhit:-0},
     "n_dict_miss": ${ff1_dmiss:-0},
+    "n_dict_skip": ${ff1_dskip:-0},
     "sci_frames": ${ff1_sfr},
     "sci_cold_frames": ${ff1_scold},
     "sci_dict_hits": ${ff1_sdhit},
     "sci_dict_misses": ${ff1_sdmiss},
+    "sci_dict_skips": ${ff1_sdskip},
     "sci_cold_pct": ${ff1_spct},
     "dict_dt_us": ${ff1_ddt:-0},
     "dict_dist1": ${ff1_dd1:-0},
@@ -5765,17 +5879,26 @@ if [[ "${WFS1_RECON}" == "fft" || "${WFS2_RECON}" == "fft" ]]; then
     "flux_ph": ${ff1_flx:-0},
     "coh_sr": ${ff1_coh:-1},
     "recgain_med": ${ff1_rg:-1},
-    "dt_us": ${ff1_dt:-0}
+    "dt_us": ${ff1_dt:-0},
+    "gn_c_avg": ${ff1_gnc:-0},
+    "gn_f_avg": ${ff1_gnf:-0},
+    "cg_f_avg": ${ff1_cgf:-0},
+    "refine_gn_avg": ${ff1_rgn:-0},
+    "refine_dt_us": ${ff1_rdt:-0},
+    "refine_preempt": ${ff1_rpre:-0},
+    "sci_refine_preempt": ${ff1_srpre}
   },
   "stage2": {
     "nframes": ${ff2_fr:-0},
     "n_cold": ${ff2_cold:-0},
     "n_dict_hit": ${ff2_dhit:-0},
     "n_dict_miss": ${ff2_dmiss:-0},
+    "n_dict_skip": ${ff2_dskip:-0},
     "sci_frames": ${ff2_sfr},
     "sci_cold_frames": ${ff2_scold},
     "sci_dict_hits": ${ff2_sdhit},
     "sci_dict_misses": ${ff2_sdmiss},
+    "sci_dict_skips": ${ff2_sdskip},
     "sci_cold_pct": ${ff2_spct},
     "dict_dt_us": ${ff2_ddt:-0},
     "dict_dist1": ${ff2_dd1:-0},
@@ -5785,11 +5908,18 @@ if [[ "${WFS1_RECON}" == "fft" || "${WFS2_RECON}" == "fft" ]]; then
     "flux_ph": ${ff2_flx:-0},
     "coh_sr": ${ff2_coh:-1},
     "recgain_med": ${ff2_rg:-1},
-    "dt_us": ${ff2_dt:-0}
+    "dt_us": ${ff2_dt:-0},
+    "gn_c_avg": ${ff2_gnc:-0},
+    "gn_f_avg": ${ff2_gnf:-0},
+    "cg_f_avg": ${ff2_cgf:-0},
+    "refine_gn_avg": ${ff2_rgn:-0},
+    "refine_dt_us": ${ff2_rdt:-0},
+    "refine_preempt": ${ff2_rpre:-0},
+    "sci_refine_preempt": ${ff2_srpre}
   }
 }
 EOF
-    echo "[ao3k-scexao]      PyWFS-FFT: Stg1(hs=${FFT_HOTSTART} dt=${ff1_dt}us chi2=${ff1_cf} cohSR=${ff1_coh} cold=${ff1_scold}/${ff1_sfr}=${ff1_spct}% dict=${ff1_sdhit}/${ff1_scold} ${ff1_ddt}us) | Stg2(dt=${ff2_dt}us chi2=${ff2_cf} cohSR=${ff2_coh} cold=${ff2_scold}/${ff2_sfr}=${ff2_spct}% dict=${ff2_sdhit}/${ff2_scold} ${ff2_ddt}us)"
+    echo "[ao3k-scexao]      PyWFS-FFT: Stg1(hs=${FFT_HOTSTART} dt=${ff1_dt}us gnc=${ff1_gnc} gnf=${ff1_gnf} cgf=${ff1_cgf} ref=${ff1_rgn}/${ff1_rdt}us/pre=${ff1_srpre} chi2=${ff1_cf} cold=${ff1_scold}/${ff1_sfr}=${ff1_spct}% dict=${ff1_sdhit}/${ff1_sdmiss}/${ff1_sdskip}) | Stg2(dt=${ff2_dt}us gnc=${ff2_gnc} gnf=${ff2_gnf} cgf=${ff2_cgf} ref=${ff2_rgn}/${ff2_rdt}us/pre=${ff2_srpre} chi2=${ff2_cf} cold=${ff2_scold}/${ff2_sfr}=${ff2_spct}% dict=${ff2_sdhit}/${ff2_sdmiss}/${ff2_sdskip})"
 fi
 
 if (( PREDICTIVE )); then
