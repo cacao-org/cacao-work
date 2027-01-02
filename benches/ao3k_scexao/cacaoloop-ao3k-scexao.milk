@@ -328,6 +328,7 @@ FFT_REFINE_NCG="${CACAO_FFT_REFINE_NCG:-2}"
 FFT_REFINE_COARSE="${CACAO_FFT_REFINE_COARSE:-1}"
 FFT_REFINE_STEP_TOL="${CACAO_FFT_REFINE_STEP_TOL:-0.025}"
 FFT_REFINE_CHI2_TOL="${CACAO_FFT_REFINE_CHI2_TOL:-1.05}"
+FFT_FAST_MODE="${CACAO_FFT_FAST_MODE:-1}"
 
 if [[ "${PF_MODE}" == "eof" ]]; then
     PF_MK_UNIT="mkEOFPF-${N}"
@@ -1742,6 +1743,7 @@ EOF
             "wfs2cmodeval-${N}.refine_coarse=${_ref_c_str}" \
             "wfs2cmodeval-${N}.refine_step_tol=${FFT_REFINE_STEP_TOL}" \
             "wfs2cmodeval-${N}.refine_chi2_tol=${FFT_REFINE_CHI2_TOL}" \
+            "wfs2cmodeval-${N}.fast_mode=${FFT_FAST_MODE}" \
             "wfs2cmodeval-${N}.alpha_ema=${FFT_ALPHA_EMA}" \
             "wfs2cmodeval-${N}.pub_phi=${_pub_phi_str}" \
             "wfs2cmodeval-${N}.pub_amp=${_sa_str}" \
@@ -2524,19 +2526,21 @@ cmd_selfrm() {
     enter_workdir 0
     fpspipe.commit
 
-    local fft_saved=0 fft_hs_prev=1 fft_ngnc_prev=3 fft_ngnf_prev=2 fft_ncgf_prev=3 fft_ref_prev=0
+    local fft_saved=0 fft_hs_prev=1 fft_ngnc_prev=3 fft_ngnf_prev=2 fft_ncgf_prev=3 fft_ref_prev=0 fft_fm_prev=0
     if (( cold_fft )) && @exists "f.wfs2cmodeval-${N}"; then
         if @get fft_hs_prev="f.wfs2cmodeval-${N}.hotstart_mode" \
                 fft_ngnc_prev="f.wfs2cmodeval-${N}.n_gn_c" \
                 fft_ngnf_prev="f.wfs2cmodeval-${N}.n_gn_f_cold" \
                 fft_ncgf_prev="f.wfs2cmodeval-${N}.n_cg_f_cold" \
-                fft_ref_prev="f.wfs2cmodeval-${N}.refine_max_gn" 2>/dev/null; then
+                fft_ref_prev="f.wfs2cmodeval-${N}.refine_max_gn" \
+                fft_fm_prev="f.wfs2cmodeval-${N}.fast_mode" 2>/dev/null; then
             milk-fps-set -q \
                 "wfs2cmodeval-${N}.hotstart_mode=0" \
                 "wfs2cmodeval-${N}.n_gn_c=0" \
                 "wfs2cmodeval-${N}.n_gn_f_cold=2" \
                 "wfs2cmodeval-${N}.n_cg_f_cold=4" \
                 "wfs2cmodeval-${N}.refine_max_gn=0" \
+                "wfs2cmodeval-${N}.fast_mode=0" \
                 "wfs2cmodeval-${N}.use_alpha=OFF" \
                 "wfs2cmodeval-${N}.reset=ON"
             fft_saved=1
@@ -2580,6 +2584,7 @@ cmd_selfrm() {
             "wfs2cmodeval-${N}.n_gn_f_cold=${fft_ngnf_prev}" \
             "wfs2cmodeval-${N}.n_cg_f_cold=${fft_ncgf_prev}" \
             "wfs2cmodeval-${N}.refine_max_gn=${fft_ref_prev}" \
+            "wfs2cmodeval-${N}.fast_mode=${fft_fm_prev}" \
             "wfs2cmodeval-${N}.use_alpha=ON" \
             "wfs2cmodeval-${N}.reset=ON"
     fi
